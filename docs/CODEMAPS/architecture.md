@@ -9,7 +9,7 @@ Single-module local-first Android app (`app/`, API 24-36, Jetpack Compose, Room 
 SMS Broadcast (SmsReceiver) / Inbox Sync (SmsCatchUpWorker -> SmsReader)
   -> SmsParser.isCandidateFinancialSms (drops OTPs, personal SMS, and loan-disbursal spam via isPromoOrLoanSpam while allowing real loan EMI debits)
   -> ExpenseProcessingHelper.processRawSms
-       Opt-in Cloud: OpenRouterCategorizer (when user configures API key, circuit-breaker guarded)
+       Opt-in Cloud: OpenRouterCategorizer (when user configures API key, 5.5 s live timeout, circuit-breaker guarded)
        On-device AI: AiCoreCategorizer (when OpenRouter is unconfigured or unavailable)
        Offline fallback: SmsParser + MerchantRuleDao + remembered category (<1 ms offline)
        Guards: isValidAiAmount (token-grounded) + local refund corroboration and fallback
