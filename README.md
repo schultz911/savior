@@ -10,7 +10,7 @@ Local-first SMS expense tracker for Android.
 [![Room](https://img.shields.io/badge/Room_DB-v9_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Tests](https://img.shields.io/badge/Tests-147_Unit_+_26_E2E_Passed-brightgreen)](#building-and-testing)
+[![Tests](https://img.shields.io/badge/Tests-163_Unit_+_26_E2E_Passed-brightgreen)](#building-and-testing)
 
 [Features](#features) |
 [Architecture](#architecture) |
@@ -200,7 +200,7 @@ savior/
 │   │   │   │   │   └── theme/             # Color.kt (Light/Dark LocalSavioColors), Type.kt, Theme.kt
 │   │   │   │   └── util/                  # Backup vaults, Excel export, Formatters, InputValidation, InstrumentResolver
 │   │   │   └── res/                       # Fonts (Host Grotesk), drawables, mipmaps, themes
-│   │   ├── test/                          # 147 unit, Robolectric, and Roborazzi tests
+│   │   ├── test/                          # 163 unit, Robolectric, and Roborazzi tests
 │   │   └── androidTest/                   # 26 Compose instrumented E2E tests
 │   └── build.gradle.kts                   # App module build config (v3.0 / versionCode 33)
 ├── docs/
@@ -258,7 +258,7 @@ OpenRouter API keys can be entered directly inside the app under Settings > AI C
 | :--- | :--- |
 | `./gradlew assembleDebug` | Build debug APK (`app/build/outputs/apk/debug/app-debug.apk`). |
 | `./gradlew assembleRelease` | Build a minified, resource-shrunk APK in `app/build/outputs/apk/release/`. Defaults to unsigned. |
-| `./gradlew testDebugUnitTest` | Run all 147 unit and Robolectric tests. |
+| `./gradlew testDebugUnitTest` | Run all 163 unit and Robolectric tests. |
 | `./gradlew connectedDebugAndroidTest` | Run all 26 Compose instrumented E2E tests on a connected device or emulator. |
 | `./gradlew verifyRoborazziDebug` | Check Roborazzi Compose screenshot regressions. |
 <!-- END AUTO-GENERATED: commands -->

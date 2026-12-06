@@ -31,6 +31,7 @@ SMS Broadcast (SmsReceiver) / Inbox Sync (SmsCatchUpWorker -> SmsReader)
 ## Core Engines
 
 - `engine/SpendLedger.kt`: Single source of truth for `Net Spend`, refund offsets, blacklist exclusions, and `classifyBudgetPacing`.
+- `engine/LedgerAnalyticsCalculator.kt`: Pure month-pacing, daily burn-down, and 12-month analytics calculator extracted from `ExpenseViewModel`.
 - `engine/RecurringDetectionEngine.kt`: Predicts monthly `RecurringCommitment` rows from manually flagged transactions.
 - `util/InstrumentResolver.kt`: Normalizes card/account strings and matches `InstrumentRuleEntity` with safe-regex checks.
 - `util/InputValidation.kt`: Safe amount parsing, surrogate-safe text sanitization, and ReDoS-safe regex validation.

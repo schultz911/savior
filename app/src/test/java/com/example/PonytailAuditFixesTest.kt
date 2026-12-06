@@ -117,26 +117,6 @@ class PonytailAuditFixesTest {
         assertEquals(1500.0, summary.monthlyTotal, 0.01)
     }
 
-    // Finding #3: Category limit SQL sum must ignore excluded and reversal rows
-    @Test
-    fun `getTotalForCategoryInMonthSync ignores excluded and reversal rows`() = runBlocking {
-        val dao = app.database.expenseDao()
-        val now = System.currentTimeMillis()
-        val monthKey = ExpenseEntity.formatMonthKey(now)
-        dao.insertExpense(
-            ExpenseEntity(amount = 600.0, merchantOrRecipient = "Swiggy", category = "Food & Dining", sender = "A", timestamp = now - 3000)
-        )
-        dao.insertExpense(
-            ExpenseEntity(amount = 500.0, merchantOrRecipient = "Excluded Cafe", category = "Food & Dining", sender = "B", timestamp = now - 2000, isExcluded = true)
-        )
-        dao.insertExpense(
-            ExpenseEntity(amount = 400.0, merchantOrRecipient = "Swiggy", category = "Food & Dining", sender = "C", timestamp = now - 1000, isReversal = true)
-        )
-
-        val total = dao.getTotalForCategoryInMonthSync(monthKey, "Food & Dining") ?: 0.0
-        assertEquals(600.0, total, 0.01)
-    }
-
     // Finding #4: Two consecutive high-value spikes both fire anomaly alerts (not stuck on anomaly_0)
     @Test
     fun `consecutive high value anomalies both post alerts with real expense ids`() = runBlocking {

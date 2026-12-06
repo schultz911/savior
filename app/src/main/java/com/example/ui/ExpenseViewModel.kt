@@ -360,26 +360,13 @@ class ExpenseViewModel(
             initialValue = emptyList()
         )
 
-    // Trailing 30-Day Median Transaction Spend for Anomaly Benchmarks
+    // Trailing 30-Day Median Transaction Spend for Anomaly Benchmarks (aligned with SpendLedger + ExpenseDao)
     val trailingMedianSpend: StateFlow<Double> = allExpenses.map { list ->
         val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000)
-        val recent = list.filter {
-            it.timestamp >= thirtyDaysAgo &&
-            !it.isExcluded &&
-            !it.isReversal &&
-            it.type != ExpenseType.SELF &&
-            !it.category.equals("Self", ignoreCase = true) &&
-            !it.category.equals("Credit Card Bill", ignoreCase = true)
-        }.map { (it.amount - it.refundedAmount).coerceAtLeast(0.0) }.sorted()
-
-        if (recent.isEmpty()) 500.0 else {
-            val mid = recent.size / 2
-            if (recent.size % 2 == 0 && mid > 0) {
-                (recent[mid - 1] + recent[mid]) / 2.0
-            } else {
-                recent[mid]
-            }
-        }
+        val recent = list
+            .filter { it.timestamp >= thirtyDaysAgo && it.isCountableSpend }
+            .map { it.netAmount }
+        com.example.engine.SpendLedger.trailingMedian(recent)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -478,49 +465,16 @@ class ExpenseViewModel(
         currentMonthExpenses,
         _monthlyBudget,
         predictedRecurringBills,
-        _blacklistedMerchants
-    ) { expenses, budget, recurring, blacklisted ->
-        val cal = Calendar.getInstance()
-        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val currentDay = cal.get(Calendar.DAY_OF_MONTH)
-        val daysRemaining = (daysInMonth - currentDay + 1).coerceAtLeast(1)
-
-        val startOfToday = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-
-        val normalizedBlacklist = com.example.engine.SpendLedger.normalizeBlacklist(blacklisted)
-        val currentSpent = com.example.engine.SpendLedger.summarizeNetSpend(expenses, normalizedBlacklist)
-        val todaySpent = com.example.engine.SpendLedger.summarizeNetSpend(
-            expenses.filter { it.timestamp >= startOfToday },
-            normalizedBlacklist
-        )
-
-        val upcomingRecurring = recurring.filter { !it.isPaidThisMonth }.sumOf { it.expectedAmount }
-        val remainingDiscretionary = (budget - currentSpent - upcomingRecurring).coerceAtLeast(0.0)
-
-        val safeDaily = if (budget > 0) remainingDiscretionary / daysRemaining else 0.0
-
-        val status = com.example.engine.SpendLedger.classifyBudgetPacing(
-            totalSpend = currentSpent,
-            monthlyBudget = budget,
-            safeDailySpend = safeDaily,
-            currentDay = currentDay,
-            daysInMonth = daysInMonth
-        )
-
-        SafeSpendPacing(
-            safeDailySpend = safeDaily,
-            todaySpent = todaySpent,
-            daysRemaining = daysRemaining,
-            daysInMonth = daysInMonth,
-            currentDay = currentDay,
-            status = status,
-            remainingDiscretionary = remainingDiscretionary,
-            upcomingRecurringTotal = upcomingRecurring
+        _blacklistedMerchants,
+        _selectedMonthKey
+    ) { expenses, budget, recurring, blacklisted, selectedMonthKey ->
+        com.example.engine.LedgerAnalyticsCalculator.computeSafeSpendPacing(
+            expenses = expenses,
+            budget = budget,
+            recurring = recurring,
+            blacklisted = blacklisted,
+            selectedMonthKey = selectedMonthKey,
+            currentMonthKey = currentDefaultMonth
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -604,62 +558,12 @@ class ExpenseViewModel(
         _blacklistedMerchants,
         _selectedMonthKey
     ) { expenses, budget, blacklisted, monthKey ->
-        val cal = Calendar.getInstance()
-        val currentMonthKey = currentDefaultMonth
-        val isCurrentMonth = monthKey == currentMonthKey
-
-        val parts = monthKey.split("-")
-        val year = parts.getOrNull(0)?.toIntOrNull() ?: cal.get(Calendar.YEAR)
-        val month0 = (parts.getOrNull(1)?.toIntOrNull() ?: (cal.get(Calendar.MONTH) + 1)) - 1
-
-        val monthCal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, month0)
-            set(Calendar.DAY_OF_MONTH, 1)
-        }
-        val daysInMonth = monthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val currentDay = if (isCurrentMonth) cal.get(Calendar.DAY_OF_MONTH).coerceIn(1, daysInMonth) else daysInMonth
-
-        val daySpendMap = mutableMapOf<Int, Double>()
-        val expCal = Calendar.getInstance()
-        for (exp in expenses) {
-            if (exp.isExcluded || isBlacklistedMerchant(exp.merchantOrRecipient, blacklisted) || isSelf(exp) || isCreditCard(exp)) continue
-            expCal.timeInMillis = exp.timestamp
-            val day = expCal.get(Calendar.DAY_OF_MONTH)
-            val netAmt = exp.effectiveSpendAmount
-            daySpendMap[day] = (daySpendMap[day] ?: 0.0) + netAmt
-        }
-
-        val points = mutableListOf<DaySpendPoint>()
-        var runningCumulative = 0.0
-        val targetDailySlope = if (budget > 0) budget / daysInMonth else 0.0
-
-        for (d in 1..currentDay) {
-            val spentToday = daySpendMap[d] ?: 0.0
-            runningCumulative += spentToday
-            points.add(
-                DaySpendPoint(
-                    dayOfMonth = d,
-                    daySpent = spentToday,
-                    cumulativeSpend = runningCumulative,
-                    targetPacingSpend = targetDailySlope * d
-                )
-            )
-        }
-
-        val burnRate = if (currentDay > 0) runningCumulative / currentDay else 0.0
-        val projected = burnRate * daysInMonth
-        val overPaced = budget > 0 && runningCumulative > (targetDailySlope * currentDay)
-
-        DailyBurnDownData(
-            points = points,
-            currentDay = currentDay,
-            daysInMonth = daysInMonth,
-            currentCumulativeSpend = runningCumulative,
-            monthlyBudget = budget,
-            projectedMonthEndSpend = projected,
-            isOverPaced = overPaced,
-            currentBurnRatePerDay = burnRate
+        com.example.engine.LedgerAnalyticsCalculator.computeDailyBurnDown(
+            expenses = expenses,
+            budget = budget,
+            blacklisted = blacklisted,
+            monthKey = monthKey,
+            currentMonthKey = currentDefaultMonth
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -717,75 +621,12 @@ class ExpenseViewModel(
         _monthlySalary,
         _blacklistedMerchants
     ) { allExpensesList, salary, blacklisted ->
-        computeLast12MonthsAnalytics(allExpensesList, salary, blacklisted)
+        com.example.engine.LedgerAnalyticsCalculator.computeLast12MonthsAnalytics(allExpensesList, salary, blacklisted)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
-
-    private fun computeLast12MonthsAnalytics(
-        expenses: List<ExpenseEntity>,
-        salary: Double,
-        blacklisted: Set<String>
-    ): List<MonthAnalytics> {
-        val calendar = Calendar.getInstance()
-        val sdfKey = SimpleDateFormat("yyyy-MM", Locale.US)
-        val sdfFull = SimpleDateFormat("MMM yyyy", Locale.US)
-        val sdfShort = SimpleDateFormat("MMM", Locale.US)
-
-        val spendByMonth = mutableMapOf<String, Double>()
-        val hasDataMonthKeys = mutableSetOf<String>()
-        val normalizedBlacklist = com.example.engine.SpendLedger.normalizeBlacklist(blacklisted)
-
-        for (exp in expenses) {
-            hasDataMonthKeys.add(exp.monthKey)
-            if (exp.isExcluded) continue
-            val norm = exp.merchantOrRecipient.trim().lowercase(Locale.US)
-            if (norm.isNotBlank() && normalizedBlacklist.isNotEmpty() && normalizedBlacklist.any { norm.contains(it) || it.contains(norm) }) continue
-            if (isSelf(exp) || isCreditCard(exp)) continue
-
-            val net = exp.effectiveSpendAmount
-            spendByMonth[exp.monthKey] = (spendByMonth[exp.monthKey] ?: 0.0) + net
-        }
-
-        val months = mutableListOf<MonthAnalytics>()
-        val loopCal = Calendar.getInstance()
-
-        for (i in 11 downTo 0) {
-            loopCal.time = calendar.time
-            loopCal.add(Calendar.MONTH, -i)
-            val monthKey = sdfKey.format(loopCal.time)
-            val fullLabel = sdfFull.format(loopCal.time)
-            val shortLabel = sdfShort.format(loopCal.time)
-            val year = loopCal.get(Calendar.YEAR)
-            val monthNum = loopCal.get(Calendar.MONTH) + 1
-
-            val totalSpent = (spendByMonth[monthKey] ?: 0.0).coerceAtLeast(0.0)
-            val savedAmount = salary - totalSpent
-            val isOverspent = totalSpent > salary
-            val rate = if (salary > 0) (savedAmount / salary) * 100.0 else 0.0
-
-            months.add(
-                MonthAnalytics(
-                    monthKey = monthKey,
-                    monthLabel = fullLabel,
-                    shortLabel = shortLabel,
-                    year = year,
-                    monthNumber = monthNum,
-                    totalSpent = totalSpent,
-                    salary = salary,
-                    savedAmount = savedAmount,
-                    isOverspent = isOverspent,
-                    savingsRate = rate
-                )
-            )
-        }
-        val monthsWithData = months.filter { m ->
-            m.totalSpent > 0.0 || hasDataMonthKeys.contains(m.monthKey)
-        }
-        return if (monthsWithData.isNotEmpty()) monthsWithData else months.takeLast(1)
-    }
 
 
     // Pre-normalized lowercase set for instant O(1) blacklist lookups

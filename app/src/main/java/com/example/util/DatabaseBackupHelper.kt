@@ -23,8 +23,6 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import java.nio.ByteBuffer
 import java.security.SecureRandom
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -62,13 +60,11 @@ object DatabaseBackupHelper {
     const val ITERATIONS_V2 = 120000
     private const val KEY_LENGTH_BITS = 256
     const val BACKUP_VERSION = 2
-    @Deprecated("Only for importing legacy local snapshots")
-    const val DEFAULT_SNAPSHOT_PASSPHRASE = "Savio_Vault_Snapshot_Local_Secure_Key"
     val MAGIC_HEADER = byteArrayOf(0x53, 0x41, 0x56, 0x31) // "SAV1" (10k PBKDF2)
     val MAGIC_HEADER_V2 = byteArrayOf(0x53, 0x41, 0x56, 0x32) // "SAV2" (120k PBKDF2)
 
     fun generateDefaultFileName(): String {
-        val dateStr = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        val dateStr = Formatters.formatDate(System.currentTimeMillis(), "yyyyMMdd_HHmm")
         return "savior_encrypted_backup_$dateStr.savior"
     }
 
@@ -323,11 +319,38 @@ object DatabaseBackupHelper {
                         }
                     }
 
-                    val newExpenses = if (preserveDeviceSmsIds) entitiesToInsert else entitiesToInsert.filterNot {
-                        dao.existsLocalCopyOfVaultExpense(
-                            it.timestamp, it.sender, it.rawBody, it.sourceAmount ?: it.amount,
-                            it.sourceCurrency ?: it.currency
+                    val newExpenses = if (preserveDeviceSmsIds) {
+                        entitiesToInsert
+                    } else {
+                        data class LocalVaultKey(
+                            val timestamp: Long,
+                            val sender: String,
+                            val rawBody: String,
+                            val amount: Double,
+                            val currency: String
                         )
+                        val existingLocalKeys = dao.getAllExpensesSync()
+                            .asSequence()
+                            .filter { it.smsId > 0L }
+                            .map {
+                                LocalVaultKey(
+                                    timestamp = it.timestamp,
+                                    sender = it.sender,
+                                    rawBody = it.rawBody,
+                                    amount = it.sourceAmount ?: it.amount,
+                                    currency = it.sourceCurrency ?: it.currency
+                                )
+                            }
+                            .toHashSet()
+                        entitiesToInsert.filterNot {
+                            LocalVaultKey(
+                                timestamp = it.timestamp,
+                                sender = it.sender,
+                                rawBody = it.rawBody,
+                                amount = it.sourceAmount ?: it.amount,
+                                currency = it.sourceCurrency ?: it.currency
+                            ) in existingLocalKeys
+                        }
                     }
                     dao.insertExpenses(newExpenses)
                 }
@@ -533,11 +556,6 @@ object DatabaseBackupHelper {
             val secret = if (deviceBound) {
                 com.example.security.SnapshotSecretStore(context).readOrCreate(existing.none { isDeviceSnapshot(it) })
             } else passphrase
-            if (deviceBound && existing.none { isDeviceSnapshot(it) }) {
-                for (legacy in existing.filterNot { isDeviceSnapshot(it) }) {
-                    migrateLegacySnapshot(legacy, dir, secret, DEFAULT_SNAPSHOT_PASSPHRASE)
-                }
-            }
             val prefix = if (deviceBound) DEVICE_SNAPSHOT_PREFIX else "savior_snapshot_"
             val snapshotFile = File(dir, prefix + java.util.UUID.randomUUID() + ".savior")
             val pending = File(dir, snapshotFile.name + ".partial")
@@ -588,10 +606,7 @@ object DatabaseBackupHelper {
             val secret = if (isDeviceSnapshot(latest) || passphrase.isEmpty()) {
                 com.example.security.SnapshotSecretStore(context).readOrCreate(snapshots.none { isDeviceSnapshot(it) })
             } else passphrase
-            val verified = if (!isDeviceSnapshot(latest) && passphrase.isEmpty()) {
-                migrateLegacySnapshot(latest, getSnapshotsDirectory(context), secret, DEFAULT_SNAPSHOT_PASSPHRASE)
-            } else latest
-            FileInputStream(verified).use { input ->
+            FileInputStream(latest).use { input ->
                 restoreEncryptedBackup(input, secret, dao, preferences, ruleDao, instrumentRuleDao = instrumentRuleDao, preserveDeviceSmsIds = true)
             }
         } catch (e: Exception) {

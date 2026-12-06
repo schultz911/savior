@@ -68,9 +68,6 @@ interface ExpenseDao {
     @Query("UPDATE expenses SET isUserEdited = 1, merchantOrRecipient = :newMerchant WHERE LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:oldMerchant))")
     suspend fun updateMerchantNameForMatching(oldMerchant: String, newMerchant: String)
 
-    @Query("SELECT SUM(CASE WHEN amount > refundedAmount THEN amount - refundedAmount ELSE 0.0 END) FROM expenses WHERE monthKey = :monthKey AND category = :category AND isExcluded = 0 AND isReversal = 0 AND type != 'SELF' AND type != 'CREDIT_CARD'")
-    suspend fun getTotalForCategoryInMonthSync(monthKey: String, category: String): Double?
-
     @Query("""
         SELECT * FROM expenses 
         WHERE timestamp >= :minTimestamp 
@@ -179,19 +176,6 @@ interface ExpenseDao {
     @Query("SELECT COUNT(*) > 0 FROM expenses WHERE rawBody = :rawBody AND sender = :sender AND timestamp >= :minTimestamp AND timestamp <= :maxTimestamp AND (:smsId <= 0 OR smsId <= 0)")
     suspend fun existsByRawBody(rawBody: String, sender: String, minTimestamp: Long, maxTimestamp: Long, smsId: Long = 0): Boolean
 
-    @Query("""
-        SELECT EXISTS(SELECT 1 FROM expenses WHERE smsId > 0 AND timestamp = :timestamp
-            AND sender = :sender AND rawBody = :rawBody
-            AND COALESCE(sourceAmount, amount) = :amount
-            AND COALESCE(sourceCurrency, currency) = :currency)
-    """)
-    suspend fun existsLocalCopyOfVaultExpense(
-        timestamp: Long, sender: String, rawBody: String, amount: Double, currency: String
-    ): Boolean
-
-    @Query("SELECT COUNT(*) > 0 FROM expenses WHERE sender = :sender AND timestamp BETWEEN (:timestamp - 5000) AND (:timestamp + 5000) AND ABS(amount - :amount) < 0.01")
-    suspend fun existsByContent(sender: String, timestamp: Long, amount: Double): Boolean
-
     @Query("UPDATE expenses SET isUserEdited = 1, isRecurring = :isRecurring WHERE id = :id")
     suspend fun updateIsRecurring(id: Long, isRecurring: Boolean)
 
@@ -217,7 +201,7 @@ interface ExpenseDao {
     suspend fun clearAll()
 
     @Query("""
-        SELECT amount FROM expenses 
+        SELECT CASE WHEN amount > refundedAmount THEN amount - refundedAmount ELSE 0.0 END FROM expenses 
         WHERE timestamp >= :sinceTimestamp 
           AND isReversal = 0 
           AND isExcluded = 0 

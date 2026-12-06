@@ -11,8 +11,6 @@ import org.json.JSONArray
 import java.io.IOException
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -85,7 +83,7 @@ internal class ExchangeRates(context: Context) {
         Double.fromBits(cache.getLong(key, 0L)).takeIf { it.isFinite() && it > 0.0 }
 
     private fun key(timestamp: Long, base: String, quote: String): String {
-        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestamp))
+        val day = com.example.util.Formatters.formatIsoDate(timestamp)
         return "$day/$base/$quote"
     }
 

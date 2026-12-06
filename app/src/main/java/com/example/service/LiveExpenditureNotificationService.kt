@@ -20,7 +20,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
-import java.text.NumberFormat
 import java.util.Locale
 
 import com.example.ui.PacingStatus
@@ -211,9 +210,8 @@ class LiveExpenditureNotificationService : Service() {
         return builder.build()
     }
 
-    private fun formatCurrency(amount: Double, currency: String): String = synchronized(currencyFormatter) {
-        "$currency${currencyFormatter.format(amount)}"
-    }
+    private fun formatCurrency(amount: Double, currency: String): String =
+        com.example.util.Formatters.formatCurrency(amount, currency)
 
     }
 
@@ -244,11 +242,6 @@ class LiveExpenditureNotificationService : Service() {
             } catch (e: Exception) {
                 "Month"
             }
-        }
-
-        private val currencyFormatter = NumberFormat.getNumberInstance(Locale.US).apply {
-            minimumFractionDigits = 2
-            maximumFractionDigits = 2
         }
 
         const val CHANNEL_ID = "live_expenditure_channel_v5"

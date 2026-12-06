@@ -50,14 +50,15 @@ object ExpenseProcessingHelper {
         smsId: Long = 0L,
         isBatchSync: Boolean = false,
         preloadedRules: List<MerchantRuleEntity>? = null,
-        preloadedInstrumentRules: List<InstrumentRuleEntity>? = null
+        preloadedInstrumentRules: List<InstrumentRuleEntity>? = null,
+        replacingExpenseId: Long? = null
     ): ExpenseEntity? = withContext(Dispatchers.IO + (kotlinx.coroutines.currentCoroutineContext()[com.example.ai.CloudRequestSession] ?: com.example.ai.CloudRequestSession())) {
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext null
         val prefs = app.preferences
         val apiKey = prefs.openRouterApiKey.trim()
 
         // 0. Fast-path smsId deduplication — skip AI and parsing entirely for known SMS IDs.
-        if (smsId > 0L) {
+        if (smsId > 0L && replacingExpenseId == null) {
             val dao = app.database.expenseDao()
             if (dao.existsBySmsId(smsId)) {
                 Log.d(TAG, "Fast-path smsId dedup: smsId=$smsId already stored, skipping.")
@@ -84,7 +85,8 @@ object ExpenseProcessingHelper {
 
         // 1. Cloud AI (OpenRouter) when the user has opted in with an API key — validates spend vs spam/promo/credit
         //    and extracts exact merchant/recipient names (with token-grounded amount & local refund corroboration).
-        if (apiKey.isNotEmpty()) {
+        val cloudAttempted = apiKey.isNotEmpty()
+        if (cloudAttempted) {
             val invokeCloud: suspend () -> com.example.ai.AiParsedTransaction? = {
                 cloudParserOverride?.invoke(rawText, sender, apiKey, prefs.openRouterModel)
                     ?: OpenRouterCategorizer.parseSmsTransaction(
@@ -112,12 +114,12 @@ object ExpenseProcessingHelper {
                         rawText = rawText
                     )
                     Log.d(TAG, "SMS classified by Cloud AI as REFUND from '${refundParsed.title}', routing to handleRefund.")
-                    return@withContext handleRefund(context, refundParsed, sender, effectiveTimestamp, smsId, isBatchSync)
+                    return@withContext handleRefund(context, refundParsed, sender, effectiveTimestamp, smsId, isBatchSync, replacingExpenseId)
                 }
 
                 if (localParsed?.isRefund == true && localParsed.amount > 0.0) {
                     Log.d(TAG, "Local parser detected confirmed refund where Cloud AI classified as non-expense/credit, routing to handleRefund.")
-                    return@withContext handleRefund(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync)
+                    return@withContext handleRefund(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync, replacingExpenseId)
                 }
 
                 if (!aiParsed.isExpense) {
@@ -136,7 +138,12 @@ object ExpenseProcessingHelper {
                         isExpense = true,
                         rawText = rawText
                     )
-                    return@withContext processAndInsertExpense(context, parsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
+                    return@withContext processAndInsertExpense(
+                        context, parsed, sender, effectiveTimestamp, smsId, isBatchSync,
+                        preloadedRules, preloadedInstrumentRules,
+                        cloudAlreadyAttempted = true,
+                        replacingExpenseId = replacingExpenseId
+                    )
                 }
             }
         }
@@ -159,12 +166,12 @@ object ExpenseProcessingHelper {
                         localParsed = localParsed,
                         rawText = rawText
                     )
-                    return@withContext handleRefund(context, refundParsed, sender, effectiveTimestamp, smsId, isBatchSync)
+                    return@withContext handleRefund(context, refundParsed, sender, effectiveTimestamp, smsId, isBatchSync, replacingExpenseId)
                 }
 
                 if (localParsed?.isRefund == true && localParsed.amount > 0.0) {
                     Log.d(TAG, "Local parser detected confirmed refund where AICore classified as non-expense/credit, routing to handleRefund.")
-                    return@withContext handleRefund(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync)
+                    return@withContext handleRefund(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync, replacingExpenseId)
                 }
 
                 if (!nanoParsed.isExpense) {
@@ -185,7 +192,12 @@ object ExpenseProcessingHelper {
                         isExpense = true,
                         rawText = rawText
                     )
-                    return@withContext processAndInsertExpense(context, parsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
+                    return@withContext processAndInsertExpense(
+                        context, parsed, sender, effectiveTimestamp, smsId, isBatchSync,
+                        preloadedRules, preloadedInstrumentRules,
+                        cloudAlreadyAttempted = cloudAttempted,
+                        replacingExpenseId = replacingExpenseId
+                    )
                 }
             }
         }
@@ -193,10 +205,15 @@ object ExpenseProcessingHelper {
         // 3. Deterministic Local Regex Parser (100% offline fallback)
         if (localParsed != null) {
             if (localParsed.isRefund) {
-                return@withContext handleRefund(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync)
+                return@withContext handleRefund(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync, replacingExpenseId)
             }
             if (localParsed.isExpense) {
-                return@withContext processAndInsertExpense(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
+                return@withContext processAndInsertExpense(
+                    context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync,
+                    preloadedRules, preloadedInstrumentRules,
+                    cloudAlreadyAttempted = cloudAttempted,
+                    replacingExpenseId = replacingExpenseId
+                )
             }
         }
         return@withContext null
@@ -237,13 +254,17 @@ object ExpenseProcessingHelper {
         sender: String,
         timestamp: Long,
         smsId: Long = 0L,
-        isBatchSync: Boolean = false
+        isBatchSync: Boolean = false,
+        replacingExpenseId: Long? = null
     ): ExpenseEntity? = withContext(Dispatchers.IO) {
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext null
         val dao = app.database.expenseDao()
         val prefs = app.preferences
 
         val resultExpense = app.database.withTransaction {
+            if (replacingExpenseId != null) {
+                dao.deleteExpenseById(replacingExpenseId)
+            }
             // 1. Fast-path smsId deduplication — skip if this SMS ID was already ingested
             if (smsId > 0L && dao.existsBySmsId(smsId)) {
                 Log.d(TAG, "Fast-path smsId dedup in handleRefund: smsId=$smsId already stored, skipping.")
@@ -371,7 +392,9 @@ object ExpenseProcessingHelper {
         smsId: Long = 0L,
         isBatchSync: Boolean = false,
         preloadedRules: List<MerchantRuleEntity>? = null,
-        preloadedInstrumentRules: List<InstrumentRuleEntity>? = null
+        preloadedInstrumentRules: List<InstrumentRuleEntity>? = null,
+        cloudAlreadyAttempted: Boolean = false,
+        replacingExpenseId: Long? = null
     ): ExpenseEntity? = withContext(Dispatchers.IO) {
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext null
         val dao = app.database.expenseDao()
@@ -379,12 +402,12 @@ object ExpenseProcessingHelper {
         val prefs = app.preferences
 
         // 0. Fast-path smsId check (indexed O(1)) — primary deduplication guard
-        if (smsId > 0L && dao.existsBySmsId(smsId)) {
+        if (smsId > 0L && replacingExpenseId == null && dao.existsBySmsId(smsId)) {
             Log.d(TAG, "Fast-path smsId dedup in processAndInsert: smsId=$smsId already stored, skipping.")
             return@withContext null
         }
 
-        if (parsed.rawText.length > 10 && dao.existsByRawBody(
+        if (replacingExpenseId == null && parsed.rawText.length > 10 && dao.existsByRawBody(
                 parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId
             )) return@withContext null
 
@@ -397,33 +420,11 @@ object ExpenseProcessingHelper {
 
         // 1. Auto-Rule & Merchant Alias Engine (Deterministic Local Classifier takes top precedence)
         val activeRules = preloadedRules ?: ruleDao.getAllRulesSync()
-        var matchedRuleCategory: String? = null
-
-        for (rule in activeRules) {
-            val pattern = rule.merchantPattern.trim()
-            if (pattern.isBlank()) continue
-            val matches = if (rule.isRegex && com.example.util.InputValidation.isSafeRegexPattern(pattern)) {
-                try {
-                    val regex = Regex(pattern, RegexOption.IGNORE_CASE)
-                    regex.containsMatchIn(effectiveMerchant) || regex.containsMatchIn(parsed.rawText)
-                } catch (e: Exception) { false }
-            } else {
-                val clean = pattern.removePrefix("*").removeSuffix("*").trim()
-                effectiveMerchant.contains(clean, ignoreCase = true) ||
-                parsed.rawText.contains(clean, ignoreCase = true)
-            }
-            if (matches) {
-                matchedRuleCategory = rule.assignedCategory
-                if (rule.normalizedAlias.isNotBlank() && !rule.normalizedAlias.equals(rule.merchantPattern, ignoreCase = true)) {
-                    effectiveMerchant = rule.normalizedAlias.trim()
-                }
-                break
-            }
-        }
-
-        val matchedCustomRule = !matchedRuleCategory.isNullOrBlank()
-        if (matchedCustomRule) {
-            finalCategory = matchedRuleCategory!!
+        val ruleMatch = resolveMerchantRule(activeRules, effectiveMerchant, parsed.rawText)
+        val matchedCustomRule = ruleMatch != null
+        if (ruleMatch != null) {
+            finalCategory = ruleMatch.first
+            effectiveMerchant = ruleMatch.second
             isUnrecognized = false
         } else {
             // Check if user previously mapped this merchant to a category
@@ -433,7 +434,7 @@ object ExpenseProcessingHelper {
             if (!rememberedCategory.isNullOrBlank() && rememberedCategory != "Uncategorized") {
                 finalCategory = rememberedCategory
                 isUnrecognized = false
-            } else if (apiKey.isNotEmpty() && (finalCategory.isBlank() || finalCategory.equals("General", ignoreCase = true) || finalCategory.equals("Uncategorized", ignoreCase = true))) {
+            } else if (!cloudAlreadyAttempted && apiKey.isNotEmpty() && (finalCategory.isBlank() || finalCategory.equals("General", ignoreCase = true) || finalCategory.equals("Uncategorized", ignoreCase = true))) {
                 val aiResult = OpenRouterCategorizer.categorizeSms(
                     rawText = parsed.rawText,
                     merchant = effectiveMerchant,
@@ -556,6 +557,9 @@ object ExpenseProcessingHelper {
         ), preferredCurrency)
 
         val insertedId = app.database.withTransaction {
+            if (replacingExpenseId != null) {
+                dao.deleteExpenseById(replacingExpenseId)
+            }
             if (smsId > 0 && dao.existsBySmsId(smsId)) return@withTransaction -1L
             if (parsed.rawText.length > 10 && dao.existsByRawBody(
                     parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId
@@ -582,54 +586,7 @@ object ExpenseProcessingHelper {
 
         // Real-time alerts and guardrail checks (suppressed during batch sync to prevent notification storms & redundant I/O)
         if (!isBatchSync && !insertedExpense.isConversionPending) {
-            val isUnknownTransfer = SmsParser.isUnknownAccountTransfer(insertedExpense)
-
-            // 1. Unknown-account transfer alert (takes precedence over generic unrecognized spend)
-            if (isUnknownTransfer) {
-                SpendAlertManager.notifyUnknownTransfer(
-                    context = context,
-                    expenseId = insertedId,
-                    amount = entity.amount,
-                    currency = entity.currency,
-                    destinationToken = SmsParser.extractTransferDestinationToken(entity.rawBody, entity.merchantOrRecipient)
-                )
-            } else if (isUnrecognized) {
-                // 1b. If unrecognized, trigger push notification asking user to assign category
-                SpendAlertManager.notifyUnrecognizedSpend(
-                    context = context,
-                    expenseId = insertedId,
-                    merchant = entity.merchantOrRecipient,
-                    amount = entity.amount,
-                    currency = entity.currency
-                )
-            }
-
-            // 2. Check category limit and trigger 80% / overshot alerts
-            checkCategoryLimitAlert(context, insertedExpense)
-
-            // 3. Proactive Velocity Pacing & Anomaly Guardrails
-            if (prefs.isVelocityAlertsEnabled) {
-                checkVelocityPacingAlert(context, insertedExpense)
-            }
-            if (prefs.isAnomalyAlertsEnabled) {
-                checkAnomalySpikeAlert(context, insertedExpense)
-            }
-
-            // 4. Check for possible duplicate spends within 120s window within ±20% amount
-            checkPossibleDuplicateSpend(context, insertedExpense)
-
-            // 5. New/unidentified instrument alert asking user to register payment method
-            if (com.example.util.InstrumentResolver.isUnidentified(insertedExpense, instrumentRules)) {
-                val detectedSuffix = com.example.util.InstrumentResolver.extractSuffix(insertedExpense.accountInfo, insertedExpense.rawBody)
-                SpendAlertManager.notifyUnidentifiedInstrument(
-                    context = context,
-                    expenseId = insertedId,
-                    merchant = entity.merchantOrRecipient,
-                    amount = entity.amount,
-                    currency = entity.currency,
-                    detectedSuffix = detectedSuffix
-                )
-            }
+            dispatchPostInsertAlerts(context, prefs, insertedExpense, isUnrecognized, instrumentRules)
         }
 
         // 4. Update persistent notification (deferred during batch sync)
@@ -638,6 +595,90 @@ object ExpenseProcessingHelper {
         }
 
         insertedExpense
+    }
+
+    private fun resolveMerchantRule(
+        activeRules: List<MerchantRuleEntity>,
+        currentMerchant: String,
+        rawText: String
+    ): Pair<String, String>? {
+        for (rule in activeRules) {
+            val pattern = rule.merchantPattern.trim()
+            if (pattern.isBlank()) continue
+            val matches = if (rule.isRegex && com.example.util.InputValidation.isSafeRegexPattern(pattern)) {
+                try {
+                    val regex = Regex(pattern, RegexOption.IGNORE_CASE)
+                    regex.containsMatchIn(currentMerchant) || regex.containsMatchIn(rawText)
+                } catch (_: Exception) { false }
+            } else {
+                val clean = pattern.removePrefix("*").removeSuffix("*").trim()
+                if (clean.isEmpty()) {
+                    false
+                } else {
+                    val wordRegex = Regex("(?<![A-Za-z0-9_])${Regex.escape(clean)}(?![A-Za-z0-9_])", RegexOption.IGNORE_CASE)
+                    wordRegex.containsMatchIn(currentMerchant) || wordRegex.containsMatchIn(rawText)
+                }
+            }
+            if (matches) {
+                val resolvedMerchant = if (rule.normalizedAlias.isNotBlank() && !rule.normalizedAlias.equals(rule.merchantPattern, ignoreCase = true)) {
+                    rule.normalizedAlias.trim()
+                } else {
+                    currentMerchant
+                }
+                return rule.assignedCategory to resolvedMerchant
+            }
+        }
+        return null
+    }
+
+    private suspend fun dispatchPostInsertAlerts(
+        context: Context,
+        prefs: com.example.data.ExpensePreferences,
+        insertedExpense: ExpenseEntity,
+        isUnrecognized: Boolean,
+        instrumentRules: List<InstrumentRuleEntity>
+    ) {
+        val insertedId = insertedExpense.id
+        val isUnknownTransfer = SmsParser.isUnknownAccountTransfer(insertedExpense)
+
+        if (isUnknownTransfer) {
+            SpendAlertManager.notifyUnknownTransfer(
+                context = context,
+                expenseId = insertedId,
+                amount = insertedExpense.amount,
+                currency = insertedExpense.currency,
+                destinationToken = SmsParser.extractTransferDestinationToken(insertedExpense.rawBody, insertedExpense.merchantOrRecipient)
+            )
+        } else if (isUnrecognized) {
+            SpendAlertManager.notifyUnrecognizedSpend(
+                context = context,
+                expenseId = insertedId,
+                merchant = insertedExpense.merchantOrRecipient,
+                amount = insertedExpense.amount,
+                currency = insertedExpense.currency
+            )
+        }
+
+        checkCategoryLimitAlert(context, insertedExpense)
+        if (prefs.isVelocityAlertsEnabled) {
+            checkVelocityPacingAlert(context, insertedExpense)
+        }
+        if (prefs.isAnomalyAlertsEnabled) {
+            checkAnomalySpikeAlert(context, insertedExpense)
+        }
+        checkPossibleDuplicateSpend(context, insertedExpense)
+
+        if (com.example.util.InstrumentResolver.isUnidentified(insertedExpense, instrumentRules)) {
+            val detectedSuffix = com.example.util.InstrumentResolver.extractSuffix(insertedExpense.accountInfo, insertedExpense.rawBody)
+            SpendAlertManager.notifyUnidentifiedInstrument(
+                context = context,
+                expenseId = insertedId,
+                merchant = insertedExpense.merchantOrRecipient,
+                amount = insertedExpense.amount,
+                currency = insertedExpense.currency,
+                detectedSuffix = detectedSuffix
+            )
+        }
     }
 
     suspend fun checkCategoryLimitAlert(context: Context, expense: ExpenseEntity) = withContext(Dispatchers.IO) {

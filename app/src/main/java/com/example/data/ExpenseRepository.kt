@@ -50,50 +50,55 @@ class ExpenseRepository(
         val dao = instrumentRuleDao ?: return@withContext rule
         val cleanLast4 = rule.last4.trim().uppercase(java.util.Locale.US)
 
-        if (cleanLast4.isNotBlank()) {
-            val existingMatches = dao.getInstrumentsByLast4(cleanLast4)
-                .filter { it.id != rule.id }
+        suspend fun persist(): InstrumentRuleEntity {
+            if (cleanLast4.isNotBlank()) {
+                val existingMatches = dao.getInstrumentsByLast4(cleanLast4)
+                    .filter { it.id != rule.id }
 
-            if (existingMatches.isNotEmpty()) {
-                val mergedMarkers = (existingMatches.flatMap { it.getMarkerList() } + rule.getMarkerList()).distinct()
-                val mergedBank = if (rule.bankName.isNotBlank()) rule.bankName.trim() else existingMatches.map { it.bankName.trim() }.firstOrNull { it.isNotBlank() } ?: ""
-                val mergedCard = if (rule.cardOrAccountName.isNotBlank()) rule.cardOrAccountName.trim() else existingMatches.map { it.cardOrAccountName.trim() }.firstOrNull { it.isNotBlank() } ?: ""
+                if (existingMatches.isNotEmpty()) {
+                    val mergedMarkers = (existingMatches.flatMap { it.getMarkerList() } + rule.getMarkerList()).distinct()
+                    val mergedBank = if (rule.bankName.isNotBlank()) rule.bankName.trim() else existingMatches.map { it.bankName.trim() }.firstOrNull { it.isNotBlank() } ?: ""
+                    val mergedCard = if (rule.cardOrAccountName.isNotBlank()) rule.cardOrAccountName.trim() else existingMatches.map { it.cardOrAccountName.trim() }.firstOrNull { it.isNotBlank() } ?: ""
 
-                val primaryId = if (rule.id != 0L) rule.id else existingMatches.first().id
-                val consolidated = InstrumentRuleEntity(
-                    id = primaryId,
-                    bankName = mergedBank,
-                    cardOrAccountName = mergedCard,
-                    last4 = cleanLast4,
-                    markers = InstrumentRuleEntity.markersToString(mergedMarkers),
-                    createdAt = rule.createdAt
-                )
+                    val primaryId = if (rule.id != 0L) rule.id else existingMatches.first().id
+                    val consolidated = InstrumentRuleEntity(
+                        id = primaryId,
+                        bankName = mergedBank,
+                        cardOrAccountName = mergedCard,
+                        last4 = cleanLast4,
+                        markers = InstrumentRuleEntity.markersToString(mergedMarkers),
+                        createdAt = rule.createdAt
+                    )
 
-                // Delete any other redundant records with same last 4
-                for (match in existingMatches) {
-                    if (match.id != primaryId) {
-                        dao.deleteInstrumentById(match.id)
+                    // Delete any other redundant records with same last 4
+                    for (match in existingMatches) {
+                        if (match.id != primaryId) {
+                            dao.deleteInstrumentById(match.id)
+                        }
                     }
-                }
 
-                dao.updateInstrument(consolidated)
-                return@withContext consolidated
+                    dao.updateInstrument(consolidated)
+                    return consolidated
+                }
+            }
+
+            val cleanRule = rule.copy(
+                bankName = rule.bankName.trim(),
+                cardOrAccountName = rule.cardOrAccountName.trim(),
+                last4 = cleanLast4,
+                markers = InstrumentRuleEntity.markersToString(rule.getMarkerList())
+            )
+            return if (cleanRule.id == 0L) {
+                val newId = dao.insertInstrument(cleanRule)
+                cleanRule.copy(id = newId)
+            } else {
+                dao.updateInstrument(cleanRule)
+                cleanRule
             }
         }
 
-        val cleanRule = rule.copy(
-            bankName = rule.bankName.trim(),
-            cardOrAccountName = rule.cardOrAccountName.trim(),
-            last4 = cleanLast4,
-            markers = InstrumentRuleEntity.markersToString(rule.getMarkerList())
-        )
-        if (cleanRule.id == 0L) {
-            val newId = dao.insertInstrument(cleanRule)
-            cleanRule.copy(id = newId)
-        } else {
-            dao.updateInstrument(cleanRule)
-            cleanRule
-        }
+        val app = context.applicationContext as? com.example.SpendTrackerApplication
+        if (app != null) app.database.withTransaction { persist() } else persist()
     }
 
     suspend fun deleteInstrumentRule(id: Long) = withContext(Dispatchers.IO) {
@@ -418,32 +423,31 @@ class ExpenseRepository(
             val rules = merchantRuleDao?.getAllRulesSync()
             val instruments = instrumentRuleDao?.getAllInstrumentsSync()
 
-            suspend fun importMessages(replaceable: Map<Long, ExpenseEntity> = emptyMap()): Int {
-                var inserted = 0
-                for ((index, message) in messages.withIndex()) {
-                    onProgress?.invoke(index + 1, messages.size)
-                    val previous = replaceable[message.smsId]?.takeIf {
-                        it.sender == message.sender && it.rawBody == message.body
-                    }
-                    if (previous != null) expenseDao.deleteExpenseById(previous.id)
-                    val result = com.example.service.ExpenseProcessingHelper.processRawSms(
-                        context, message.body, message.sender, message.timestamp, message.smsId,
-                        isBatchSync = true, preloadedRules = rules, preloadedInstrumentRules = instruments
-                    )
-                    if (result != null) inserted++
-                    if (result == null && previous != null) expenseDao.insertExpense(previous)
-                }
-                return inserted
-            }
+            // Classify each SMS outside SQLite write locks; swap replaced rows atomically per message inside processAndInsertExpense.
+            val replaceable: Map<Long, ExpenseEntity> = if (replaceCurrentMonth) {
+                expenseDao.getUntouchedInboxExpensesForMonth(ExpenseEntity.formatMonthKey(scanStartedAt))
+                    .associateBy { it.smsId }
+            } else emptyMap()
 
-            val insertedCount = if (replaceCurrentMonth) {
-                val app = context.applicationContext as com.example.SpendTrackerApplication
-                app.database.withTransaction {
-                    // Existing refunds may already adjust a purchase from a different month.
-                    val replaceable = expenseDao.getUntouchedInboxExpensesForMonth(ExpenseEntity.formatMonthKey(scanStartedAt))
-                    importMessages(replaceable.associateBy { it.smsId })
+            var insertedCount = 0
+            for ((index, message) in messages.withIndex()) {
+                onProgress?.invoke(index + 1, messages.size)
+                val previous = replaceable[message.smsId]?.takeIf {
+                    it.sender == message.sender && it.rawBody == message.body
                 }
-            } else importMessages()
+                val result = com.example.service.ExpenseProcessingHelper.processRawSms(
+                    context = context,
+                    rawText = message.body,
+                    sender = message.sender,
+                    timestamp = message.timestamp,
+                    smsId = message.smsId,
+                    isBatchSync = true,
+                    preloadedRules = rules,
+                    preloadedInstrumentRules = instruments,
+                    replacingExpenseId = previous?.id
+                )
+                if (result != null) insertedCount++
+            }
             preferences.lastSyncTimestamp = scanStartedAt
             if (insertedCount > 0) {
                 (context.applicationContext as? com.example.SpendTrackerApplication)?.refreshDisplayAmounts()

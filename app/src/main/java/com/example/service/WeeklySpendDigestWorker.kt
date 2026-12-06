@@ -15,8 +15,6 @@ import androidx.work.WorkerParameters
 import com.example.MainActivity
 import com.example.R
 import com.example.SpendTrackerApplication
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -63,10 +61,6 @@ class WeeklySpendDigestWorker(
             val totalWeeklySpend = com.example.engine.SpendLedger.summarizeNetSpend(validExpenses)
 
             val currency = app.preferences.currency
-            val numberFormatter = NumberFormat.getNumberInstance(Locale.US).apply {
-                minimumFractionDigits = 0
-                maximumFractionDigits = 0
-            }
 
             // Group by category to find top spending category (excluding refunds)
             val topCategoryGroup = validExpenses.filter { !it.isRefundOrReversal }.groupBy { it.category }
@@ -79,11 +73,11 @@ class WeeklySpendDigestWorker(
             val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
             val currentDay = cal.get(Calendar.DAY_OF_MONTH)
             val daysRemaining = (daysInMonth - currentDay + 1).coerceAtLeast(1)
-            val monthFormat = SimpleDateFormat("MMMM", Locale.US).format(cal.time)
+            val monthFormat = com.example.util.Formatters.formatDate(cal.timeInMillis, "MMMM")
 
             // Formulate Ledger Ticker notification text
-            val formattedTotal = "${currency}${numberFormatter.format(totalWeeklySpend)}"
-            val formattedTop = "${currency}${numberFormatter.format(topCategoryAmount)}"
+            val formattedTotal = com.example.util.Formatters.formatCurrency(totalWeeklySpend, currency, decimals = 0)
+            val formattedTop = com.example.util.Formatters.formatCurrency(topCategoryAmount, currency, decimals = 0)
 
             val title = "$formattedTotal · 7 Days"
             val shortText = if (totalWeeklySpend > 0) {

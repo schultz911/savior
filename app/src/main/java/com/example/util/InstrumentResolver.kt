@@ -73,15 +73,19 @@ object InstrumentResolver {
                 }
             }
 
-            // 2. Check last 4 digits / suffix
+            // 2. Pass 1: exact suffix match
             val ruleLast4 = rule.last4.trim().uppercase(Locale.US)
-            if (ruleLast4.isNotBlank()) {
-                if (suffix != null && suffix == ruleLast4) {
-                    return rule
-                }
-                if (accountInfo.contains(ruleLast4, ignoreCase = true) || rawBody.contains(ruleLast4, ignoreCase = true)) {
-                    return rule
-                }
+            if (ruleLast4.isNotBlank() && suffix != null && suffix == ruleLast4) {
+                return rule
+            }
+        }
+        // Pass 2: loose substring fallback only if no rule had a marker or exact suffix match
+        for (rule in rules) {
+            val ruleLast4 = rule.last4.trim().uppercase(Locale.US)
+            if (ruleLast4.isNotBlank() &&
+                (accountInfo.contains(ruleLast4, ignoreCase = true) || rawBody.contains(ruleLast4, ignoreCase = true))
+            ) {
+                return rule
             }
         }
         return null

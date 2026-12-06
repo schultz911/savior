@@ -25,14 +25,17 @@ class SmsCatchUpWorker(
         Log.d(TAG, "SmsCatchUpWorker running background sync check...")
         try {
             val app = applicationContext as? SpendTrackerApplication ?: return Result.success()
-            app.exchangeRates.refresh(app.database.expenseDao(), app.preferences)
-            if (!SmsReader.hasReadSmsPermission(applicationContext)) {
-                Log.d(TAG, "SmsCatchUpWorker: SMS permissions not granted, skipping.")
-                return Result.success()
+            if (SmsReader.hasReadSmsPermission(applicationContext)) {
+                val insertedCount = app.repository.syncInbox()
+                Log.d(TAG, "SmsCatchUpWorker completed. Ingested $insertedCount missed messages.")
+            } else {
+                Log.d(TAG, "SmsCatchUpWorker: SMS permissions not granted, skipping inbox sync.")
             }
-
-            val insertedCount = app.repository.syncInbox()
-            Log.d(TAG, "SmsCatchUpWorker completed. Ingested $insertedCount missed messages.")
+            try {
+                app.exchangeRates.refresh(app.database.expenseDao(), app.preferences)
+            } catch (e: Exception) {
+                Log.w(TAG, "SmsCatchUpWorker exchange rate refresh skipped: ${e.message}")
+            }
             return Result.success()
         } catch (e: Exception) {
             Log.e(TAG, "SmsCatchUpWorker failed with error: ${e.message}", e)

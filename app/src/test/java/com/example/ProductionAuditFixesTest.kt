@@ -306,4 +306,197 @@ class ProductionAuditFixesTest {
             app.preferences.openRouterApiKey = prevKey
         }
     }
+
+    @Test
+    fun instrumentResolverPrefersExactSuffixOverLooseBodySubstring() {
+        val rule4821 = com.example.data.InstrumentRuleEntity(id = 1L, bankName = "HDFC", cardOrAccountName = "Millennia", last4 = "4821")
+        val rule1234 = com.example.data.InstrumentRuleEntity(id = 2L, bankName = "ICICI", cardOrAccountName = "Savings", last4 = "1234")
+        val matched = com.example.util.InstrumentResolver.findMatchingRule(
+            accountInfo = "A/c XX1234",
+            rawBody = "Rs.4821.00 debited from A/c XX1234 at Amazon",
+            sender = "VM-ICICIB",
+            rules = listOf(rule4821, rule1234)
+        )
+        assertEquals(2L, matched?.id)
+    }
+
+    @Test
+    fun recurringDetectionIgnoresFutureMonthsWhenViewingHistory() {
+        val decBill = com.example.data.ExpenseEntity(
+            id = 10L,
+            amount = 649.0,
+            merchantOrRecipient = "Netflix",
+            category = "Subscriptions",
+            monthKey = "2026-12",
+            isRecurring = true,
+            timestamp = 1_796_500_000_000L
+        )
+        val octPredictions = com.example.engine.RecurringDetectionEngine.detectRecurringBills(
+            allExpenses = listOf(decBill),
+            currentMonthKey = "2026-10"
+        )
+        assertTrue("Future month recurring bills must not appear as upcoming in earlier months", octPredictions.isEmpty())
+    }
+
+    @Test
+    fun plainMerchantRuleUsesWholeWordMatching() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val app = context as SpendTrackerApplication
+        app.preferences.openRouterApiKey = ""
+        val olaRule = com.example.data.MerchantRuleEntity(
+            merchantPattern = "Ola",
+            assignedCategory = "Travel & Commute",
+            normalizedAlias = "Ola Cabs",
+            isRegex = false
+        )
+        val colaParsed = com.example.sms.ParsedSms(
+            amount = 120.0,
+            currency = "₹",
+            type = com.example.data.ExpenseType.MERCHANT,
+            title = "Coca-Cola Store",
+            accountInfo = "Card ••4821",
+            category = "Food & Dining",
+            isExpense = true,
+            rawText = "Spent Rs 120.00 at Coca-Cola Store on Card ending 4821"
+        )
+        val insertedCola = ExpenseProcessingHelper.processAndInsertExpense(
+            context = context,
+            parsed = colaParsed,
+            sender = "VM-HDFCBK",
+            timestamp = System.currentTimeMillis(),
+            smsId = 66554433L,
+            isBatchSync = true,
+            preloadedRules = listOf(olaRule),
+            preloadedInstrumentRules = emptyList()
+        )
+        assertNotNull(insertedCola)
+        assertEquals("Coca-Cola Store", insertedCola!!.merchantOrRecipient)
+        assertEquals("Food & Dining", insertedCola.category)
+
+        // Plain rule ending with punctuation ("C++") must still match standalone token
+        val cppRule = com.example.data.MerchantRuleEntity(
+            merchantPattern = "C++",
+            assignedCategory = "Education",
+            normalizedAlias = "C++ Books",
+            isRegex = false
+        )
+        val cppParsed = com.example.sms.ParsedSms(
+            amount = 500.0,
+            currency = "₹",
+            type = com.example.data.ExpenseType.MERCHANT,
+            title = "C++ Books",
+            accountInfo = "Card ••4821",
+            category = "General",
+            isExpense = true,
+            rawText = "Spent Rs 500.00 at C++ Books on Card ending 4821"
+        )
+        val insertedCpp = ExpenseProcessingHelper.processAndInsertExpense(
+            context = context,
+            parsed = cppParsed,
+            sender = "VM-HDFCBK",
+            timestamp = System.currentTimeMillis() + 5_000L,
+            smsId = 66554434L,
+            isBatchSync = true,
+            preloadedRules = listOf(cppRule),
+            preloadedInstrumentRules = emptyList()
+        )
+        assertNotNull(insertedCpp)
+        assertEquals("Education", insertedCpp!!.category)
+    }
+
+    @Test
+    fun getRecentDebitAmountsUsesNetAmountAfterRefund() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as SpendTrackerApplication
+        val dao = app.database.expenseDao()
+        val now = System.currentTimeMillis()
+        dao.insertExpense(
+            com.example.data.ExpenseEntity(
+                amount = 1000.0,
+                refundedAmount = 400.0,
+                merchantOrRecipient = "Zomato",
+                category = "Food & Dining",
+                sender = "VM-TEST",
+                timestamp = now - 1000L
+            )
+        )
+        val recent = dao.getRecentDebitAmounts(now - 60_000L)
+        assertTrue("Expected net amount 600.0 in recent debits, got $recent", recent.any { kotlin.math.abs(it - 600.0) < 0.01 })
+    }
+
+    @Test
+    fun weeklyDigestInitialDelayIsPositiveAndWithinSevenDays() {
+        val delayMs = com.example.service.WeeklySpendDigestWorker.calculateInitialDelayToSundayEvening()
+        val sevenDaysMs = java.util.concurrent.TimeUnit.DAYS.toMillis(7)
+        assertTrue("Expected delay in (0, 7d], got $delayMs", delayMs in 1L..sevenDaysMs)
+    }
+
+    @Test
+    fun spendAlertManagerPrunesAlertPrefsWhenOverCap() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("test_alert_prune_prefs", android.content.Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        for (i in 1..15) {
+            com.example.service.SpendAlertManager.recordAlertKey(prefs, "key_$i", maxKeys = 10)
+        }
+        assertTrue("Alert pref keys must be capped at 10, got ${prefs.all.size}", prefs.all.size <= 10)
+        assertTrue("Most recent key must be retained", prefs.getBoolean("key_15", false))
+    }
+
+    @Test
+    fun pastMonthUnderBudgetPacingIsOnTrackNotCaution() {
+        val novExpense = com.example.data.ExpenseEntity(
+            amount = 40_000.0,
+            merchantOrRecipient = "Rent",
+            category = "Bills & Utilities",
+            monthKey = "2026-11",
+            timestamp = 1_794_000_000_000L
+        )
+        val dec6Millis = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.DECEMBER, 6, 12, 0, 0)
+        }.timeInMillis
+        val pacing = com.example.engine.LedgerAnalyticsCalculator.computeSafeSpendPacing(
+            expenses = listOf(novExpense),
+            budget = 50_000.0,
+            recurring = emptyList(),
+            blacklisted = emptySet(),
+            selectedMonthKey = "2026-11",
+            currentMonthKey = "2026-12",
+            nowMillis = dec6Millis
+        )
+        assertEquals(30, pacing.daysInMonth)
+        assertEquals(30, pacing.currentDay)
+        assertEquals(com.example.ui.PacingStatus.ON_TRACK, pacing.status)
+    }
+
+    @Test
+    fun rescanPerMessageReplacementSwapsExpenseAtomically() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val app = context as SpendTrackerApplication
+        app.preferences.openRouterApiKey = ""
+        val dao = app.database.expenseDao()
+        val ts = System.currentTimeMillis()
+        val oldId = dao.insertExpense(
+            com.example.data.ExpenseEntity(
+                smsId = 55443322L,
+                amount = 750.0,
+                merchantOrRecipient = "Old Generic",
+                category = "Uncategorized",
+                sender = "VM-HDFCBK",
+                rawBody = "Debited Rs 750.00 on HDFC Card ending 4821 at SWIGGY BANGALORE on 06-Dec.",
+                timestamp = ts
+            )
+        )
+        val replaced = ExpenseProcessingHelper.processRawSms(
+            context = context,
+            rawText = "Debited Rs 750.00 on HDFC Card ending 4821 at SWIGGY BANGALORE on 06-Dec.",
+            sender = "VM-HDFCBK",
+            timestamp = ts,
+            smsId = 55443322L,
+            isBatchSync = true,
+            replacingExpenseId = oldId
+        )
+        assertNotNull("Rescan replacement must succeed", replaced)
+        assertEquals("Food & Dining", replaced!!.category)
+        assertEquals(null, dao.getExpenseById(oldId))
+    }
 }

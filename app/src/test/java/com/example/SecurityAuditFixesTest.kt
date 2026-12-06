@@ -227,11 +227,10 @@ class SecurityAuditFixesTest {
         val extDir = java.io.File(context.getExternalFilesDir(null), "snapshots").apply { mkdirs() }
         val planted = java.io.File(extDir, "savior_snapshot_planted_evil.savior")
         val evilJson = """{"version":2,"currency":"EVIL","expenses":[]}"""
-        @Suppress("DEPRECATION")
         java.io.FileOutputStream(planted).use { out ->
             DatabaseBackupHelper.encryptPayload(
                 evilJson.toByteArray(Charsets.UTF_8),
-                DatabaseBackupHelper.DEFAULT_SNAPSHOT_PASSPHRASE,
+                "legacy-test-passphrase",
                 out
             )
         }

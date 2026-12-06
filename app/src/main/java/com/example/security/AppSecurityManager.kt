@@ -54,13 +54,14 @@ object AppSecurityManager {
 
     fun markAwaitingActivityResult() {
         isAwaitingActivityResult = true
-        lastBackgroundTimestamp = System.currentTimeMillis()
+        lastBackgroundTimestamp = android.os.SystemClock.elapsedRealtime()
     }
 
     fun onActivityResultCompleted() {
         isAwaitingActivityResult = false
-        lastActivityResultCompletionTimestamp = System.currentTimeMillis()
-        lastBackgroundTimestamp = System.currentTimeMillis()
+        val now = android.os.SystemClock.elapsedRealtime()
+        lastActivityResultCompletionTimestamp = now
+        lastBackgroundTimestamp = now
     }
 
     fun canAuthenticate(context: Context): Boolean {
@@ -95,8 +96,8 @@ object AppSecurityManager {
             return
         }
 
-        val now = System.currentTimeMillis()
-        if (isAwaitingActivityResult || (now - lastActivityResultCompletionTimestamp < 3000L)) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (isAwaitingActivityResult || (lastActivityResultCompletionTimestamp > 0L && now - lastActivityResultCompletionTimestamp < 3000L)) {
             // Returning from permission dialog, SAF file picker, or activity result initiated inside app
             isAwaitingActivityResult = false
             lastBackgroundTimestamp = now
@@ -117,7 +118,7 @@ object AppSecurityManager {
 
     fun onAppBackgrounded() {
         if (!isAwaitingActivityResult) {
-            lastBackgroundTimestamp = System.currentTimeMillis()
+            lastBackgroundTimestamp = android.os.SystemClock.elapsedRealtime()
         }
     }
 
@@ -128,7 +129,7 @@ object AppSecurityManager {
     fun unlock() {
         _isLocked.value = false
         isPromptActive = false
-        lastBackgroundTimestamp = System.currentTimeMillis()
+        lastBackgroundTimestamp = android.os.SystemClock.elapsedRealtime()
     }
 
     fun promptBiometric(

@@ -13,8 +13,22 @@ import java.util.Locale
 
 object SpendAlertManager {
     const val CHANNEL_ALERTS = "savior_budget_alerts_v3"
-    private const val NOTIF_ID_UNRECOGNIZED_BASE = 2000
     private const val NOTIF_ID_CATEGORY_LIMIT_BASE = 3000
+    internal const val MAX_ALERT_PREF_KEYS = 200
+
+    internal fun recordAlertKey(
+        prefs: android.content.SharedPreferences,
+        key: String,
+        maxKeys: Int = MAX_ALERT_PREF_KEYS
+    ) {
+        val editor = prefs.edit()
+        val existingKeys = prefs.all.keys
+        if (existingKeys.size >= maxKeys) {
+            val toDrop = existingKeys.size - maxKeys + 1
+            existingKeys.asSequence().filter { it != key }.take(toDrop).forEach { editor.remove(it) }
+        }
+        editor.putBoolean(key, true).apply()
+    }
 
     // Banknote Forest Split notification accent tokens
     internal const val COLOR_FOREST = 0xFF0D3B2E.toInt()
@@ -73,7 +87,7 @@ object SpendAlertManager {
         currency: String
     ) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val notifId = (NOTIF_ID_UNRECOGNIZED_BASE + (expenseId % 1000)).toInt()
+        val notifId = ("unrecognized_$expenseId".hashCode() and 0x7FFFFFFF)
 
         val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -97,7 +111,7 @@ object SpendAlertManager {
             }
             return PendingIntent.getBroadcast(
                 context,
-                notifId * 10 + actionCode,
+                ("unrecognized_${expenseId}_$actionCode".hashCode() and 0x7FFFFFFF),
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -290,14 +304,12 @@ object SpendAlertManager {
                     .build()
 
                 manager.notify(notifId, notification)
-                alertPrefs.edit().putBoolean(alertKey, true).apply()
+                recordAlertKey(alertPrefs, alertKey)
             }
         }
     }
 
     const val NOTIF_ID_VELOCITY = 5001
-    private const val NOTIF_ID_ANOMALY_BASE = 6000
-    private const val NOTIF_ID_DUPLICATE_BASE = 7000
 
     /**
      * Alert user when multiple transactions within a 120-second window within ±20% amount are detected,
@@ -319,7 +331,7 @@ object SpendAlertManager {
         if (alertPrefs.getBoolean(alertKey, false)) return
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val notifId = (NOTIF_ID_DUPLICATE_BASE + (primaryExpense.id % 1000)).toInt()
+        val notifId = ("duplicate_${primaryExpense.id}".hashCode() and 0x7FFFFFFF)
 
         val duplicateIds = longArrayOf(primaryExpense.id, *duplicateExpenses.map { it.id }.toLongArray())
         val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
@@ -359,7 +371,7 @@ object SpendAlertManager {
             .build()
 
         manager.notify(notifId, notification)
-        alertPrefs.edit().putBoolean(alertKey, true).apply()
+        recordAlertKey(alertPrefs, alertKey)
     }
 
     /**
@@ -426,7 +438,7 @@ object SpendAlertManager {
             .build()
 
         manager.notify(notifId, notification)
-        alertPrefs.edit().putBoolean(alertKey, true).apply()
+        recordAlertKey(alertPrefs, alertKey)
     }
 
     /**
@@ -483,7 +495,7 @@ object SpendAlertManager {
             .build()
 
         manager.notify(notifId, notification)
-        alertPrefs.edit().putBoolean(alertKey, true).apply()
+        recordAlertKey(alertPrefs, alertKey)
     }
 
     /**
@@ -579,7 +591,7 @@ object SpendAlertManager {
         if (alertPrefs.getBoolean(alertKey, false)) return
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val notifId = (NOTIF_ID_ANOMALY_BASE + (expense.id % 1000)).toInt()
+        val notifId = ("anomaly_${expense.id}".hashCode() and 0x7FFFFFFF)
 
         val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -618,6 +630,6 @@ object SpendAlertManager {
             .build()
 
         manager.notify(notifId, notification)
-        alertPrefs.edit().putBoolean(alertKey, true).apply()
+        recordAlertKey(alertPrefs, alertKey)
     }
 }

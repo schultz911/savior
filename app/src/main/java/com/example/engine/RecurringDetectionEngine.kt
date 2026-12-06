@@ -71,7 +71,7 @@ object RecurringDetectionEngine {
         }
 
         // 2. Past recurring transactions: show unpaid recurring bills individually in upcoming
-        val pastBills = recurringCandidates.filter { it.monthKey != currentMonthKey }
+        val pastBills = recurringCandidates.filter { it.monthKey < currentMonthKey }
         if (pastBills.isNotEmpty()) {
             val pastByMerchant = pastBills.groupBy { it.merchantOrRecipient.trim().lowercase(Locale.US) }
             val currentByMerchant = currentMonthBills.groupBy { it.merchantOrRecipient.trim().lowercase(Locale.US) }
