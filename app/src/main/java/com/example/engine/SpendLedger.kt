@@ -27,6 +27,25 @@ object SpendLedger {
         return normalizedBlacklist.any { norm.contains(it) || it.contains(norm) }
     }
 
+    fun categoryBreakdown(
+        expenses: List<ExpenseEntity>,
+        normalizedBlacklist: Set<String>
+    ): Map<String, Pair<Double, Int>> {
+        val eligible = expenses.filter {
+            !it.isExcluded && !it.isSelfTransfer && !it.isCreditCardBill &&
+                !isBlacklisted(it.merchantOrRecipient, normalizedBlacklist)
+        }
+        val purchaseCategories = eligible.filter { !it.isRefundOrReversal && it.category.isNotBlank() }
+            .associate { it.merchantOrRecipient.trim().lowercase(Locale.US) to it.category }
+        return eligible.groupBy { entry ->
+            val category = entry.category.ifBlank { "Uncategorized" }
+            if (entry.isRefundOrReversal && (entry.category.isBlank() ||
+                    category.equals("Refund", true) || category.equals("Reimbursement", true))) {
+                purchaseCategories[entry.merchantOrRecipient.trim().lowercase(Locale.US)] ?: category
+            } else category
+        }.mapValues { (_, entries) -> entries.sumOf { it.effectiveSpendAmount } to entries.size }
+    }
+
     data class SpendBreakdown(
         val monthlyTotal: Double,
         val transfersTotal: Double,

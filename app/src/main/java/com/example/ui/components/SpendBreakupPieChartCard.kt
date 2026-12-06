@@ -125,53 +125,18 @@ fun SpendBreakupPieChartCard(
     onSetCategoryLimit: ((category: String, limit: Double) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    // Exclude blacklisted merchants, self transfers, and credit card bills from spend breakup
-    val validExpenses = remember(expenses, blacklistedMerchants) {
-        expenses.filterNot { exp ->
-            val norm = exp.merchantOrRecipient.trim()
-            val isBlacklisted = norm.isNotBlank() && blacklistedMerchants.any {
-                norm.contains(it, ignoreCase = true) || it.contains(norm, ignoreCase = true)
-            }
-            val isSelf = exp.type == com.example.data.ExpenseType.SELF || exp.category.equals("Self", ignoreCase = true)
-            val isCreditCard = exp.type == com.example.data.ExpenseType.CREDIT_CARD || exp.category.equals("Credit Card Bill", ignoreCase = true)
-            exp.isExcluded || isBlacklisted || isSelf || isCreditCard
-        }
+    val normalizedBlacklist = remember(blacklistedMerchants) {
+        com.example.engine.SpendLedger.normalizeBlacklist(blacklistedMerchants)
     }
-
-    if (validExpenses.isEmpty()) return
-
-    val computedTotal = remember(validExpenses) {
-        com.example.engine.SpendLedger.summarizeNetSpend(validExpenses)
+    val computedTotal = remember(expenses, normalizedBlacklist) {
+        com.example.engine.SpendLedger.summarizeNetSpend(expenses, normalizedBlacklist)
     }
     val totalSpent = monthlyTotal ?: computedTotal
     if (totalSpent <= 0.0) return
 
-    val merchantCategoryMap = remember(validExpenses) {
-        validExpenses
-            .filter {
-                !it.isRefundOrReversal &&
-                    it.category.isNotBlank() &&
-                    !it.category.equals("Refund", ignoreCase = true) &&
-                    !it.category.equals("Reimbursement", ignoreCase = true)
-            }
-            .associate { it.merchantOrRecipient.trim().lowercase() to it.category }
-    }
-
-    // Group expenses by category using net spend amounts (debits minus refunds and reversals)
-    val grouped = remember(validExpenses, merchantCategoryMap) {
-        validExpenses.groupBy { exp ->
-            if (exp.isRefundOrReversal &&
-                (exp.category.isBlank() || exp.category.equals("Refund", ignoreCase = true) || exp.category.equals("Reimbursement", ignoreCase = true))
-            ) {
-                merchantCategoryMap[exp.merchantOrRecipient.trim().lowercase()] ?: exp.category.ifBlank { "Uncategorized" }
-            } else {
-                exp.category.ifBlank { "Uncategorized" }
-            }
-        }
-            .mapValues { (_, list) -> Pair(list.sumOf { it.effectiveSpendAmount }, list.size) }
-            .filterValues { it.first > 0.0 }
-            .toList()
-            .sortedByDescending { it.second.first }
+    val grouped = remember(expenses, normalizedBlacklist) {
+        com.example.engine.SpendLedger.categoryBreakdown(expenses, normalizedBlacklist)
+            .filterValues { it.first > 0.0 }.toList().sortedByDescending { it.second.first }
     }
 
     val categoriesTotal = remember(grouped) { grouped.sumOf { it.second.first } }
@@ -239,7 +204,7 @@ fun SpendBreakupPieChartCard(
     val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
     // Initial circular draw-in animation
     val chartSweepProgress = remember { Animatable(if (isReducedMotion) 1f else 0f) }
-    LaunchedEffect(validExpenses, isReducedMotion) {
+    LaunchedEffect(grouped, isReducedMotion) {
         if (isReducedMotion) {
             chartSweepProgress.snapTo(1f)
         } else {

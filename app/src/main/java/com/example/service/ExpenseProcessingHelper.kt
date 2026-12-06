@@ -632,7 +632,11 @@ object ExpenseProcessingHelper {
         val limit = prefs.getCategoryLimit(category)
         if (limit > 0.0) {
             val monthKey = expense.monthKey
-            val totalSpentInCat = dao.getTotalForCategoryInMonthSync(monthKey, category) ?: 0.0
+            val ledger = com.example.engine.SpendLedger
+            val totals = ledger.categoryBreakdown(
+                dao.getExpensesForMonthSync(monthKey), ledger.normalizeBlacklist(prefs.getBlacklistedMerchants())
+            )
+            val totalSpentInCat = totals[category]?.first ?: 0.0
             SpendAlertManager.checkAndNotifyCategoryLimit(
                 context = context,
                 category = category,

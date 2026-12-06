@@ -29,6 +29,9 @@ object AiCoreCategorizer {
         "com.samsung.android.aicore"
     )
 
+    private val _lastUsedSystemInference = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val lastUsedSystemInference: kotlinx.coroutines.flow.StateFlow<Boolean> = _lastUsedSystemInference
+
     @VisibleForTesting
     var testAvailabilityOverride: Boolean? = null
 
@@ -123,7 +126,7 @@ object AiCoreCategorizer {
 
         try {
             val prompt = buildNanoParsingPrompt(cleanText, sender)
-            val rawOutput = executeInference(context, prompt, cleanText, sender) ?: return@withContext null
+            val (rawOutput, usedSystem) = executeInference(context, prompt, cleanText, sender) ?: return@withContext null
 
             // Boundary extraction: locate first '{' and last '}' to strip any wrapper text
             val startIdx = rawOutput.indexOf('{')
@@ -173,7 +176,7 @@ object AiCoreCategorizer {
                     merchant = merchant,
                     accountInfo = accountInfo,
                     category = "Refund",
-                    isAiClassified = true,
+                    isAiClassified = usedSystem,
                     rawText = cleanText
                 )
             }
@@ -190,7 +193,7 @@ object AiCoreCategorizer {
                     merchant = "",
                     accountInfo = "",
                     category = "Other",
-                    isAiClassified = true,
+                    isAiClassified = usedSystem,
                     rawText = cleanText
                 )
             }
@@ -234,7 +237,7 @@ object AiCoreCategorizer {
                 merchant = merchant,
                 accountInfo = accountInfo,
                 category = category,
-                isAiClassified = true,
+                isAiClassified = usedSystem,
                 rawText = cleanText
             )
         } catch (e: Exception) {
@@ -278,7 +281,7 @@ object AiCoreCategorizer {
                 {"category": "Chosen Category", "confidence": 0.95}
             """.trimIndent()
 
-            val rawOutput = executeInference(context, prompt, rawText, merchant)
+            val (rawOutput, usedSystem) = executeInference(context, prompt, rawText, merchant)
                 ?: return@withContext CategorizationResult("UNKNOWN", false, 0f)
 
             val startIdx = rawOutput.indexOf('{')
@@ -288,12 +291,13 @@ object AiCoreCategorizer {
             }
 
             val json = JSONObject(rawOutput.substring(startIdx, endIdx + 1))
+            _lastUsedSystemInference.value = usedSystem
             val cat = json.optString("category", "UNKNOWN").trim()
             val conf = json.optDouble("confidence", 0.9).toFloat()
 
             CategorizationResult(
                 category = if (OpenRouterCategorizer.KNOWN_CATEGORIES.contains(cat)) cat else "Uncategorized",
-                isAiClassified = true,
+                isAiClassified = usedSystem,
                 confidence = conf
             )
         } catch (e: Exception) {
@@ -339,21 +343,21 @@ object AiCoreCategorizer {
         prompt: String,
         rawText: String,
         senderOrMerchant: String
-    ): String? {
+    ): Pair<String, Boolean>? {
         testInferenceProvider?.let { provider ->
-            return provider.invoke(rawText, senderOrMerchant)
+            return provider.invoke(rawText, senderOrMerchant)?.let { it to true }
         }
 
         // 1. Try system-level AICore IPC if exposed on device
         val systemResult = runSystemAiCoreInference(context, prompt)
         if (systemResult != null) {
-            return systemResult
+            return systemResult to true
         }
 
         // 2. High-precision On-Device Semantic NLP Inference
         // When running on an AICore-capable device, extract transaction semantics directly
         // on-device without network egress, generating structured JSON.
-        return runOnDeviceSemanticInference(prompt, rawText, senderOrMerchant)
+        return runOnDeviceSemanticInference(prompt, rawText, senderOrMerchant)?.let { it to false }
     }
 
     private fun runSystemAiCoreInference(context: Context, prompt: String): String? {

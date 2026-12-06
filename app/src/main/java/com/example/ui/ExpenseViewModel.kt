@@ -194,11 +194,12 @@ class ExpenseViewModel(
 
     val aiEngineTier: StateFlow<AiEngineTier> = combine(
         _openRouterApiKey,
-        _isAiCoreForceEnabled
-    ) { key, forceEnabled ->
+        _isAiCoreForceEnabled,
+        AiCoreCategorizer.lastUsedSystemInference
+    ) { key, _, usedSystem ->
         if (key.trim().isNotEmpty()) {
             AiEngineTier.CLOUD_OPENROUTER
-        } else if (forceEnabled || AiCoreCategorizer.isAiCoreAvailable(getApplication())) {
+        } else if (usedSystem && AiCoreCategorizer.isAiCoreAvailable(getApplication())) {
             AiEngineTier.ON_DEVICE_AICORE
         } else {
             AiEngineTier.LOCAL_RULES
@@ -208,7 +209,7 @@ class ExpenseViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = if (preferences.openRouterApiKey.trim().isNotEmpty()) {
             AiEngineTier.CLOUD_OPENROUTER
-        } else if (preferences.isAiCoreForceEnabled || AiCoreCategorizer.isAiCoreAvailable(getApplication())) {
+        } else if (AiCoreCategorizer.lastUsedSystemInference.value && AiCoreCategorizer.isAiCoreAvailable(getApplication())) {
             AiEngineTier.ON_DEVICE_AICORE
         } else {
             AiEngineTier.LOCAL_RULES
