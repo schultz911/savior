@@ -82,18 +82,20 @@ fun InstrumentEditorSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var bankName by remember { mutableStateOf(initialRule.bankName) }
-    var cardOrAccountName by remember { mutableStateOf(initialRule.cardOrAccountName) }
-    var last4 by remember { mutableStateOf(initialRule.last4) }
-    val markerList = remember { mutableStateListOf<String>().apply { addAll(initialRule.getMarkerList()) } }
-    var newMarkerText by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var isSaving by remember { mutableStateOf(false) }
+    var bankName by remember(initialRule.id, initialRule) { mutableStateOf(initialRule.bankName) }
+    var cardOrAccountName by remember(initialRule.id, initialRule) { mutableStateOf(initialRule.cardOrAccountName) }
+    var last4 by remember(initialRule.id, initialRule) { mutableStateOf(initialRule.last4) }
+    val markerList = remember(initialRule.id, initialRule) {
+        mutableStateListOf<String>().apply { addAll(initialRule.getMarkerList()) }
+    }
+    var newMarkerText by remember(initialRule.id, initialRule) { mutableStateOf("") }
+    var errorMessage by remember(initialRule.id, initialRule) { mutableStateOf<String?>(null) }
+    var confirmDelete by remember(initialRule.id, initialRule) { mutableStateOf(false) }
+    var isSaving by remember(initialRule.id, initialRule) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
     fun addCurrentMarker() {
-        val trimmed = newMarkerText.trim()
+        val trimmed = com.example.util.InputValidation.sanitizeUserText(newMarkerText, 48)
         if (trimmed.isNotBlank()) {
             if (!markerList.any { it.equals(trimmed, ignoreCase = true) }) {
                 markerList.add(trimmed)
@@ -294,7 +296,7 @@ fun InstrumentEditorSheet(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 IconButton(
-                                    onClick = { markerList.removeAt(index) },
+                                    onClick = { markerList.remove(marker) },
                                     modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
@@ -465,16 +467,17 @@ fun InstrumentEditorSheet(
                             val cleanCard = com.example.util.InputValidation.sanitizeUserText(cardOrAccountName, 48)
                             val cleanLast4 = com.example.util.InputValidation.sanitizeUserText(last4, 12).uppercase(Locale.US)
 
-                            if (cleanBank.isBlank() && cleanCard.isBlank() && cleanLast4.isBlank() && markerList.isEmpty()) {
-                                errorMessage = "Provide at least a bank name, card name, last 4 digits, or marker."
-                                return@Button
-                            }
-
                             if (newMarkerText.trim().isNotBlank()) {
                                 val trimmed = com.example.util.InputValidation.sanitizeUserText(newMarkerText, 48)
                                 if (trimmed.isNotBlank() && !markerList.any { it.equals(trimmed, ignoreCase = true) }) {
                                     markerList.add(trimmed)
                                 }
+                                newMarkerText = ""
+                            }
+
+                            if (cleanBank.isBlank() && cleanCard.isBlank() && cleanLast4.isBlank() && markerList.isEmpty()) {
+                                errorMessage = "Provide at least a bank name, card name, last 4 digits, or marker."
+                                return@Button
                             }
 
                             isSaving = true

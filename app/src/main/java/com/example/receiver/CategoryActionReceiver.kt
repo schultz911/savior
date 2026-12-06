@@ -7,10 +7,6 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.example.R
 import com.example.SpendTrackerApplication
-import com.example.data.ExpenseType
-import com.example.data.MerchantRuleEntity
-import com.example.service.ExpenseProcessingHelper
-import com.example.service.LiveExpenditureNotificationService
 import com.example.service.SpendAlertManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,67 +27,27 @@ class CategoryActionReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val app = context.applicationContext as? SpendTrackerApplication ?: return@launch
-                val dao = app.database.expenseDao()
-                val ruleDao = app.database.merchantRuleDao()
-                val prefs = app.preferences
+                kotlinx.coroutines.withTimeoutOrNull(8_500L) {
+                    val app = context.applicationContext as? SpendTrackerApplication ?: return@withTimeoutOrNull
+                    val merchant = app.repository.assignCategory(expenseId, category) ?: "Transaction"
 
-                val expense = dao.getExpenseById(expenseId) ?: return@launch
-
-                val newType = when {
-                    category.equals("Self", ignoreCase = true) -> ExpenseType.SELF
-                    category.equals("Credit Card Bill", ignoreCase = true) -> ExpenseType.CREDIT_CARD
-                    category.equals("Transfers", ignoreCase = true) -> ExpenseType.P2P
-                    else -> ExpenseType.MERCHANT
-                }
-
-                // 1. Update this transaction in DB
-                dao.updateCategoryAndType(expenseId, category, newType)
-
-                // 2. If merchant is identified, save persistent rule and update other past transactions
-                val merchant = expense.merchantOrRecipient.trim()
-                if (merchant.isNotBlank() && !merchant.equals("Unknown", ignoreCase = true) && !merchant.equals("Merchant / Payee", ignoreCase = true)) {
-                    prefs.saveMerchantCategory(merchant, category)
-                    ruleDao.insertRule(
-                        MerchantRuleEntity(
-                            merchantPattern = merchant,
-                            assignedCategory = category,
-                            normalizedAlias = merchant,
-                            isRegex = false,
-                            createdAt = System.currentTimeMillis()
+                    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    if (notifId > 0) {
+                        val feedbackNotification = SpendAlertManager.applyPrivateVisibility(
+                            context,
+                            NotificationCompat.Builder(context, SpendAlertManager.CHANNEL_ALERTS)
                         )
-                    )
-                    dao.updateCategoryAndTypeForMerchant(merchant, category, newType)
-                }
-
-                // 3. Check for category budget limit alert
-                val updatedExpense = dao.getExpenseById(expenseId)
-                if (updatedExpense != null) {
-                    ExpenseProcessingHelper.checkCategoryLimitAlert(context, updatedExpense)
-                }
-
-                // 4. Update status bar live notification
-                if (prefs.isPersistentNotificationEnabled) {
-                    LiveExpenditureNotificationService.updateLiveExpenditure(context)
-                }
-
-                // 5. Update or dismiss notification with feedback
-                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                if (notifId > 0) {
-                    val feedbackNotification = SpendAlertManager.applyPrivateVisibility(
-                        context,
-                        NotificationCompat.Builder(context, SpendAlertManager.CHANNEL_ALERTS)
-                    )
-                        .setSmallIcon(R.drawable.ic_stat_rupee)
-                        .setColor(SpendAlertManager.COLOR_FOREST)
-                        .setSubText("Rule Saved")
-                        .setContentTitle("$merchant → $category")
-                        .setContentText("Future SMS auto-tagged")
-                        .setPriority(NotificationCompat.PRIORITY_LOW)
-                        .setAutoCancel(true)
-                        .setTimeoutAfter(3000)
-                        .build()
-                    manager.notify(notifId, feedbackNotification)
+                            .setSmallIcon(R.drawable.ic_stat_rupee)
+                            .setColor(SpendAlertManager.COLOR_FOREST)
+                            .setSubText("Rule Saved")
+                            .setContentTitle("$merchant → $category")
+                            .setContentText("Future SMS auto-tagged")
+                            .setPriority(NotificationCompat.PRIORITY_LOW)
+                            .setAutoCancel(true)
+                            .setTimeoutAfter(3000)
+                            .build()
+                        manager.notify(notifId, feedbackNotification)
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()

@@ -59,6 +59,21 @@ object OpenRouterCategorizer {
         val lowerCat = clean.lowercase(Locale.US)
         val combined = "$clean $merchant $rawText".lowercase(Locale.US)
 
+        // Explicit quick-commerce grocery overrides (even if LLM says Food & Dining)
+        if (combined.contains("instamart") || combined.contains("blinkit") ||
+            combined.contains("zepto") || combined.contains("bigbasket")
+        ) {
+            return "Groceries"
+        }
+
+        // Disambiguate "hospitality" from "hospital" if model mis-tagged it as Health & Wellness
+        if (clean.equals("Health & Wellness", ignoreCase = true) && combined.contains("hospitality")) {
+            return "Food & Dining"
+        }
+
+        // Honor valid KNOWN_CATEGORIES from the LLM first so loose SMS words ("available", "dr.", "business") cannot override it
+        KNOWN_CATEGORIES.firstOrNull { it.equals(clean, ignoreCase = true) }?.let { return it }
+
         return when {
             // 1. Digital Services, Software Subscriptions, Cloud APIs, Developer Tools & Utilities (HIGHEST PRIORITY)
             // Even if raw LLM/bank output says "Shopping", "Entertainment", or generic labels,
@@ -78,7 +93,7 @@ object OpenRouterCategorizer {
                 lowerCat.contains("domain") || lowerCat.contains("developer") ||
                 lowerCat.contains("online service") || lowerCat.contains("digital service") || lowerCat.contains("storage") ||
                 lowerCat.contains("vpn") || lowerCat.contains("proxy") || lowerCat.contains("license") ||
-                combined.contains("openrouter") || combined.contains("railway") || combined.contains("patreon") ||
+                combined.contains("openrouter") || combined.contains("railway.app") || combined.contains("railway hosting") || combined.contains("patreon") ||
                 combined.contains("exitlag") || combined.contains("torbox") || combined.contains("onedrive") ||
                 combined.contains("google play") || combined.contains("play store") || combined.contains("google storage") ||
                 combined.contains("google one") || combined.contains("quillbot") || combined.contains("openai") ||
@@ -86,7 +101,7 @@ object OpenRouterCategorizer {
                 combined.contains("github") || combined.contains("cursor") || combined.contains("copilot") ||
                 combined.contains("replit") || combined.contains("vercel") || combined.contains("netlify") ||
                 combined.contains("heroku") || combined.contains("render") || combined.contains("supabase") ||
-                combined.contains("firebase") || combined.contains("aws") || combined.contains("amazon web services") ||
+                combined.contains("firebase") || Regex("""\baws\b""").containsMatchIn(combined) || combined.contains("amazon web services") ||
                 combined.contains("digitalocean") || combined.contains("linode") || combined.contains("cloudflare") ||
                 combined.contains("godaddy") || combined.contains("namecheap") || combined.contains("hostinger") ||
                 combined.contains("notion") || combined.contains("slack") || combined.contains("zoom") ||
@@ -102,7 +117,7 @@ object OpenRouterCategorizer {
                 combined.contains("adani electricity") || combined.contains("mahavitaran") || combined.contains("water") ||
                 combined.contains("piped gas") || combined.contains("indane") || combined.contains("hp gas") ||
                 combined.contains("bharat gas") || combined.contains("broadband") || combined.contains("act fibernet") ||
-                combined.contains("airtel") || combined.contains("jio") || combined.contains(" vi ") ||
+                combined.contains("airtel") || Regex("""\bjio\b""").containsMatchIn(combined) || combined.contains(" vi ") ||
                 combined.contains("vi recharge") || combined.contains("vodafone") || combined.contains("bsnl") ||
                 ((combined.contains("recharge") || lowerCat.contains("recharge")) && !combined.contains("metro") && !combined.contains("transit") && !combined.contains("fastag") && !combined.contains("toll")) ||
                 combined.contains("dth") || combined.contains("tata play") || combined.contains("dish tv") ||
@@ -117,8 +132,8 @@ object OpenRouterCategorizer {
                 combined.contains("pharma") || combined.contains("pharmacy") || combined.contains("chemist") ||
                 combined.contains("medplus") || combined.contains("apollo") || combined.contains("1mg") ||
                 combined.contains("pharmeasy") || combined.contains("netmeds") || (combined.contains("hospital") && !combined.contains("hospitality")) ||
-                combined.contains("clinic") || combined.contains("doctor") || combined.contains("dr.") ||
-                combined.contains("diagnostic") || combined.contains("pathology") || combined.contains("lab") ||
+                combined.contains("clinic") || combined.contains("doctor") || Regex("""\bdr\.\s+[a-z]""").containsMatchIn(combined) ||
+                combined.contains("diagnostic") || combined.contains("pathology") || Regex("""\blabs?\b""").containsMatchIn(combined) ||
                 combined.contains("medicine") || combined.contains("medicos") || combined.contains("dental") ||
                 combined.contains("gym") || combined.contains("fitness") || combined.contains("cult.fit")) &&
                 !combined.contains("hospitalit") && !lowerCat.contains("hospitalit") -> "Health & Wellness"
@@ -287,7 +302,7 @@ object OpenRouterCategorizer {
                 lowerCat.contains("imps") || lowerCat.contains("neft") || lowerCat.contains("rtgs") ||
                 lowerCat.contains("upi transfer") || lowerCat.contains("person to person") ||
                 combined.contains("transfer to") || combined.contains("sent to") || combined.contains("paid to") ||
-                combined.contains("vpa") || combined.contains("upi") || combined.contains("imps") ||
+                combined.contains("vpa") || combined.contains("imps") ||
                 combined.contains("neft") || combined.contains("rtgs") || combined.contains("remittance") -> "Transfers"
 
             else -> {
@@ -515,32 +530,46 @@ SMS Body: "$rawText"
             val classification = json.optString("classification", "OTHER").uppercase(Locale.US)
             val rawAmount = json.opt("amount")
             val amount = when (rawAmount) {
-                is Number -> rawAmount.toDouble()
+                is Number -> rawAmount.toDouble().takeIf { it.isFinite() } ?: 0.0
                 is String -> rawAmount.replace(",", "").replace("₹", "").replace("$", "")
-                    .replace("Rs.", "", ignoreCase = true).replace("Rs", "", ignoreCase = true)
-                    .trim().toDoubleOrNull() ?: 0.0
+                    .replace("€", "").replace("£", "")
+                    .replace(Regex("(?i)\\b(?:rs\\.?|inr|usd|eur|gbp|cad|aud)\\b"), "")
+                    .trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
                 else -> 0.0
             }
-            val currency = json.optString("currency", "₹").ifEmpty { "₹" }
-            var merchant = json.optString("merchant", "Unknown").ifEmpty { "Unknown" }
-            val accountInfo = json.optString("accountInfo", "")
-            val rawCategory = json.optString("category", "General")
+            val rawCurr = if (json.isNull("currency")) "₹" else json.optString("currency", "₹").ifEmpty { "₹" }
+            val currency = if (rawCurr.equals("INR", ignoreCase = true)) "₹" else rawCurr
+            var merchant = if (json.isNull("merchant")) "Unknown" else json.optString("merchant", "Unknown").ifEmpty { "Unknown" }
+            val accountInfo = if (json.isNull("accountInfo")) "" else json.optString("accountInfo", "")
+            val rawCategory = if (json.isNull("category")) "General" else json.optString("category", "General")
+
+            val isRefund = classification == "REFUND" || classification == "REVERSAL"
+            val isOutgoingClassification = classification == "MERCHANT" || classification == "SPEND" ||
+                classification == "P2P" || classification == "TRANSFER" ||
+                classification == "SELF" || classification == "CREDIT_CARD" ||
+                classification == "DEBIT" || classification == "EXPENSE" ||
+                classification == "PAYMENT" || classification == "PURCHASE"
+
+            // If AI classified as expense/refund but returned an unparseable/zero amount, return null so local fallback runs
+            if ((isOutgoingClassification || isRefund) && amount <= 0.0) {
+                return@withContext null
+            }
 
             val lowerText = rawText.lowercase(Locale.US)
-            val isSelfDetected = classification == "SELF" ||
+            val isSelfDetected = isOutgoingClassification && (classification == "SELF" ||
                 lowerText.contains("to own account") || lowerText.contains("self transfer") ||
                 lowerText.contains("transferred to your own") || lowerText.contains("linked account") ||
                 lowerText.contains("between your accounts") || lowerText.contains("to self") ||
                 lowerText.contains("transfer to self") || lowerText.contains("paid to self") ||
                 lowerText.contains("to own a/c") || lowerText.contains("to self a/c") ||
-                lowerText.contains("to my account") || lowerText.contains("self acc")
+                lowerText.contains("to my account") || lowerText.contains("self acc"))
 
-            val isCardBillDetected = classification == "CREDIT_CARD" ||
+            val isCardBillDetected = isOutgoingClassification && (classification == "CREDIT_CARD" ||
                 lowerText.contains("towards your credit card") || lowerText.contains("towards credit card") ||
                 lowerText.contains("credit card bill") || lowerText.contains("card dues") ||
                 lowerText.contains("paid to cred") || lowerText.contains("payment to cred") ||
                 lowerText.contains("bill payment for card") || lowerText.contains("autopay for card") ||
-                (lowerText.contains("payment received") && lowerText.contains("card"))
+                (lowerText.contains("payment received") && lowerText.contains("card")))
 
             var category = normalizeCategory(rawCategory, merchant, rawText)
             if (category == "Uncategorized" || category.isBlank() || category.equals("General", ignoreCase = true) || category.equals("General Spend", ignoreCase = true)) {
@@ -552,13 +581,7 @@ SMS Body: "$rawText"
                 }
             }
 
-            val isRefund = classification == "REFUND" || classification == "REVERSAL"
-            val isExpense = (classification == "MERCHANT" || classification == "SPEND" ||
-                             classification == "P2P" || classification == "TRANSFER" ||
-                             classification == "SELF" || classification == "CREDIT_CARD" ||
-                             classification == "DEBIT" || classification == "EXPENSE" ||
-                             classification == "PAYMENT" || classification == "PURCHASE" ||
-                             isSelfDetected || isCardBillDetected) && amount > 0.0
+            val isExpense = isOutgoingClassification && amount > 0.0
 
             val expenseType = when {
                 isSelfDetected -> ExpenseType.SELF

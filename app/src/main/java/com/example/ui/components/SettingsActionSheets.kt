@@ -1030,7 +1030,7 @@ internal fun VaultDataActionSheet(
     ) {
         if (vaultMode != null) {
             val isExport = vaultMode == "export"
-            val isPassphraseValid = if (isExport) passphrase.length >= 8 else passphrase.isNotBlank()
+            val isPassphraseValid = if (isExport) passphrase.isNotBlank() && passphrase.length >= 8 else passphrase.isNotEmpty()
             Text(
                 text = if (isExport) "Create a passphrase (at least 8 characters) to encrypt your .savior vault." else "Enter the passphrase used when creating your .savior vault.",
                 style = MaterialTheme.typography.bodySmall,

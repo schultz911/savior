@@ -11,15 +11,15 @@ object SmsParser {
     )
 
     private val PROMO_LOAN_EXCLUSION_REGEX = Regex(
-        """\b(loan\s+(?:disbursed|approved|sanctioned|offer|limit)|disbursal\s+of|avail\s+(?:now|loan)|get\s+loan|pre-approved|zero\s+processing\s+fee|apply\s+now|congratulations|click\s+here|claim\s+your|cash\s+prize|discount\s+on)\b"""
+        """\b(loan\s+(?:disbursed|approved|sanctioned|offer|limit)|disbursal\s+of|avail\s+(?:now|loan)|get\s+loan|pre-approved|zero\s+processing\s+fee|apply\s+now|congratulations|claim\s+your|cash\s+prize)\b"""
     )
 
     private val CONDITIONAL_LOAN_REGEX = Regex(
-        """\b(personal\s+loan|instant\s+loan|credit\s+line)\b"""
+        """\b(personal\s+loan|instant\s+loan|credit\s+line|click\s+here|discount\s+on)\b"""
     )
 
     private val LOAN_REPAYMENT_CUE_REGEX = Regex(
-        """\b(debited|emi|repayment|auto[- ]?debit|ecs|nach|paid\s+(?:for|towards)|deducted)\b"""
+        """\b(debited|spent|charged|swiped|emi|repayment|auto[- ]?debit|ecs|nach|paid\s+(?:for|towards|at)|deducted)\b"""
     )
 
     private fun isPromoOrLoanSpam(lower: String): Boolean {
@@ -65,17 +65,17 @@ object SmsParser {
     // Regex for matching amounts with currency symbols or codes
     // Matches: $100, $ 100.50, USD 45.00, Rs.50000.00, Rs. 50,000.00, INR 5,00,000.00
     private val AMOUNT_PATTERNS = listOf(
-        // $ / € / £ / ₹ / Rs followed by number (greedy match for full digits and comma separators)
-        Pattern.compile("""(?i)([$€£¥₹]|Rs\.?|INR|USD|EUR|GBP|CAD|AUD)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""),
+        // $ / € / £ / ₹ / Rs followed by number (word boundary before alpha currency codes to avoid CARS24 / fraud)
+        Pattern.compile("""(?i)([$€£¥₹]|\b(?:Rs\.?|INR|USD|EUR|GBP|CAD|AUD))\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""),
         // Number followed by USD / EUR / etc.
-        Pattern.compile("""(?i)([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*([$€£¥₹]|USD|EUR|GBP|INR|CAD|AUD)"""),
+        Pattern.compile("""(?i)([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*([$€£¥₹]|(?:USD|EUR|GBP|INR|CAD|AUD)\b)"""),
         // "debited by/for/with 50000.00" or "spent 45.50"
         Pattern.compile("""(?i)(?:debited|spent|paid|charged|amount of|sum of|txn of|withdrawn|refund of|reversed|refund)\s*(?:of|by|for|with)?\s*([$€£¥₹]|Rs\.?|INR|USD|EUR|GBP)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
     )
 
     // Regex for card / account / UPI references
     private val ACCOUNT_PATTERNS = listOf(
-        Pattern.compile("""(?i)(?:card|a/c|account|acct)(?:\s*(?:no\.?|ending|xx|\*+|••|-))*\s*([0-9A-Za-z]{3,4})"""),
+        Pattern.compile("""(?i)(?:card|a/c|account|acct)(?:\s*(?:no\.?|ending\s+in|ending|xx|\*+|••|-))+\s*([0-9xX*•]{3,4})\b"""),
         Pattern.compile("""(?i)(?:ending\s+in\s+)([0-9A-Za-z]{4})"""),
         Pattern.compile("""(?i)(?:xx|[*]{2,}|••)([0-9A-Za-z]{4})"""),
         Pattern.compile("""(?i)(?:upi\s*(?:ref|reference)?(?:\s*no\.?)?[\s:]+)([0-9]{4,16})""")
@@ -129,10 +129,10 @@ object SmsParser {
 
     // Pre-compiled regex patterns for date and time extraction
     private val DATE_DAY_MONTH_NAME_REGEX = Regex(
-        """(?i)\b(?:on|dated|dt\.?|date)?\s*([0-3]?\d)[-/\s]([A-Za-z]{3,9})(?:[-/\s](\d{2,4}))?\b"""
+        """(?i)\b(?:on|dated|dt\.?|date)?\s*([0-3]?\d)[-/\s]([A-Za-z]{3,9})(?:[-/\s](\d{2,4})(?!:))?\b"""
     )
     private val DATE_MONTH_NAME_DAY_REGEX = Regex(
-        """(?i)\b(?:on|dated|dt\.?|date)?\s*([A-Za-z]{3,9})[-/\s]([0-3]?\d)(?:[,\s]+(\d{2,4}))?\b"""
+        """(?i)\b(?:on|dated|dt\.?|date)?\s*([A-Za-z]{3,9})[-/\s]([0-3]?\d)(?:[,\s]+(\d{2,4})(?!:))?\b"""
     )
     private val DATE_NUMERIC_DMY_REGEX = Regex(
         """(?i)\b(?:on|dated|dt\.?|date)?\s*([0-3]?\d)[-/.](0?[1-9]|1[0-2])[-/.](20\d{2}|\d{2})\b"""

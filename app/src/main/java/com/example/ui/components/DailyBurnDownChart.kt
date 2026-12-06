@@ -98,10 +98,11 @@ fun DailyBurnDownChart(
     val points = burnDownData.points
 
     val maxVal = remember(budget, projectedEnd, points) {
+        val peakCumulative = points.maxOfOrNull { it.cumulativeSpend } ?: 0.0
         val rawMax = maxOf(
             budget,
             projectedEnd,
-            (points.lastOrNull()?.cumulativeSpend ?: 0.0) * 1.15,
+            peakCumulative * 1.15,
             1000.0
         )
         val step = if (rawMax >= 20000.0) 10000.0 else if (rawMax >= 5000.0) 2000.0 else 500.0
@@ -301,7 +302,7 @@ fun DailyBurnDownChart(
                                 )
                                 drawLine(
                                     color = chartSubtleInk.copy(alpha = 0.65f),
-                                    start = Offset(xOf(1), h),
+                                    start = Offset(xOf(1), yOf(budget / daysInMonth.coerceAtLeast(1))),
                                     end = Offset(xOf(daysInMonth), budgetY),
                                     strokeWidth = 1.3.dp.toPx(),
                                     pathEffect = dashBudget

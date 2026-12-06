@@ -509,16 +509,16 @@ class AiCategorizerTest {
     assertEquals("Bills & Utilities", com.example.ai.AiCoreCategorizer.detectCategory("Paid for Railway hosting", "Railway"))
     assertEquals("Bills & Utilities", com.example.ai.AiCoreCategorizer.detectCategory("Exitlag subscription renewed", "Exitlag"))
 
-    // Tier 1: OpenRouter normalizeCategory
+    // Tier 1: OpenRouter normalizeCategory (UNKNOWN falls back to keyword rules; valid model categories are trusted)
     assertEquals("Bills & Utilities", com.example.ai.OpenRouterCategorizer.normalizeCategory("UNKNOWN", "OPENROUTER.AI", smsOpenRouter))
-    assertEquals("Bills & Utilities", com.example.ai.OpenRouterCategorizer.normalizeCategory("Shopping", "OPENROUTER.AI", smsOpenRouter))
-    assertEquals("Bills & Utilities", com.example.ai.OpenRouterCategorizer.normalizeCategory("Entertainment", "OPENROUTER.AI", smsOpenRouter))
+    assertEquals("Shopping", com.example.ai.OpenRouterCategorizer.normalizeCategory("Shopping", "OPENROUTER.AI", smsOpenRouter))
+    assertEquals("Entertainment", com.example.ai.OpenRouterCategorizer.normalizeCategory("Entertainment", "OPENROUTER.AI", smsOpenRouter))
     assertEquals("Bills & Utilities", com.example.ai.OpenRouterCategorizer.normalizeCategory("UNKNOWN", "TORBOX.APP", smsTorbox))
-    assertEquals("Bills & Utilities", com.example.ai.OpenRouterCategorizer.normalizeCategory("Shopping", "TORBOX.APP", smsTorbox))
+    assertEquals("Shopping", com.example.ai.OpenRouterCategorizer.normalizeCategory("Shopping", "TORBOX.APP", smsTorbox))
     assertEquals("Bills & Utilities", com.example.ai.OpenRouterCategorizer.normalizeCategory("UNKNOWN", "Google Play", smsGooglePlay))
-    assertEquals("Bills & Utilities", com.example.ai.OpenRouterCategorizer.normalizeCategory("Entertainment", "Google Play", smsGooglePlay))
+    assertEquals("Entertainment", com.example.ai.OpenRouterCategorizer.normalizeCategory("Entertainment", "Google Play", smsGooglePlay))
     assertEquals("Bills & Utilities", com.example.ai.OpenRouterCategorizer.normalizeCategory("UNKNOWN", "Quillbot", smsQuillbot))
-    assertEquals("Bills & Utilities", com.example.ai.OpenRouterCategorizer.normalizeCategory("Shopping", "Quillbot", smsQuillbot))
+    assertEquals("Shopping", com.example.ai.OpenRouterCategorizer.normalizeCategory("Shopping", "Quillbot", smsQuillbot))
   }
 
   @Test

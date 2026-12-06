@@ -139,6 +139,7 @@ fun SavioFloatingBottomBar(
                     val slotGap = 4.dp
                     val slotWidth = (maxWidth - slotGap) / 2f
                     val travelPx = with(density) { (slotWidth + slotGap).toPx() }
+                    val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
 
                     // Shared sliding active capsule (draw-phase transform only)
                     Box(
@@ -146,7 +147,7 @@ fun SavioFloatingBottomBar(
                             .width(slotWidth)
                             .fillMaxHeight()
                             .graphicsLayer {
-                                translationX = slideProgress * travelPx
+                                translationX = if (isRtl) -(slideProgress * travelPx) else (slideProgress * travelPx)
                                 alpha = indicatorAlpha
                             }
                             .clip(CircleShape)

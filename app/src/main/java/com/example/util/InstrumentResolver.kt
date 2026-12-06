@@ -10,7 +10,7 @@ object InstrumentResolver {
 
     private val PREFIX_STRIP_REGEX = Regex("""(?i)^(?:a/c|acct|account|card|credit\s+card|upi)[\s:/\-•*]*""")
     private val DIGITS_SUFFIX_REGEX = Regex("""\b\d{3,6}\b|(?<=[^0-9]|^)\d{3,6}$""")
-    private val ALPHANUM_SUFFIX_REGEX = Regex("""[0-9A-Za-z]{3,6}$""")
+    private val ALPHANUM_SUFFIX_REGEX = Regex("""(?i)(?:[x*•]{2,4}[0-9]{1,4}|x{3,4})$""")
     private val RAW_BODY_ENDING_IN_REGEX = Regex("""(?i)(?:ending\s+in\s+)([0-9A-Za-z]{4})""")
     private val RAW_BODY_MASKED_REGEX = Regex("""(?i)(?:xx|[*]{2,}|••)([0-9A-Za-z]{3,6})""")
     private val RAW_BODY_CARD_AC_REGEX = Regex("""(?i)(?:card|a/c|account|acct)(?:\s*(?:no\.?|ending\s+in|ending|xx|\*+|••|-))*\s*([0-9A-Za-z]{3,6})""")
@@ -429,8 +429,12 @@ object InstrumentResolver {
         val bank = detectBankOrIssuer(expense.sender, expense.rawBody) ?: ""
         val cardProduct = detectCardProduct(expense.rawBody) ?: ""
         val markers = mutableListOf<String>()
-        if (expense.sender.isNotBlank()) markers.add(expense.sender)
-        if (suffix.isNotBlank()) markers.add(suffix)
+        if (suffix.isNotBlank()) {
+            markers.add(suffix)
+        } else if (expense.sender.isNotBlank()) {
+            // Only use shared bank sender as a marker when no last-4 suffix is available
+            markers.add(expense.sender)
+        }
         if (cardProduct.isNotBlank()) markers.add(cardProduct)
         return InstrumentRuleEntity(
             bankName = bank,

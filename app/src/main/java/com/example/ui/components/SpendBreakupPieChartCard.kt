@@ -138,9 +138,11 @@ fun SpendBreakupPieChartCard(
         com.example.engine.SpendLedger.categoryBreakdown(expenses, normalizedBlacklist)
             .filterValues { it.first > 0.0 }.toList().sortedByDescending { it.second.first }
     }
+    if (grouped.isEmpty()) return
 
     val categoriesTotal = remember(grouped) { grouped.sumOf { it.second.first } }
-    val sliceBaseTotal = (if (categoriesTotal > 0.0) categoriesTotal else totalSpent).coerceAtLeast(1.0)
+    val sliceBaseTotal = if (categoriesTotal > 0.0) categoriesTotal else totalSpent
+    if (sliceBaseTotal <= 0.0) return
 
     val chartPalette = SavioChartPalette
     val uncategorizedSliceColor = SavioSlateSubtle
@@ -185,11 +187,13 @@ fun SpendBreakupPieChartCard(
     }
 
     var localSelectedCategory by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(selectedCategory) {
+    LaunchedEffect(selectedCategory, slices) {
         if (selectedCategory == null) {
             localSelectedCategory = null
-        } else if (slices.any { it.category.equals(selectedCategory, ignoreCase = true) }) {
-            localSelectedCategory = slices.first { it.category.equals(selectedCategory, ignoreCase = true) }.category
+        } else {
+            localSelectedCategory = slices.firstOrNull {
+                it.category.equals(selectedCategory, ignoreCase = true)
+            }?.category
         }
     }
 
@@ -762,9 +766,17 @@ fun SpendBreakupPieChartCard(
 
     // Inline Category Limit Dialog
     editingLimitSlice?.let { target ->
-        var limitInput by remember(target.category) {
-            mutableStateOf(if (target.limit > 0.0) target.limit.toLong().toString() else "")
+        var limitInput by remember(target.category, target.limit) {
+            mutableStateOf(
+                when {
+                    target.limit <= 0.0 -> ""
+                    target.limit % 1.0 == 0.0 -> target.limit.toLong().toString()
+                    else -> target.limit.toString()
+                }
+            )
         }
+        val parsedLimit = if (limitInput.isBlank()) 0.0 else com.example.util.InputValidation.parseSafeAmount(limitInput)
+        val isLimitValid = limitInput.isBlank() || parsedLimit != null
 
         AlertDialog(
             onDismissRequest = { editingLimitSlice = null },
@@ -787,7 +799,10 @@ fun SpendBreakupPieChartCard(
                     OutlinedTextField(
                         value = limitInput,
                         onValueChange = { raw ->
-                            limitInput = raw.filter { it.isDigit() || it == '.' }
+                            val filtered = raw.filter { it.isDigit() || it == '.' }
+                            if (filtered.count { it == '.' } <= 1) {
+                                limitInput = filtered
+                            }
                         },
                         label = { Text("Limit ($currency)") },
                         placeholder = { Text("e.g. 5000") },
@@ -803,8 +818,9 @@ fun SpendBreakupPieChartCard(
             },
             confirmButton = {
                 Button(
+                    enabled = isLimitValid,
                     onClick = {
-                        val parsed = limitInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                        val parsed = parsedLimit ?: 0.0
                         onSetCategoryLimit?.invoke(target.category, parsed)
                         editingLimitSlice = null
                     },

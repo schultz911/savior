@@ -102,9 +102,13 @@ fun MerchantDetailSheet(
         }
     }
 
-    val totalLifetimeSpend = remember(expenses) { expenses.sumOf { it.amount } }
-    val orderCount = expenses.size
-    val averageTicketSize = remember(expenses) {
+    val totalLifetimeSpend = remember(expenses) {
+        com.example.engine.SpendLedger.summarizeNetSpend(expenses)
+    }
+    val orderCount = remember(expenses) {
+        expenses.count { !it.isExcluded && !it.isRefundOrReversal }
+    }
+    val averageTicketSize = remember(totalLifetimeSpend, orderCount) {
         if (orderCount > 0) totalLifetimeSpend / orderCount else 0.0
     }
     val isAnyRecurring = remember(expenses) { expenses.any { it.isRecurring } }
@@ -126,7 +130,8 @@ fun MerchantDetailSheet(
             }
             val key = sdfKey.format(c.time)
             val lbl = sdfLabel.format(c.time)
-            val monthTotal = expenses.filter { it.monthKey == key }.sumOf { it.amount }
+            val monthTotal = com.example.engine.SpendLedger
+                .summarizeNetSpend(expenses.filter { it.monthKey == key })
             list.add(MonthSpendPoint(key, lbl, monthTotal))
         }
         list
@@ -643,14 +648,15 @@ private fun MerchantHistoryRow(
 
         Spacer(modifier = Modifier.width(8.dp))
 
+        val amountPrefix = if (item.isRefundOrReversal) "+" else "-"
         Text(
-            text = "-$currency${numberFormatter.format(item.amount)}",
+            text = "$amountPrefix$currency${numberFormatter.format(item.amount)}",
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 fontFeatureSettings = "tnum"
             ),
-            color = SavioSlateDark
+            color = if (item.isRefundOrReversal) SavioEmerald else SavioSlateDark
         )
     }
 }

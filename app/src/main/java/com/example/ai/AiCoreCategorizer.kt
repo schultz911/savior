@@ -154,7 +154,20 @@ object AiCoreCategorizer {
                 else -> ExpenseType.MERCHANT
             }
 
-            val amount = json.optDouble("amount", 0.0)
+            val rawAmount = json.opt("amount")
+            val amount = when (rawAmount) {
+                is Number -> rawAmount.toDouble().takeIf { it.isFinite() } ?: 0.0
+                is String -> rawAmount.replace(",", "").replace("₹", "").replace("$", "")
+                    .replace("€", "").replace("£", "")
+                    .replace(Regex("(?i)\\b(?:rs\\.?|inr|usd|eur|gbp|cad|aud)\\b"), "")
+                    .trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+                else -> 0.0
+            }
+            _lastUsedSystemInference.value = usedSystem
+
+            if ((isExpense || isRefund) && amount <= 0.0) {
+                return@withContext null
+            }
 
             if (isRefund && amount > 0.0) {
                 val rawCurrency = json.optString("currency", "₹").ifBlank { "₹" }
@@ -295,11 +308,18 @@ object AiCoreCategorizer {
             val cat = json.optString("category", "UNKNOWN").trim()
             val conf = json.optDouble("confidence", 0.9).toFloat()
 
+            val resolvedCategory = if (cat.isBlank() || cat.equals("UNKNOWN", ignoreCase = true)) {
+                "UNKNOWN"
+            } else {
+                OpenRouterCategorizer.normalizeCategory(cat, merchant, rawText)
+            }
             CategorizationResult(
-                category = if (OpenRouterCategorizer.KNOWN_CATEGORIES.contains(cat)) cat else "Uncategorized",
+                category = resolvedCategory,
                 isAiClassified = usedSystem,
                 confidence = conf
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "AICore categorization failed: ${e.message}", e)
             CategorizationResult("UNKNOWN", false, 0f, e.message)

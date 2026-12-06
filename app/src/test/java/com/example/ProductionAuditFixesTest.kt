@@ -499,4 +499,42 @@ class ProductionAuditFixesTest {
         assertEquals("Food & Dining", replaced!!.category)
         assertEquals(null, dao.getExpenseById(oldId))
     }
+
+    @Test
+    fun openRouterNormalizeCategoryHonorsValidModelCategoryOverAvailableSubstring() {
+        val normalized = com.example.ai.OpenRouterCategorizer.normalizeCategory(
+            rawCat = "Shopping",
+            merchant = "Amazon",
+            rawText = "Rs 1299.00 debited on HDFC Card ending 4821 at AMAZON. Available balance Rs 50000."
+        )
+        assertEquals("Shopping", normalized)
+    }
+
+    @Test
+    fun smsParserDoesNotParseHourAsTwoDigitYearInDateTime() {
+        val extractedTs = com.example.sms.SmsParser.extractDateTime(
+            "Rs 500.00 debited from A/c XX4821 on 04-Sep 14:30 at SWIGGY BANGALORE."
+        )
+        assertNotNull("Valid date-time must extract", extractedTs)
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = extractedTs!! }
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        assertEquals(currentYear, cal.get(java.util.Calendar.YEAR))
+    }
+
+    @Test
+    fun instrumentResolverOmitsSharedBankSenderWhenLast4PresentAndRejectsPlainBankWord() {
+        assertEquals(null, com.example.util.InstrumentResolver.extractSuffix("HDFC Bank"))
+        val expense = com.example.data.ExpenseEntity(
+            amount = 450.0,
+            merchantOrRecipient = "Swiggy",
+            accountInfo = "HDFC Card XX4821",
+            sender = "VM-HDFCBK"
+        )
+        val drafted = com.example.util.InstrumentResolver.draftRuleFromExpense(expense)
+        assertEquals("4821", drafted.last4)
+        assertTrue(
+            "Shared bank sender must not be added to OR-markers when last4 is present",
+            drafted.getMarkerList().none { it.equals("VM-HDFCBK", ignoreCase = true) }
+        )
+    }
 }

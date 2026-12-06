@@ -322,15 +322,17 @@ internal fun TransactionDetailBottomSheet(
                         .weight(1f)
                         .testTag("detail_action_recurring")
                 )
-                DetailQuickActionTile(
-                    icon = Icons.AutoMirrored.Filled.CallSplit,
-                    label = if (expense.refundedAmount > 0.0) "Settled" else "Refund",
-                    isActive = expense.refundedAmount > 0.0,
-                    onClick = onOpenRefundSettlementDialog,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("detail_action_refund")
-                )
+                if (!expense.isRefundOrReversal && expense.amount > 0.0) {
+                    DetailQuickActionTile(
+                        icon = Icons.AutoMirrored.Filled.CallSplit,
+                        label = if (expense.refundedAmount > 0.0) "Settled" else "Refund",
+                        isActive = expense.refundedAmount > 0.0,
+                        onClick = onOpenRefundSettlementDialog,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("detail_action_refund")
+                    )
+                }
                 DetailQuickActionTile(
                     icon = Icons.Default.Storefront,
                     label = "History",

@@ -152,7 +152,9 @@ class MainActivity : FragmentActivity() {
             app.preferences.isBiometricLockEnabled,
             app.preferences.lockTimeoutSeconds
         )
-        handleIntent(intent)
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+        }
 
         setContent {
             val viewModel: ExpenseViewModel = viewModel(
@@ -213,15 +215,13 @@ class MainActivity : FragmentActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        AppSecurityManager.onAppForegrounded(
-            app.preferences.isBiometricLockEnabled,
-            app.preferences.lockTimeoutSeconds
-        )
     }
 
     override fun onStop() {
         super.onStop()
-        AppSecurityManager.onAppBackgrounded()
+        if (!isChangingConfigurations) {
+            AppSecurityManager.onAppBackgrounded()
+        }
     }
 
     private var manualAddTrigger by mutableStateOf(0L)
@@ -477,7 +477,20 @@ fun SpendTrackerScreen(
         }
     }
 
-    BackHandler(enabled = isSelectionMode) {
+    LaunchedEffect(filteredExpenses) {
+        if (isSelectionMode) {
+            val visibleIds = filteredExpenses.mapTo(HashSet()) { it.id }
+            val pruned = selectedExpenseIds.intersect(visibleIds)
+            if (pruned.isEmpty()) {
+                isSelectionMode = false
+                selectedExpenseIds = emptySet()
+            } else if (pruned.size != selectedExpenseIds.size) {
+                selectedExpenseIds = pruned
+            }
+        }
+    }
+
+    BackHandler(enabled = !isVaultLocked && isSelectionMode) {
         isSelectionMode = false
         selectedExpenseIds = emptySet()
     }
@@ -672,7 +685,7 @@ fun SpendTrackerScreen(
     }
 
     // Gesture back navigation: Swipe-back navigates to the main Dashboard instead of closing the app
-    BackHandler(enabled = currentTab != SavioScreenTab.DASHBOARD) {
+    BackHandler(enabled = !isVaultLocked && currentTab != SavioScreenTab.DASHBOARD) {
         viewModel.setTab(SavioScreenTab.DASHBOARD)
     }
 

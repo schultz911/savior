@@ -74,7 +74,7 @@ class ArchitectureDeepeningTest {
         assertEquals("Millennia", draft.cardOrAccountName)
         assertEquals("4821", draft.last4)
         assertTrue(draft.getMarkerList().contains("4821"))
-        assertTrue(draft.getMarkerList().contains("HDFCBK"))
+        assertFalse(draft.getMarkerList().contains("HDFCBK"))
     }
 
     @Test

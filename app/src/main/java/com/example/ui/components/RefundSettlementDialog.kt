@@ -81,7 +81,7 @@ fun RefundSettlementDialog(
     val effectiveCurrency = if (currency.isNotBlank()) currency else expense.currency
     val numberFormatter = sharedTransactionNumberFormatter
 
-    var settlementInput by remember(expense.refundedAmount) {
+    var settlementInput by remember(expense.id, expense.refundedAmount) {
         mutableStateOf(
             if (expense.refundedAmount > 0.0) {
                 String.format(Locale.US, "%.2f", expense.refundedAmount)
@@ -89,7 +89,10 @@ fun RefundSettlementDialog(
         )
     }
 
-    val parsedSettlement = (com.example.util.InputValidation.parseSafeAmount(settlementInput) ?: 0.0)
+    val rawParsedSettlement = com.example.util.InputValidation.parseSafeAmount(settlementInput)
+    val isSettlementInputInvalid = settlementInput.isNotBlank() &&
+        (rawParsedSettlement == null || rawParsedSettlement > expense.amount.coerceAtLeast(0.0))
+    val parsedSettlement = (rawParsedSettlement ?: 0.0)
         .coerceIn(0.0, expense.amount.coerceAtLeast(0.0))
     val netRemaining = (expense.amount - parsedSettlement).coerceAtLeast(0.0)
 
@@ -399,6 +402,7 @@ fun RefundSettlementDialog(
                 }
 
                 Button(
+                    enabled = !isSettlementInputInvalid,
                     onClick = {
                         onConfirmSettlement(parsedSettlement)
                         onDismiss()
