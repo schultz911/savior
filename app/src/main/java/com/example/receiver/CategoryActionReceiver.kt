@@ -78,7 +78,10 @@ class CategoryActionReceiver : BroadcastReceiver() {
                 // 5. Update or dismiss notification with feedback
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 if (notifId > 0) {
-                    val feedbackNotification = NotificationCompat.Builder(context, SpendAlertManager.CHANNEL_ALERTS)
+                    val feedbackNotification = SpendAlertManager.applyPrivateVisibility(
+                        context,
+                        NotificationCompat.Builder(context, SpendAlertManager.CHANNEL_ALERTS)
+                    )
                         .setSmallIcon(R.drawable.ic_stat_rupee)
                         .setColor(SpendAlertManager.COLOR_FOREST)
                         .setSubText("Rule Saved")

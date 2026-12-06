@@ -106,12 +106,10 @@ class WeeklySpendDigestWorker(
             }
 
             // Tap intent deep-links directly into Analytics Tab (tab index 1)
-            val tapIntent = com.example.security.AppSecurityManager.signInternalIntent(
-                Intent(applicationContext, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    putExtra("extra_open_tab", 1)
-                }
-            )
+            val tapIntent = Intent(applicationContext, com.example.InternalNotificationRouterActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("extra_open_tab", 1)
+            }
             val pendingIntent = PendingIntent.getActivity(
                 applicationContext,
                 6001,

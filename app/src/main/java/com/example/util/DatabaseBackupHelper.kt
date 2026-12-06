@@ -190,11 +190,18 @@ object DatabaseBackupHelper {
             }
             val rootJson = JSONObject(jsonString)
 
+            fun requireSafeAmount(value: Double, field: String): Double {
+                if (!value.isFinite() || value < 0.0 || value > InputValidation.MAX_FINANCIAL_AMOUNT) {
+                    throw IllegalArgumentException("Invalid $field value in backup.")
+                }
+                return value
+            }
+
             // Parse and validate every section into memory before mutating Room or SharedPreferences.
             val parsedCurrency = if (rootJson.has("currency")) rootJson.getString("currency") else null
-            val parsedSalary = if (rootJson.has("monthlySalary")) rootJson.getDouble("monthlySalary") else null
-            val parsedBudget = if (rootJson.has("monthlyBudget")) rootJson.getDouble("monthlyBudget") else null
-            val parsedSavingsGoal = if (rootJson.has("savingsGoal")) rootJson.getDouble("savingsGoal") else null
+            val parsedSalary = if (rootJson.has("monthlySalary")) requireSafeAmount(rootJson.getDouble("monthlySalary"), "monthlySalary") else null
+            val parsedBudget = if (rootJson.has("monthlyBudget")) requireSafeAmount(rootJson.getDouble("monthlyBudget"), "monthlyBudget") else null
+            val parsedSavingsGoal = if (rootJson.has("savingsGoal")) requireSafeAmount(rootJson.getDouble("savingsGoal"), "savingsGoal") else null
             val parsedBlacklisted = mutableListOf<String>()
             if (rootJson.has("blacklistedMerchants")) {
                 val blacklistedArr = rootJson.getJSONArray("blacklistedMerchants")
@@ -208,7 +215,7 @@ object DatabaseBackupHelper {
                 val keys = catLimitsObj.keys()
                 while (keys.hasNext()) {
                     val cat = keys.next()
-                    parsedCategoryLimits[cat] = catLimitsObj.getDouble(cat)
+                    parsedCategoryLimits[cat] = requireSafeAmount(catLimitsObj.getDouble(cat), "categoryLimit")
                 }
             }
             val rulesToInsert = mutableListOf<MerchantRuleEntity>()
@@ -256,7 +263,7 @@ object DatabaseBackupHelper {
                 entitiesToInsert.add(
                     ExpenseEntity(
                         smsId = obj.optLong("smsId", 0L),
-                        amount = obj.getDouble("amount"),
+                        amount = requireSafeAmount(obj.getDouble("amount"), "amount"),
                         currency = obj.optString("currency", defaultCurrency),
                         type = type,
                         merchantOrRecipient = obj.getString("merchantOrRecipient"),
@@ -267,7 +274,7 @@ object DatabaseBackupHelper {
                         timestamp = ts,
                         monthKey = obj.optString("monthKey", ExpenseEntity.formatMonthKey(ts)),
                         isRecurring = obj.optBoolean("isRecurring", false),
-                        refundedAmount = obj.optDouble("refundedAmount", 0.0),
+                        refundedAmount = requireSafeAmount(obj.optDouble("refundedAmount", 0.0), "refundedAmount"),
                         isReversal = obj.optBoolean("isReversal", false),
                         isExcluded = obj.optBoolean("isExcluded", false),
                         originalMerchant = obj.optString("originalMerchant", obj.optString("merchantOrRecipient", "Unknown"))
@@ -475,7 +482,7 @@ object DatabaseBackupHelper {
             val verified = FileInputStream(pending).use { decryptPayload(it, secret, false) }
             check(plain.contentEquals(verified)) { "Snapshot verification failed; original preserved." }
             check(pending.renameTo(target)) { "Could not publish migrated snapshot; original preserved." }
-            target.setLastModified(source.lastModified())
+            target.setLastModified(minOf(source.lastModified(), System.currentTimeMillis()))
             check(source.delete()) { "Snapshot migrated but the old copy could not be removed." }
             return target
         } finally {
@@ -501,7 +508,7 @@ object DatabaseBackupHelper {
             val secret = if (deviceBound) {
                 com.example.security.SnapshotSecretStore(context).readOrCreate(existing.none { isDeviceSnapshot(it) })
             } else passphrase
-            if (deviceBound) {
+            if (deviceBound && existing.none { isDeviceSnapshot(it) }) {
                 for (legacy in existing.filterNot { isDeviceSnapshot(it) }) {
                     migrateLegacySnapshot(legacy, dir, secret, DEFAULT_SNAPSHOT_PASSPHRASE)
                 }
@@ -525,10 +532,21 @@ object DatabaseBackupHelper {
         } finally { snapshotMutex.unlock() }
     }
 
-    fun listLocalSnapshots(context: Context): List<File> = snapshotDirectories(context).flatMap { dir ->
-        dir.listFiles { file -> file.isFile && file.name.startsWith("savior_snapshot_") && file.name.endsWith(".savior") }
-            ?.toList() ?: emptyList()
-    }.sortedByDescending { it.lastModified() }
+    fun listLocalSnapshots(context: Context): List<File> {
+        val internalDir = getSnapshotsDirectory(context)
+        val internalSnapshots = internalDir
+            .listFiles { file -> file.isFile && file.name.startsWith("savior_snapshot_") && file.name.endsWith(".savior") }
+            ?.toList()
+            .orEmpty()
+        // Once any device-bound snapshot exists in private internal storage, never scan shared external storage
+        if (internalSnapshots.any { isDeviceSnapshot(it) }) {
+            return internalSnapshots.sortedByDescending { it.lastModified() }
+        }
+        return snapshotDirectories(context).flatMap { dir ->
+            dir.listFiles { file -> file.isFile && file.name.startsWith("savior_snapshot_") && file.name.endsWith(".savior") }
+                ?.toList() ?: emptyList()
+        }.sortedByDescending { it.lastModified() }
+    }
 
     suspend fun restoreLatestLocalSnapshot(
         context: Context,

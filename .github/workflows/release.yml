@@ -27,21 +27,38 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode upload keystore
-        if: ${{ secrets.KEYSTORE_B64 != '' }}
+      - name: Verify signing secrets and decode upload keystore
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-        run: echo "$KEYSTORE_B64" | base64 --decode > upload-keystore.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "ERROR: KEYSTORE_B64, STORE_PASSWORD, and KEY_PASSWORD secrets are required for signed releases."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 --decode > upload-keystore.jks
 
       - name: Test, Lint, and Build Release APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/upload-keystore.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew testDebugUnitTest lintDebug assembleRelease
+        run: ./gradlew testDebugUnitTest verifyRoborazziDebug lintDebug assembleRelease
 
-      - name: Compute SHA-256 and Publish GitHub Release
+      - name: Verify signed APK and generate SHA-256 checksums
+        run: |
+          if [ ! -f app/build/outputs/apk/release/app-release.apk ]; then
+            echo "ERROR: Expected signed app-release.apk was not produced."
+            exit 1
+          fi
+          sha256sum app/build/outputs/apk/release/app-release.apk > app/build/outputs/apk/release/SHA256SUMS.txt
+          cat app/build/outputs/apk/release/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: app/build/outputs/apk/release/*.apk
+          files: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/SHA256SUMS.txt

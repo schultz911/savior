@@ -49,13 +49,15 @@ object InstrumentResolver {
                         return rule
                     }
                 } else {
-                    val regex = MARKER_REGEX_CACHE.computeIfAbsent(marker) { p ->
-                        try {
-                            Regex(p, RegexOption.IGNORE_CASE)
-                        } catch (_: Exception) {
-                            null
+                    val regex = if (InputValidation.isSafeRegexPattern(marker) && MARKER_REGEX_CACHE.size < 256) {
+                        MARKER_REGEX_CACHE.computeIfAbsent(marker) { p ->
+                            try {
+                                Regex(p, RegexOption.IGNORE_CASE)
+                            } catch (_: Exception) {
+                                null
+                            }
                         }
-                    }
+                    } else null
                     if (regex != null) {
                         if (regex.containsMatchIn(rawBody) || regex.containsMatchIn(accountInfo) || regex.containsMatchIn(sender)) {
                             return rule

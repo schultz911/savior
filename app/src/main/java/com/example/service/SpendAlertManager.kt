@@ -75,7 +75,7 @@ object SpendAlertManager {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notifId = (NOTIF_ID_UNRECOGNIZED_BASE + (expenseId % 1000)).toInt()
 
-        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
+        val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_ASSIGN_CATEGORY_EXPENSE_ID, expenseId)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
@@ -146,7 +146,7 @@ object SpendAlertManager {
         val ratio = currentCategoryTotal / categoryLimit
         val notifId = NOTIF_ID_CATEGORY_LIMIT_BASE + Math.abs(category.hashCode()) % 1000
 
-        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
+        val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
         }
@@ -250,7 +250,7 @@ object SpendAlertManager {
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val notifId = 4000 + Math.abs(bill.merchant.hashCode()) % 1000
 
-                val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
+                val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
                 }
@@ -322,7 +322,7 @@ object SpendAlertManager {
         val notifId = (NOTIF_ID_DUPLICATE_BASE + (primaryExpense.id % 1000)).toInt()
 
         val duplicateIds = longArrayOf(primaryExpense.id, *duplicateExpenses.map { it.id }.toLongArray())
-        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
+        val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_DUPLICATE_EXPENSE_IDS, duplicateIds)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
@@ -381,7 +381,7 @@ object SpendAlertManager {
         if (alertPrefs.getBoolean(alertKey, false)) return
 
         val notifId = (alertKey.hashCode() and 0x7FFFFFFF)
-        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
+        val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID, expenseId)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_ANALYTICS)
@@ -446,7 +446,7 @@ object SpendAlertManager {
         if (alertPrefs.getBoolean(alertKey, false)) return
 
         val notifId = (alertKey.hashCode() and 0x7FFFFFFF)
-        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
+        val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID, expenseId)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
@@ -514,7 +514,7 @@ object SpendAlertManager {
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
+        val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_ANALYTICS)
             putExtra("extra_open_tab", 1)
@@ -581,7 +581,7 @@ object SpendAlertManager {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notifId = (NOTIF_ID_ANOMALY_BASE + (expense.id % 1000)).toInt()
 
-        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
+        val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_ASSIGN_CATEGORY_EXPENSE_ID, expense.id)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)

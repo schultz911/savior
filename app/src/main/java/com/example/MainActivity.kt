@@ -141,6 +141,14 @@ class MainActivity : FragmentActivity() {
         )
 
         val app = application as SpendTrackerApplication
+        // Fail-closed: apply Privacy Shield FLAG_SECURE and evaluate biometric lock before setContent/handleIntent
+        if (app.preferences.isPrivacyShieldEnabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        AppSecurityManager.onAppForegrounded(
+            app.preferences.isBiometricLockEnabled,
+            app.preferences.lockTimeoutSeconds
+        )
         handleIntent(intent)
 
         setContent {
@@ -185,6 +193,15 @@ class MainActivity : FragmentActivity() {
         handleIntent(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        val app = application as SpendTrackerApplication
+        AppSecurityManager.onAppForegrounded(
+            app.preferences.isBiometricLockEnabled,
+            app.preferences.lockTimeoutSeconds
+        )
+    }
+
     override fun onResume() {
         super.onResume()
         val app = application as SpendTrackerApplication
@@ -221,8 +238,8 @@ class MainActivity : FragmentActivity() {
                 (isTrustedInternal && intent.getBooleanExtra(EXTRA_SHOW_MANUAL_ADD, false))) {
                 manualAddTrigger = System.currentTimeMillis()
             }
-            if (isTrustedInternal && (intent.action == ACTION_SYNC_SMS ||
-                intent.getBooleanExtra(EXTRA_TRIGGER_SYNC, false))) {
+            if (intent.action == ACTION_SYNC_SMS ||
+                (isTrustedInternal && intent.getBooleanExtra(EXTRA_TRIGGER_SYNC, false))) {
                 syncTrigger = System.currentTimeMillis()
             }
             if (isTrustedInternal && intent.hasExtra(EXTRA_ASSIGN_CATEGORY_EXPENSE_ID)) {
@@ -654,6 +671,8 @@ fun SpendTrackerScreen(
 
     val isExpandedWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
 
+    // Do not compose financial screens, child modals, or accessibility nodes while the vault is locked
+    if (!isVaultLocked) {
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -715,16 +734,18 @@ fun SpendTrackerScreen(
                     )
                 },
                 actions = {
-                    // Test SMS simulator button
-                    IconButton(
-                        onClick = { showTestSmsSheet = true },
-                        modifier = Modifier.testTag("open_test_sms_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "Test SMS Simulator",
-                            tint = barAccentColor
-                        )
+                    // Test SMS simulator button (debug builds only so production users cannot inject sample entries)
+                    if (com.example.BuildConfig.DEBUG) {
+                        IconButton(
+                            onClick = { showTestSmsSheet = true },
+                            modifier = Modifier.testTag("open_test_sms_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = "Test SMS Simulator",
+                                tint = barAccentColor
+                            )
+                        }
                     }
 
                     // Settings Button in header (hidden when already on Settings; Back lives in navigationIcon)
@@ -1426,6 +1447,7 @@ fun SpendTrackerScreen(
             }
             }
         }
+    }
     }
 
     // Gate all separate-window Compose modals/dialogs behind !isVaultLocked so they can never render above BiometricLockOverlay

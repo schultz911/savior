@@ -164,4 +164,88 @@ class SecurityAuditFixesTest {
         assertTrue("Formula & XML in monthKey must be neutralized", xml.contains("&apos;=2024-09&lt;x&gt;"))
         file.delete()
     }
+
+    @Test
+    fun safeRegexValidatorRejectsCatastrophicBacktrackingAndOversizedPatterns() {
+        assertFalse(
+            "Nested quantifier ReDoS pattern must be rejected",
+            com.example.util.InputValidation.isSafeRegexPattern("(a+)+$")
+        )
+        assertFalse(
+            "Oversized regex pattern must be rejected",
+            com.example.util.InputValidation.isSafeRegexPattern("a".repeat(100))
+        )
+        assertFalse(
+            "Backreference pattern must be rejected",
+            com.example.util.InputValidation.isSafeRegexPattern("(swiggy)\\1")
+        )
+        assertTrue(
+            "Simple bounded regex should be allowed",
+            com.example.util.InputValidation.isSafeRegexPattern("axis.*ace")
+        )
+    }
+
+    @Test
+    fun vaultRestoreRejectsNegativeOrNonFiniteAmounts() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val app = context as SpendTrackerApplication
+
+        val badJson = """
+            {
+              "version": 2,
+              "monthlyBudget": -500.0,
+              "expenses": [
+                {
+                  "amount": -100.0,
+                  "type": "MERCHANT",
+                  "merchantOrRecipient": "Test",
+                  "timestamp": 1725408000000
+                }
+              ]
+            }
+        """.trimIndent()
+        val encrypted = ByteArrayOutputStream()
+        DatabaseBackupHelper.encryptPayload(badJson.toByteArray(Charsets.UTF_8), "StrongPass#2026", encrypted)
+
+        val result = DatabaseBackupHelper.restoreEncryptedBackup(
+            inputStream = ByteArrayInputStream(encrypted.toByteArray()),
+            passphrase = "StrongPass#2026",
+            dao = app.database.expenseDao(),
+            preferences = app.preferences
+        )
+        assertTrue("Vault restore must reject negative financial amounts", result.isFailure)
+    }
+
+    @Test
+    fun externalLegacySnapshotCannotOverrideInternalDeviceSnapshot() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val internalDir = DatabaseBackupHelper.getSnapshotsDirectory(context)
+        val internalDeviceSnap = java.io.File(internalDir, "savior_snapshot_device_legit.savior")
+        internalDeviceSnap.writeBytes(byteArrayOf(0x53, 0x41, 0x56, 0x32))
+
+        // Plant a future-dated legacy snapshot in external storage encrypted with the public hardcoded passphrase
+        val extDir = java.io.File(context.getExternalFilesDir(null), "snapshots").apply { mkdirs() }
+        val planted = java.io.File(extDir, "savior_snapshot_planted_evil.savior")
+        val evilJson = """{"version":2,"currency":"EVIL","expenses":[]}"""
+        @Suppress("DEPRECATION")
+        java.io.FileOutputStream(planted).use { out ->
+            DatabaseBackupHelper.encryptPayload(
+                evilJson.toByteArray(Charsets.UTF_8),
+                DatabaseBackupHelper.DEFAULT_SNAPSHOT_PASSPHRASE,
+                out
+            )
+        }
+        planted.setLastModified(System.currentTimeMillis() + 86_400_000L)
+
+        try {
+            val listed = DatabaseBackupHelper.listLocalSnapshots(context)
+            assertFalse(
+                "Planted external legacy snapshot must not be listed once internal device snapshot exists",
+                listed.any { it.absolutePath == planted.absolutePath }
+            )
+        } finally {
+            internalDeviceSnap.delete()
+            planted.delete()
+        }
+    }
 }

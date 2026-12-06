@@ -54,4 +54,25 @@ object InputValidation {
         }
         return normalized.substring(0, cut).trimEnd()
     }
+
+    private const val MAX_REGEX_PATTERN_LENGTH = 64
+    private val NESTED_QUANTIFIER_REGEX = Regex("""\([^)]*[+*][^)]*\)\s*[+*{]""")
+    private val BACKREFERENCE_REGEX = Regex("""\\[1-9]""")
+
+    /**
+     * Rejects oversized, invalid, backreference-bearing, or nested-quantifier regex patterns
+     * to prevent ReDoS from user-entered or backup-imported rules.
+     */
+    fun isSafeRegexPattern(pattern: String): Boolean {
+        val trimmed = pattern.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_REGEX_PATTERN_LENGTH) return false
+        if (NESTED_QUANTIFIER_REGEX.containsMatchIn(trimmed)) return false
+        if (BACKREFERENCE_REGEX.containsMatchIn(trimmed)) return false
+        return try {
+            Regex(trimmed, RegexOption.IGNORE_CASE)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 }

@@ -151,11 +151,9 @@ class LiveExpenditureNotificationService : Service() {
         progress: Int,
         hasBudget: Boolean
     ): Notification {
-        val openAppIntent = com.example.security.AppSecurityManager.signInternalIntent(
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-        )
+        val openAppIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
         val pendingOpenIntent = PendingIntent.getActivity(
             context,
             0,
@@ -163,13 +161,11 @@ class LiveExpenditureNotificationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val addExpenseIntent = com.example.security.AppSecurityManager.signInternalIntent(
-            Intent(context, MainActivity::class.java).apply {
-                action = ACTION_ADD_SPEND
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(MainActivity.EXTRA_SHOW_MANUAL_ADD, true)
-            }
-        )
+        val addExpenseIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
+            action = ACTION_ADD_SPEND
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_SHOW_MANUAL_ADD, true)
+        }
         val pendingAddExpenseIntent = PendingIntent.getActivity(
             context,
             2,

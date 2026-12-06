@@ -10,7 +10,7 @@ Local-first SMS expense tracker for Android.
 [![Room](https://img.shields.io/badge/Room_DB-v7_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Tests](https://img.shields.io/badge/Tests-129_Unit_+_25_E2E_Passed-brightgreen)](#building-and-testing)
+[![Tests](https://img.shields.io/badge/Tests-140_Unit_+_26_E2E_Passed-brightgreen)](#building-and-testing)
 
 [Features](#features) |
 [Architecture](#architecture) |
@@ -87,7 +87,7 @@ All notifications use an icon-free Ledger Ticker layout: no right-side large ico
 
 - Local database snapshots use device-bound AES-256 keys stored in Android Keystore (`SnapshotSecretStore`).
 - Biometric app lock via `BiometricPrompt` (Fingerprint, Face Unlock, or Device PIN/Pattern) with configurable timeouts (Immediate, 30s, 1m, 5m).
-- Portable `.savior` backup vaults compressed with GZIP and encrypted with AES-256-GCM using PBKDF2 key derivation (10,000 iterations). Exports require a passphrase of at least 8 characters; restores verify magic headers and payload checksums.
+- Portable `.savior` backup vaults compressed with GZIP and encrypted with AES-256-GCM using `SAV2` PBKDF2-HMAC-SHA256 key derivation (120,000 iterations, with `SAV1` backward-compatible restore). Exports require a passphrase of at least 8 characters; restores verify magic headers, payload bounds, and authentication tags.
 - Off-main-thread multi-tab Excel export (`.xls`) shared via Android `FileProvider`.
 - No analytics SDKs, no ads, `allowBackup="false"`, and no network calls unless you configure an OpenRouter API key.
 
