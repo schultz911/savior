@@ -1,7 +1,9 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,52 +12,54 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingDown
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.models.DailyBurnDownData
-import com.example.ui.theme.GlassBackground
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
+import com.example.ui.theme.GlassCardBorderSubtle
 import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
+import com.example.ui.theme.SavioSavingsGreen
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
+import com.example.ui.theme.SavioSlateSubtle
 import com.example.ui.theme.SavioSpendRose
 import com.example.ui.theme.SavioSpendRoseBg
+import com.example.ui.theme.SavioSpendRoseBorder
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.round
 
 @Composable
 fun DailyBurnDownChart(
@@ -70,253 +74,362 @@ fun DailyBurnDownChart(
         }
     }
 
+    fun formatCompact(value: Double): String {
+        val absVal = kotlin.math.abs(value)
+        return when {
+            absVal >= 100000.0 -> "${currency}${String.format(Locale.US, "%.1fL", absVal / 100000.0)}"
+            absVal >= 1000.0 -> "${currency}${round(absVal / 1000.0).toInt()}k"
+            absVal > 0.0 -> "${currency}${absVal.toInt()}"
+            else -> "${currency}0"
+        }
+    }
+
     val isOverPaced = burnDownData.isOverPaced
-    val primaryColor = if (isOverPaced) SavioSpendRose else SavioEmerald
-    val containerColor = if (isOverPaced) SavioSpendRoseBg else SavioEmeraldContainer
+    val accentColor = if (isOverPaced) SavioSpendRose else SavioEmerald
+    val statusBg = if (isOverPaced) SavioSpendRoseBg else SavioEmeraldContainer
+    val statusBorder = if (isOverPaced) SavioSpendRoseBorder else SavioEmeraldBorder
+    val statusTextColor = if (isOverPaced) SavioSpendRose else SavioSavingsGreen
+
     val budget = burnDownData.monthlyBudget
     val currentSpend = burnDownData.currentCumulativeSpend
+    val projectedEnd = burnDownData.projectedMonthEndSpend
+    val daysInMonth = burnDownData.daysInMonth.coerceAtLeast(28)
+    val currentDay = burnDownData.currentDay.coerceIn(1, daysInMonth)
+    val points = burnDownData.points
 
-    val progressAnim = animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = tween(durationMillis = 800),
-        label = "burndown_anim"
-    )
+    val maxVal = remember(budget, projectedEnd, points) {
+        val rawMax = maxOf(
+            budget,
+            projectedEnd,
+            (points.lastOrNull()?.cumulativeSpend ?: 0.0) * 1.15,
+            1000.0
+        )
+        val step = if (rawMax >= 20000.0) 10000.0 else if (rawMax >= 5000.0) 2000.0 else 500.0
+        ceil(rawMax / step) * step
+    }
 
-    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
+    val progressAnim = remember { Animatable(0f) }
+    LaunchedEffect(burnDownData) {
+        progressAnim.snapTo(0f)
+        progressAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
+        )
+    }
+
+    val dashProjection = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+    val dashBudget = remember { PathEffect.dashPathEffect(floatArrayOf(7f, 7f), 0f) }
+    val dashCursor = remember { PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f) }
 
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = GlassCardBg),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, GlassCardBorder, RoundedCornerShape(22.dp))
+            .border(1.dp, GlassCardBorder, RoundedCornerShape(24.dp))
             .testTag("daily_burndown_card")
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
-            // Header
+            // Header: Clean title + pacing subtitle + status pill (no redundant icon)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Speed,
-                        contentDescription = null,
-                        tint = primaryColor,
-                        modifier = Modifier.size(20.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Spend Velocity",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        ),
+                        color = SavioSlateDark
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Spend Velocity",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            ),
-                            color = SavioSlateDark
-                        )
-                        Text(
-                            text = "Day ${burnDownData.currentDay} of ${burnDownData.daysInMonth} pacing",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SavioSlateMuted
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (budget > 0.0) {
+                            "Day $currentDay of $daysInMonth · $currency${numberFormatter.format(budget)} budget"
+                        } else {
+                            "Day $currentDay of $daysInMonth pacing"
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = SavioSlateMuted
+                    )
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = containerColor,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isOverPaced) SavioSpendRose.copy(alpha = 0.3f) else SavioEmeraldBorder)
+                    color = statusBg,
+                    border = BorderStroke(1.dp, statusBorder)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (isOverPaced) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                            contentDescription = null,
-                            tint = primaryColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isOverPaced) "Over-Paced" else "On Track",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = primaryColor
-                        )
-                    }
+                    Text(
+                        text = if (isOverPaced) "▲ Over-Paced" else "▼ On Track",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        ),
+                        color = statusTextColor,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Key Metrics Pill Row
+            // Trajectory Curve Plot with Y-Axis Ticks + X-Axis Day Markers
+            val plotHeightDp = 136.dp
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(GlassBackground)
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top
             ) {
-                Column {
+                // Y-Axis Ticks
+                Box(
+                    modifier = Modifier
+                        .width(42.dp)
+                        .height(plotHeightDp)
+                        .padding(end = 6.dp)
+                ) {
                     Text(
-                        text = "Current Spend",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SavioSlateMuted
-                    )
-                    Text(
-                        text = "$currency${numberFormatter.format(currentSpend)}",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = SavioSlateDark
-                    )
-                }
-
-                Column {
-                    Text(
-                        text = "Burn Rate",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SavioSlateMuted
-                    )
-                    Text(
-                        text = "$currency${numberFormatter.format(burnDownData.currentBurnRatePerDay)}/day",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = primaryColor
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "Projected End",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SavioSlateMuted
-                    )
-                    Text(
-                        text = "$currency${numberFormatter.format(burnDownData.projectedMonthEndSpend)}",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (budget > 0 && burnDownData.projectedMonthEndSpend > budget) SavioSpendRose else SavioSlateDark
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Canvas Line Chart
-            val points = burnDownData.points
-            val daysInMonth = burnDownData.daysInMonth.coerceAtLeast(28)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.5f))
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
-            ) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    val w = size.width
-                    val h = size.height
-                    val bottomPadding = 20f
-                    val topPadding = 12f
-                    val chartHeight = h - bottomPadding - topPadding
-
-                    val maxVal = maxOf(
-                        budget.toFloat(),
-                        burnDownData.projectedMonthEndSpend.toFloat(),
-                        (points.lastOrNull()?.cumulativeSpend?.toFloat() ?: 0f) * 1.1f,
-                        1000f
+                        text = formatCompact(maxVal),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = SavioSlateSubtle,
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.TopEnd)
                     )
 
-                    fun xCoord(day: Int): Float = ((day - 1).toFloat() / (daysInMonth - 1).toFloat()) * w
-                    fun yCoord(amount: Float): Float = topPadding + chartHeight * (1f - (amount / maxVal).coerceIn(0f, 1f))
-
-                    // 1. Target Budget Reference Line (Dashed)
-                    val targetY = yCoord(budget.toFloat())
-
-                    // Draw budget guideline
-                    if (budget > 0) {
-                        drawLine(
-                            color = Color.LightGray.copy(alpha = 0.8f),
-                            start = Offset(0f, targetY),
-                            end = Offset(w, targetY),
-                            strokeWidth = 2f,
-                            pathEffect = dashEffect
-                        )
-
-                        // Ideal Linear Burn Pacing Line from 0 to Budget
-                        val linearPacingPath = Path().apply {
-                            moveTo(xCoord(1), yCoord(0f))
-                            lineTo(xCoord(daysInMonth), targetY)
-                        }
-                        drawPath(
-                            path = linearPacingPath,
-                            color = SavioSlateMuted.copy(alpha = 0.35f),
-                            style = Stroke(width = 2.5f, pathEffect = dashEffect)
+                    if (budget > 0.0 && budget < maxVal * 0.88 && budget > maxVal * 0.14) {
+                        val budgetFractionFromTop = (1.0 - (budget / maxVal)).toFloat().coerceIn(0.12f, 0.82f)
+                        Text(
+                            text = formatCompact(budget),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = SavioSlateMuted,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(y = plotHeightDp * budgetFractionFromTop - 7.dp)
                         )
                     }
 
-                    // 2. Actual Cumulative Spend Curve
-                    if (points.isNotEmpty()) {
-                        val curvePath = Path()
-                        val fillPath = Path()
+                    Text(
+                        text = "${currency}0",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = SavioSlateSubtle,
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                    )
+                }
 
-                        val startX = xCoord(points.first().dayOfMonth)
-                        val startY = yCoord(points.first().cumulativeSpend.toFloat() * progressAnim.value)
+                // Canvas + X-axis labels
+                Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(plotHeightDp)
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                        ) {
+                            val w = size.width
+                            val h = size.height
+                            val maxF = maxVal.toFloat().coerceAtLeast(1f)
+                            val anim = progressAnim.value
 
-                        curvePath.moveTo(startX, startY)
-                        fillPath.moveTo(startX, yCoord(0f))
-                        fillPath.lineTo(startX, startY)
+                            fun xOf(day: Int): Float =
+                                ((day - 1).toFloat() / (daysInMonth - 1).toFloat()).coerceIn(0f, 1f) * w
 
-                        for (i in 0 until points.size - 1) {
-                            val p0 = points[i]
-                            val p1 = points[i + 1]
+                            fun yOf(amount: Double): Float =
+                                h * (1f - (amount.toFloat() / maxF).coerceIn(0f, 1f))
 
-                            val x0 = xCoord(p0.dayOfMonth)
-                            val y0 = yCoord(p0.cumulativeSpend.toFloat() * progressAnim.value)
-                            val x1 = xCoord(p1.dayOfMonth)
-                            val y1 = yCoord(p1.cumulativeSpend.toFloat() * progressAnim.value)
+                            // Baseline & subtle top guide
+                            drawLine(
+                                color = GlassCardBorderSubtle,
+                                start = Offset(0f, 0f),
+                                end = Offset(w, 0f),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                            drawLine(
+                                color = GlassCardBorder,
+                                start = Offset(0f, h),
+                                end = Offset(w, h),
+                                strokeWidth = 1.dp.toPx()
+                            )
 
-                            val cx = (x0 + x1) / 2f
-                            curvePath.cubicTo(cx, y0, cx, y1, x1, y1)
-                            fillPath.cubicTo(cx, y0, cx, y1, x1, y1)
+                            // Budget ceiling & diagonal ideal-pace guide (only when budget > 0)
+                            if (budget > 0.0) {
+                                val budgetY = yOf(budget)
+                                drawLine(
+                                    color = GlassCardBorder,
+                                    start = Offset(0f, budgetY),
+                                    end = Offset(w, budgetY),
+                                    strokeWidth = 1.2.dp.toPx(),
+                                    pathEffect = dashBudget
+                                )
+                                drawLine(
+                                    color = SavioSlateSubtle.copy(alpha = 0.65f),
+                                    start = Offset(xOf(1), h),
+                                    end = Offset(xOf(daysInMonth), budgetY),
+                                    strokeWidth = 1.3.dp.toPx(),
+                                    pathEffect = dashBudget
+                                )
+                            }
+
+                            // Actual Cumulative Curve + Dotted Projection to Day 31
+                            if (points.isNotEmpty()) {
+                                val curvePath = Path()
+                                val fillPath = Path()
+
+                                val firstX = xOf(points.first().dayOfMonth)
+                                val firstY = yOf(points.first().cumulativeSpend * anim)
+
+                                curvePath.moveTo(firstX, firstY)
+                                fillPath.moveTo(firstX, h)
+                                fillPath.lineTo(firstX, firstY)
+
+                                for (i in 0 until points.size - 1) {
+                                    val p0 = points[i]
+                                    val p1 = points[i + 1]
+                                    val x0 = xOf(p0.dayOfMonth)
+                                    val y0 = yOf(p0.cumulativeSpend * anim)
+                                    val x1 = xOf(p1.dayOfMonth)
+                                    val y1 = yOf(p1.cumulativeSpend * anim)
+                                    val cx = (x0 + x1) / 2f
+                                    curvePath.cubicTo(cx, y0, cx, y1, x1, y1)
+                                    fillPath.cubicTo(cx, y0, cx, y1, x1, y1)
+                                }
+
+                                val lastPt = points.last()
+                                val lastX = xOf(lastPt.dayOfMonth)
+                                val lastY = yOf(lastPt.cumulativeSpend * anim)
+
+                                fillPath.lineTo(lastX, h)
+                                fillPath.close()
+
+                                // Dotted extrapolated projection from Today -> Day 31
+                                if (lastPt.dayOfMonth < daysInMonth && projectedEnd > 0.0) {
+                                    val projX = xOf(daysInMonth)
+                                    val projY = yOf(projectedEnd * anim)
+                                    drawLine(
+                                        color = accentColor.copy(alpha = 0.72f),
+                                        start = Offset(lastX, lastY),
+                                        end = Offset(projX, projY),
+                                        strokeWidth = 2.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        pathEffect = dashProjection
+                                    )
+                                    drawCircle(
+                                        color = GlassCardBg,
+                                        radius = 4.dp.toPx(),
+                                        center = Offset(projX, projY)
+                                    )
+                                    drawCircle(
+                                        color = accentColor,
+                                        radius = 3.5.dp.toPx(),
+                                        center = Offset(projX, projY),
+                                        style = Stroke(width = 1.8.dp.toPx())
+                                    )
+                                }
+
+                                // Soft gradient fill beneath actual curve
+                                drawPath(
+                                    path = fillPath,
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            accentColor.copy(alpha = 0.22f),
+                                            accentColor.copy(alpha = 0.01f)
+                                        ),
+                                        startY = 0f,
+                                        endY = h
+                                    )
+                                )
+
+                                // Actual spend curve stroke
+                                drawPath(
+                                    path = curvePath,
+                                    color = accentColor,
+                                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                                )
+
+                                // Subtle vertical cursor from active day to baseline
+                                drawLine(
+                                    color = accentColor.copy(alpha = 0.32f),
+                                    start = Offset(lastX, lastY),
+                                    end = Offset(lastX, h),
+                                    strokeWidth = 1.dp.toPx(),
+                                    pathEffect = dashCursor
+                                )
+
+                                // Ringed active day marker
+                                drawCircle(
+                                    color = GlassCardBg,
+                                    radius = 5.5.dp.toPx(),
+                                    center = Offset(lastX, lastY)
+                                )
+                                drawCircle(
+                                    color = accentColor,
+                                    radius = 4.5.dp.toPx(),
+                                    center = Offset(lastX, lastY),
+                                    style = Stroke(width = 2.4.dp.toPx())
+                                )
+                            }
                         }
+                    }
 
-                        val lastPoint = points.last()
-                        val lastX = xCoord(lastPoint.dayOfMonth)
-                        val lastY = yCoord(lastPoint.cumulativeSpend.toFloat() * progressAnim.value)
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                        fillPath.lineTo(lastX, yCoord(0f))
-                        fillPath.close()
-
-                        // Gradient fill under the actual curve
-                        val gradientBrush = Brush.verticalGradient(
-                            colors = listOf(
-                                primaryColor.copy(alpha = 0.28f),
-                                primaryColor.copy(alpha = 0.02f)
+                    // X-Axis Day Markers
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Day 1",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
                             ),
-                            startY = topPadding,
-                            endY = h - bottomPadding
+                            color = SavioSlateSubtle
                         )
-                        drawPath(path = fillPath, brush = gradientBrush)
-
-                        // Stroke the actual curve
-                        drawPath(
-                            path = curvePath,
-                            color = primaryColor,
-                            style = Stroke(width = 3.5f, cap = StrokeCap.Round)
-                        )
-
-                        // Active Day Indicator Dot
-                        drawCircle(
-                            color = Color.White,
-                            radius = 6.dp.toPx(),
-                            center = Offset(lastX, lastY)
-                        )
-                        drawCircle(
-                            color = primaryColor,
-                            radius = 4.dp.toPx(),
-                            center = Offset(lastX, lastY)
+                        if (currentDay in 3..(daysInMonth - 2)) {
+                            Text(
+                                text = "Day $currentDay",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = accentColor
+                            )
+                        }
+                        Text(
+                            text = "Day $daysInMonth",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = SavioSlateSubtle
                         )
                     }
                 }
@@ -324,39 +437,137 @@ fun DailyBurnDownChart(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Chart legend
+            // Minimal Chart Legend
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(primaryColor)
+                            .width(12.dp)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(accentColor)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Actual Net Spend",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = SavioSlateDark
+                        text = "Actual",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = SavioSlateMuted
                     )
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .width(12.dp)
-                            .height(2.dp)
-                            .background(SavioSlateMuted)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Linear Benchmark (${currency}${numberFormatter.format(budget)})",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        text = "┄┄",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = accentColor
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Projected",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = SavioSlateMuted
+                    )
+                }
+
+                if (budget > 0.0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "┄┄",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = SavioSlateSubtle
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Ideal pace",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = SavioSlateMuted
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(thickness = 1.dp, color = GlassCardBorderSubtle)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Hairline-Separated 3-Column Metrics Footer
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Spent",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = SavioSlateMuted
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "$currency${numberFormatter.format(currentSpend)}",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = SavioSlateDark
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Burn rate",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = SavioSlateMuted
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "$currency${numberFormatter.format(burnDownData.currentBurnRatePerDay)}/d",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = accentColor,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text(
+                        text = "Projected",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = SavioSlateMuted
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "$currency${numberFormatter.format(projectedEnd)}",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (budget > 0.0 && projectedEnd > budget) SavioSpendRose else SavioSlateDark,
+                        textAlign = TextAlign.End
                     )
                 }
             }

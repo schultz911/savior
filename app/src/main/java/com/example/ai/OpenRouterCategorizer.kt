@@ -182,16 +182,22 @@ object OpenRouterCategorizer {
                 combined.contains("cleartrip") || combined.contains("easemytrip") || combined.contains("yatra") -> "Travel & Commute"
 
             lowerCat.contains("entertain") || lowerCat.contains("movie") || lowerCat.contains("cinema") ||
-                lowerCat.contains("theatre") || lowerCat.contains("show") || lowerCat.contains("event") ||
+                lowerCat.contains("theatre") || lowerCat.contains("theater") || lowerCat.contains("film") ||
+                lowerCat.contains("multiplex") || lowerCat.contains("show") || lowerCat.contains("event") ||
                 lowerCat.contains("concert") || lowerCat.contains("play") || lowerCat.contains("game") ||
-                lowerCat.contains("gaming") || lowerCat.contains("music") || lowerCat.contains("ott") ||
-                lowerCat.contains("streaming") || combined.contains("bookmyshow") || combined.contains("pvr") ||
-                combined.contains("inox") || combined.contains("cinepolis") || combined.contains("netflix") ||
-                combined.contains("spotify") || combined.contains("prime video") || combined.contains("hotstar") ||
-                combined.contains("disney") || combined.contains("sony liv") || combined.contains("zee5") ||
-                combined.contains("apple tv") || combined.contains("apple music") || combined.contains("youtube") ||
-                combined.contains("steam") || combined.contains("playstation") || combined.contains("xbox") ||
-                combined.contains("nintendo") || combined.contains("epic games") -> "Entertainment"
+                lowerCat.contains("gaming") || lowerCat.contains("video game") || lowerCat.contains("arcade") ||
+                lowerCat.contains("sports") || lowerCat.contains("stadium") || lowerCat.contains("amusement") ||
+                lowerCat.contains("theme park") || lowerCat.contains("carnival") || lowerCat.contains("ticket") ||
+                lowerCat.contains("music") || lowerCat.contains("ott") || lowerCat.contains("streaming") ||
+                combined.contains("bookmyshow") || combined.contains("pvr") || combined.contains("inox") ||
+                combined.contains("cinepolis") || combined.contains("district") || combined.contains("cinema") ||
+                combined.contains("movie") || combined.contains("netflix") || combined.contains("spotify") ||
+                combined.contains("prime video") || combined.contains("hotstar") || combined.contains("disney") ||
+                combined.contains("sony liv") || combined.contains("zee5") || combined.contains("apple tv") ||
+                combined.contains("apple music") || combined.contains("youtube") || combined.contains("gaana") ||
+                combined.contains("jiosaavn") || combined.contains("audible") || combined.contains("steam") ||
+                combined.contains("playstation") || combined.contains("xbox") || combined.contains("riot games") ||
+                combined.contains("arenanet") || combined.contains("nintendo") || combined.contains("epic games") -> "Entertainment"
 
             lowerCat.contains("shop") || lowerCat.contains("retail") || lowerCat.contains("ecommerce") ||
                 lowerCat.contains("e-commerce") || lowerCat.contains("apparel") || lowerCat.contains("clothing") ||
@@ -213,24 +219,6 @@ object OpenRouterCategorizer {
                 combined.contains("lenskart") || combined.contains("titan") || combined.contains("tanishq") ||
                 combined.contains("westside") || combined.contains("pantaloons") || combined.contains("shoppers stop") ||
                 combined.contains("lifestyle") || combined.contains("mall") -> "Shopping"
-
-            lowerCat.contains("entertain") || lowerCat.contains("movie") || lowerCat.contains("cinema") ||
-                lowerCat.contains("theatre") || lowerCat.contains("theater") || lowerCat.contains("film") ||
-                lowerCat.contains("multiplex") || lowerCat.contains("streaming") ||
-                (lowerCat.contains(" ott") || lowerCat.startsWith("ott") || lowerCat == "ott") ||
-                lowerCat.contains("music") || lowerCat.contains("concert") || lowerCat.contains("show") ||
-                lowerCat.contains("event") || lowerCat.contains("gaming") || lowerCat.contains("game") ||
-                lowerCat.contains("video game") || lowerCat.contains("arcade") || lowerCat.contains("sports") ||
-                lowerCat.contains("stadium") || lowerCat.contains("amusement") || lowerCat.contains("theme park") ||
-                lowerCat.contains("carnival") || lowerCat.contains("ticket") ||
-                combined.contains("bookmyshow") || combined.contains("netflix") || combined.contains("spotify") ||
-                combined.contains("prime video") || combined.contains("hotstar") || combined.contains("pvr") ||
-                combined.contains("cinepolis") || combined.contains("inox") || combined.contains("district") ||
-                combined.contains("cinema") || combined.contains("movie") || combined.contains("steam") ||
-                combined.contains("playstation") || combined.contains("xbox") || combined.contains("riot games") ||
-                combined.contains("arenanet") || combined.contains("nintendo") || combined.contains("epic games") ||
-                combined.contains("youtube") || combined.contains("apple music") || combined.contains("gaana") ||
-                combined.contains("jiosaavn") || combined.contains("audible") -> "Entertainment"
 
             lowerCat.contains("personal") ||
                 (lowerCat.contains("care") && !lowerCat.contains("daycare") && !lowerCat.contains("childcare")) ||
@@ -511,7 +499,7 @@ SMS Body: "$rawText"
             val contentText = choice?.content?.trim() ?: ""
             val reasoningText = choice?.reasoning?.trim() ?: ""
             val rawResult = if (contentText.isNotBlank()) contentText else reasoningText
-            Log.d(TAG, "OpenRouter full SMS parse response: '$rawResult'")
+            Log.d(TAG, "OpenRouter full SMS parse response received (len=${rawResult.length})")
 
             if (rawResult.isBlank()) return@withContext null
 

@@ -131,6 +131,7 @@ fun SearchFilterBar(
                         onValueChange = onSearchQueryChange,
                         singleLine = true,
                         textStyle = TextStyle(
+                            fontFamily = com.example.ui.theme.SavioBodyFont,
                             color = SavioSlateDark,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
@@ -337,34 +338,34 @@ private fun FilterChip(
     icon: ImageVector? = null
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (isSelected) SavioEmeraldContainer else Color.White.copy(alpha = 0.8f),
+        shape = RoundedCornerShape(20.dp),
+        color = if (isSelected) SavioEmerald else GlassCardBg,
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            if (isSelected) SavioEmeraldBorder else GlassCardBorder
+            if (isSelected) SavioEmerald else GlassCardBorder
         ),
         modifier = modifier.clickable { onClick() }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (isSelected) SavioEmerald else SavioSlateBody,
+                    tint = if (isSelected) com.example.ui.theme.SavioOnAccent else SavioSlateBody,
                     modifier = Modifier.size(13.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(5.dp))
             }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 11.sp
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = 11.5.sp
                 ),
-                color = if (isSelected) SavioEmerald else SavioSlateBody
+                color = if (isSelected) com.example.ui.theme.SavioOnAccent else SavioSlateBody
             )
         }
     }

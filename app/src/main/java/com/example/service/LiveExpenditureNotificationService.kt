@@ -24,10 +24,6 @@ import kotlinx.coroutines.ensureActive
 import java.text.NumberFormat
 import java.util.Locale
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Typeface
 import com.example.ui.PacingStatus
 import com.example.engine.RecurringDetectionEngine
 
@@ -118,7 +114,8 @@ class LiveExpenditureNotificationService : Service() {
                 totalSpend = totalSpend.coerceAtLeast(0.0)
 
                 val totalFormatted = formatCurrency(totalSpend, currency)
-                val title = "$monthName:  $totalFormatted"
+                val shortMonth = monthName.take(3)
+                val title = "$totalFormatted · $shortMonth"
 
                 val cal = java.util.Calendar.getInstance()
                 val daysInMonth = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
@@ -140,33 +137,37 @@ class LiveExpenditureNotificationService : Service() {
                     ((totalSpend / budget) * 100).toInt().coerceIn(0, 100)
                 } else 0
 
-                val pacingStatus = when {
-                    budget <= 0.0 -> PacingStatus.ON_TRACK
-                    totalSpend > budget -> PacingStatus.OVER_PACED
-                    safeDaily <= 0 || totalSpend > (budget / daysInMonth) * currentDay * 1.15 -> PacingStatus.CAUTION
-                    else -> PacingStatus.ON_TRACK
-                }
+                val pacingStatus = com.example.engine.SpendLedger.classifyBudgetPacing(
+                    totalSpend = totalSpend,
+                    monthlyBudget = budget,
+                    safeDailySpend = safeDaily,
+                    currentDay = currentDay,
+                    daysInMonth = daysInMonth
+                )
 
                 val burnRateStatus = when (pacingStatus) {
-                    PacingStatus.ON_TRACK -> "Safe"
-                    PacingStatus.CAUTION -> "Over-paced"
-                    PacingStatus.OVER_PACED -> "Excessive"
+                    PacingStatus.ON_TRACK -> "On track"
+                    PacingStatus.CAUTION -> "Pacing fast"
+                    PacingStatus.OVER_PACED -> "Over budget"
                 }
 
                 val safeDailyFormatted = formatCurrency(safeDaily, currency)
-                val contentText = if (budget > 0) {
-                    val budgetFormatted = formatCurrency(budget, currency)
-                    "$progress% of $budgetFormatted • $burnRateStatus burn rate • Safe daily spend pace: $safeDailyFormatted/day"
+                val budgetFormatted = if (budget > 0) formatCurrency(budget, currency) else null
+                val contentText = if (budgetFormatted != null) {
+                    "$progress% of $budgetFormatted cap · $safeDailyFormatted/day safe"
                 } else {
-                    "No budget set • $burnRateStatus burn rate • Safe daily spend pace: $safeDailyFormatted/day"
+                    "$burnRateStatus · No budget cap set"
                 }
 
                 val notification = buildNotification(
                     monthTitle = title,
                     contentText = contentText,
+                    budgetLine = if (budgetFormatted != null) "Budget used: $progress% of $budgetFormatted" else "Budget cap: Not set",
+                    paceLine = "Burn pace: $burnRateStatus",
+                    dailyLine = if (budget > 0) "Safe daily pace: $safeDailyFormatted / day" else "Set a monthly cap in Settings",
                     pacingStatus = pacingStatus,
                     progress = progress,
-                    currency = currency
+                    hasBudget = budget > 0
                 )
 
                 val notificationManager =
@@ -184,9 +185,12 @@ class LiveExpenditureNotificationService : Service() {
     private fun buildNotification(
         monthTitle: String,
         contentText: String,
+        budgetLine: String,
+        paceLine: String,
+        dailyLine: String,
         pacingStatus: PacingStatus,
         progress: Int,
-        currency: String = "₹"
+        hasBudget: Boolean
     ): Notification {
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -210,80 +214,38 @@ class LiveExpenditureNotificationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val pacedLargeIcon = getPacedNotificationLargeIcon(context, pacingStatus, currency)
+        val accentColor = when (pacingStatus) {
+            PacingStatus.ON_TRACK -> SpendAlertManager.COLOR_FOREST
+            PacingStatus.CAUTION -> SpendAlertManager.COLOR_AMBER
+            PacingStatus.OVER_PACED -> SpendAlertManager.COLOR_ROSE
+        }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_rupee)
-            .setLargeIcon(pacedLargeIcon)
-            .setColor(0xFF059669.toInt())
+            .setColor(accentColor)
+            .setSubText("Live HUD")
             .setContentTitle(monthTitle)
             .setContentText(contentText)
-            .setSubText("Live Spend")
             .setStyle(
-                NotificationCompat.BigTextStyle()
+                NotificationCompat.InboxStyle()
                     .setBigContentTitle(monthTitle)
-                    .bigText(contentText)
+                    .addLine(budgetLine)
+                    .addLine(paceLine)
+                    .addLine(dailyLine)
             )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(pendingOpenIntent)
-            .setProgress(100, progress, false)
-            .addAction(
-                android.R.drawable.ic_input_add,
-                "Add Spend",
-                pendingAddExpenseIntent
-            )
-            .addAction(
-                android.R.drawable.ic_menu_view,
-                "Open App",
-                pendingOpenIntent
-            )
+            .addAction(0, "Add Spend", pendingAddExpenseIntent)
+            .addAction(0, "Open Ledger", pendingOpenIntent)
+
+        if (hasBudget) {
+            builder.setProgress(100, progress, false)
+        }
 
         return builder.build()
-    }
-
-    private fun getPacedNotificationLargeIcon(context: Context, status: PacingStatus, currency: String = "₹"): Bitmap {
-        val symbol = if (currency.isNotBlank()) currency else "₹"
-        val cacheKey = "${status.name}_$symbol"
-        pacedIconCache[cacheKey]?.let { return it }
-
-        val size = (context.resources.displayMetrics.density * 64).toInt().coerceAtLeast(96)
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-
-        val (bgColor, ringColor, accentColor) = when (status) {
-            PacingStatus.ON_TRACK -> Triple(0xFFECFDF5.toInt(), 0xFF10B981.toInt(), 0xFF059669.toInt()) // Emerald Green Safe
-            PacingStatus.CAUTION -> Triple(0xFFFFFBEB.toInt(), 0xFFF59E0B.toInt(), 0xFFD97706.toInt()) // Amber Caution / Over-Paced
-            PacingStatus.OVER_PACED -> Triple(0xFFFFF1F2.toInt(), 0xFFF43F5E.toInt(), 0xFFE11D48.toInt()) // Rose Exceeded Budget
-        }
-
-        val radius = size / 2f
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = bgColor
-            style = Paint.Style.FILL
-        }
-        canvas.drawCircle(radius, radius, radius - 2f, bgPaint)
-
-        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ringColor
-            style = Paint.Style.STROKE
-            strokeWidth = size * 0.065f
-        }
-        canvas.drawCircle(radius, radius, radius - size * 0.04f, ringPaint)
-
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accentColor
-            textSize = size * 0.48f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        val yPos = radius - ((textPaint.descent() + textPaint.ascent()) / 2)
-        canvas.drawText(symbol, radius, yPos, textPaint)
-
-        pacedIconCache[cacheKey] = bitmap
-        return bitmap
     }
 
     private fun formatCurrency(amount: Double, currency: String): String = synchronized(currencyFormatter) {
@@ -308,8 +270,6 @@ class LiveExpenditureNotificationService : Service() {
         private fun cancelNotification(context: Context) = synchronized(notificationLock) {
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
         }
-
-        private val pacedIconCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
 
         private val monthKeyParser = java.text.SimpleDateFormat("yyyy-MM", Locale.US)
         private val monthNameFormatter = java.text.SimpleDateFormat("MMMM", Locale.US)

@@ -179,7 +179,7 @@ object AiCoreCategorizer {
             }
 
             if (!isExpense || amount <= 0.0) {
-                Log.d(TAG, "AICore classified message as non-expense ($classification): '$cleanText'")
+                Log.d(TAG, "AICore classified message as non-expense ($classification), ignoring (len=${cleanText.length})")
                 return@withContext AiParsedTransaction(
                     classification = classification.lowercase(Locale.US),
                     isExpense = false,
@@ -631,8 +631,7 @@ object AiCoreCategorizer {
                 combined.contains("fitness") || combined.contains("lab") || combined.contains("doctor") ||
                 combined.contains("dr.") || combined.contains("diagnostic") || combined.contains("pathology") ||
                 combined.contains("dental") || combined.contains("medicine") || combined.contains("medicos") ||
-                combined.contains("medical") || combined.contains("healthcare") || combined.contains("optician") ||
-                combined.contains("lenskart") -> "Health & Wellness"
+                combined.contains("medical") || combined.contains("healthcare") || combined.contains("optician") -> "Health & Wellness"
             // Groceries
             combined.contains("zepto") || combined.contains("blinkit") || combined.contains("instamart") ||
                 combined.contains("swiggy instamart") ||
@@ -667,7 +666,7 @@ object AiCoreCategorizer {
                 combined.contains("ajio") || combined.contains("nykaa") || combined.contains("zara") ||
                 combined.contains("h&m") || combined.contains("retail") || combined.contains("store") ||
                 combined.contains("mall") || combined.contains("croma") || combined.contains("reliance digital") ||
-                combined.contains("meesho") || combined.contains("tata cliq") -> "Shopping"
+                combined.contains("meesho") || combined.contains("tata cliq") || combined.contains("lenskart") -> "Shopping"
             // Investments
             combined.contains("zerodha") || combined.contains("groww") || combined.contains("upstox") ||
                 combined.contains("coin") || combined.contains("mutual fund") || combined.contains("sip") ||

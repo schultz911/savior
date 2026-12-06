@@ -40,11 +40,13 @@ object DatabaseBackupHelper {
     private const val IV_LENGTH_BYTES = 12
     private const val SALT_LENGTH_BYTES = 16
     private const val ITERATIONS = 10000
+    const val ITERATIONS_V2 = 120000
     private const val KEY_LENGTH_BITS = 256
     const val BACKUP_VERSION = 2
     @Deprecated("Only for importing legacy local snapshots")
     const val DEFAULT_SNAPSHOT_PASSPHRASE = "Savio_Vault_Snapshot_Local_Secure_Key"
-    val MAGIC_HEADER = byteArrayOf(0x53, 0x41, 0x56, 0x31) // "SAV1"
+    val MAGIC_HEADER = byteArrayOf(0x53, 0x41, 0x56, 0x31) // "SAV1" (10k PBKDF2)
+    val MAGIC_HEADER_V2 = byteArrayOf(0x53, 0x41, 0x56, 0x32) // "SAV2" (120k PBKDF2)
 
     fun generateDefaultFileName(): String {
         val dateStr = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
@@ -215,20 +217,30 @@ object DatabaseBackupHelper {
                 }
             }
 
-            // Restore Instrument Rules if present
+            // Restore Instrument Rules if present (dedup by last4 or canonicalName to avoid duplicates on repeat restore)
             if (rootJson.has("instrumentRules") && instrumentRuleDao != null) {
+                val existingInstruments = instrumentRuleDao.getAllInstrumentsSync()
+                val existingLast4s = existingInstruments.map { it.last4.trim().uppercase(Locale.US) }.filter { it.isNotBlank() }.toMutableSet()
+                val existingCanonicals = existingInstruments.map { it.canonicalName.trim().lowercase(Locale.US) }.filter { it.isNotBlank() }.toMutableSet()
                 val instArr = rootJson.getJSONArray("instrumentRules")
                 val instToInsert = mutableListOf<InstrumentRuleEntity>()
                 for (i in 0 until instArr.length()) {
                     val iObj = instArr.getJSONObject(i)
-                    instToInsert.add(
-                        InstrumentRuleEntity(
-                            bankName = iObj.optString("bankName", ""),
-                            cardOrAccountName = iObj.optString("cardOrAccountName", ""),
-                            last4 = iObj.optString("last4", ""),
-                            markers = iObj.optString("markers", "")
-                        )
+                    val candidate = InstrumentRuleEntity(
+                        bankName = iObj.optString("bankName", ""),
+                        cardOrAccountName = iObj.optString("cardOrAccountName", ""),
+                        last4 = iObj.optString("last4", ""),
+                        markers = iObj.optString("markers", "")
                     )
+                    val cleanLast4 = candidate.last4.trim().uppercase(Locale.US)
+                    val cleanCanon = candidate.canonicalName.trim().lowercase(Locale.US)
+                    val alreadyExists = (cleanLast4.isNotBlank() && cleanLast4 in existingLast4s) ||
+                        (cleanCanon.isNotBlank() && cleanCanon in existingCanonicals)
+                    if (!alreadyExists) {
+                        instToInsert.add(candidate)
+                        if (cleanLast4.isNotBlank()) existingLast4s.add(cleanLast4)
+                        if (cleanCanon.isNotBlank()) existingCanonicals.add(cleanCanon)
+                    }
                 }
                 if (instToInsert.isNotEmpty()) {
                     instrumentRuleDao.insertInstruments(instToInsert)
@@ -286,16 +298,20 @@ object DatabaseBackupHelper {
         val iv = ByteArray(IV_LENGTH_BYTES)
         random.nextBytes(iv)
 
-        // Derive key
+        // Derive key and clear password chars from memory immediately
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, ITERATIONS, KEY_LENGTH_BITS)
-        val secretKey = SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+        val secretKey = try {
+            SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+        } finally {
+            spec.clearPassword()
+        }
 
         val cipher = Cipher.getInstance(ALGORITHM)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(TAG_LENGTH_BITS, iv))
         val cipherBytes = cipher.doFinal(plainBytes)
 
-        // Output format: [Magic: 4 bytes][Salt: 16 bytes][IV: 12 bytes][Ciphertext]
+        // Output format: [Magic: 4 bytes ("SAV1")][Salt: 16 bytes][IV: 12 bytes][Ciphertext]
         outputStream.use { out ->
             out.write(MAGIC_HEADER)
             out.write(salt)
@@ -317,17 +333,32 @@ object DatabaseBackupHelper {
 
         val byteBuffer = ByteBuffer.wrap(allBytes)
 
-        val hasMagic = allBytes.size >= minMagicSize &&
+        val hasMagicV2 = allBytes.size >= minMagicSize &&
+                allBytes[0] == MAGIC_HEADER_V2[0] &&
+                allBytes[1] == MAGIC_HEADER_V2[1] &&
+                allBytes[2] == MAGIC_HEADER_V2[2] &&
+                allBytes[3] == MAGIC_HEADER_V2[3]
+
+        val hasMagicV1 = allBytes.size >= minMagicSize &&
                 allBytes[0] == MAGIC_HEADER[0] &&
                 allBytes[1] == MAGIC_HEADER[1] &&
                 allBytes[2] == MAGIC_HEADER[2] &&
                 allBytes[3] == MAGIC_HEADER[3]
 
-        if (hasMagic) {
-            byteBuffer.position(MAGIC_HEADER.size)
-        } else {
-            if (!allowLegacyWithoutHeader || isKnownNonBackupFormat(allBytes)) {
-                throw IllegalArgumentException("Invalid or corrupted Savio₹ backup file.")
+        val iterations = when {
+            hasMagicV2 -> {
+                byteBuffer.position(MAGIC_HEADER_V2.size)
+                ITERATIONS_V2
+            }
+            hasMagicV1 -> {
+                byteBuffer.position(MAGIC_HEADER.size)
+                ITERATIONS
+            }
+            else -> {
+                if (!allowLegacyWithoutHeader || isKnownNonBackupFormat(allBytes)) {
+                    throw IllegalArgumentException("Invalid or corrupted Savio₹ backup file.")
+                }
+                ITERATIONS
             }
         }
 
@@ -342,8 +373,12 @@ object DatabaseBackupHelper {
 
         // Derive key
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, ITERATIONS, KEY_LENGTH_BITS)
-        val secretKey = SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_LENGTH_BITS)
+        val secretKey = try {
+            SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+        } finally {
+            spec.clearPassword()
+        }
 
         val cipher = Cipher.getInstance(ALGORITHM)
         cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(TAG_LENGTH_BITS, iv))
@@ -363,9 +398,17 @@ object DatabaseBackupHelper {
         if (bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() && bytes[3] == '8'.code.toByte()) return true
         // ZIP / APK / JAR / DOCX / XLSX: "PK\x03\x04"
         if (bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() && bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()) return true
-        // Plain text / JSON / XML / HTML
+        // Plain text JSON / XML / HTML: require a text starter AND printable ASCII across the first 16 bytes
+        // so random 16-byte salts in legacy un-headered backups (~1.2% chance of starting with '{', '[', '<') are never rejected.
         val firstChar = bytes[0].toInt().toChar()
-        if (firstChar == '{' || firstChar == '[' || firstChar == '<') return true
+        if (firstChar == '{' || firstChar == '[' || firstChar == '<') {
+            val checkLen = minOf(bytes.size, 16)
+            val allPrintableAscii = (0 until checkLen).all { i ->
+                val b = bytes[i].toInt() and 0xFF
+                b == 0x09 || b == 0x0A || b == 0x0D || (b in 0x20..0x7E)
+            }
+            if (allPrintableAscii) return true
+        }
         return false
     }
 

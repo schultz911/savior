@@ -1,0 +1,171 @@
+package com.example
+
+import com.example.data.ExpenseEntity
+import com.example.data.ExpenseType
+import com.example.data.InstrumentRuleEntity
+import com.example.engine.RecurringDetectionEngine
+import com.example.sms.SmsParser
+import com.example.util.InstrumentResolver
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SaviorEnhancementsTest {
+
+    // --- 1. Unknown-Account Transfer Detection ---
+
+    @Test
+    fun `extractTransferDestinationToken preserves directional cue for destination account`() {
+        val raw = "Rs.2500.00 debited from A/c XX1111 and credited to A/c XX9999 via IMPS."
+        val token = SmsParser.extractTransferDestinationToken(raw, "Unknown")
+        assertEquals("to A/c XX9999", token)
+        // Must not match a normal debit FROM A/c XX9999
+        val debitFromSameAcct = "Rs.500 spent from A/c XX9999 at Swiggy"
+        assertFalse(debitFromSameAcct.contains(token!!, ignoreCase = true))
+    }
+
+    @Test
+    fun `extractTransferDestinationToken extracts UPI VPA when present`() {
+        val raw = "Sent Rs.500 to 9876543210@ybl via UPI from HDFC Bank."
+        val token = SmsParser.extractTransferDestinationToken(raw, "Transfer Recipient")
+        assertEquals("9876543210@ybl", token)
+    }
+
+    @Test
+    fun `isUnknownAccountTransfer returns true for generic P2P transfer and false for named or self transfer`() {
+        val unknownTransfer = ExpenseEntity(
+            id = 1L,
+            amount = 2500.0,
+            type = ExpenseType.P2P,
+            merchantOrRecipient = "Transfer Recipient",
+            category = "Transfers",
+            rawBody = "Rs.2500 debited from A/c XX1111 to A/c XX9999"
+        )
+        val namedTransfer = unknownTransfer.copy(id = 2L, merchantOrRecipient = "Rahul Sharma")
+        val selfTransfer = unknownTransfer.copy(id = 3L, type = ExpenseType.SELF, category = "Self")
+
+        assertTrue(SmsParser.isUnknownAccountTransfer(unknownTransfer))
+        assertFalse(SmsParser.isUnknownAccountTransfer(namedTransfer))
+        assertFalse(SmsParser.isUnknownAccountTransfer(selfTransfer))
+    }
+
+    // --- 2. Unseen Payment Instrument Detection ---
+
+    @Test
+    fun `isUnidentified returns true for unseen last-4 digits when no rule matches`() {
+        val expense = ExpenseEntity(
+            id = 10L,
+            amount = 450.0,
+            type = ExpenseType.MERCHANT,
+            merchantOrRecipient = "Swiggy",
+            accountInfo = "Card XX7744",
+            rawBody = "Spent Rs.450 on HDFC Card XX7744 at Swiggy",
+            sender = "HDFCBK"
+        )
+        assertTrue(InstrumentResolver.isUnidentified(expense, emptyList()))
+
+        val rule = InstrumentRuleEntity(
+            id = 1L,
+            bankName = "HDFC",
+            cardOrAccountName = "Millennia",
+            last4 = "7744"
+        )
+        assertFalse(InstrumentResolver.isUnidentified(expense, listOf(rule)))
+    }
+
+    @Test
+    fun `isUnidentified returns false for cash, cash manual, other cash, or self transfers`() {
+        val cashExpense = ExpenseEntity(
+            id = 11L,
+            amount = 100.0,
+            type = ExpenseType.MERCHANT,
+            merchantOrRecipient = "Tea Stall",
+            accountInfo = "Cash"
+        )
+        val manualCashExpense = cashExpense.copy(id = 12L, accountInfo = "Cash / Manual")
+        val otherCashExpense = cashExpense.copy(id = 13L, accountInfo = "Other / Cash")
+        val selfExpense = cashExpense.copy(id = 14L, type = ExpenseType.SELF, accountInfo = "A/c XX1111")
+
+        assertFalse(InstrumentResolver.isUnidentified(cashExpense, emptyList()))
+        assertFalse(InstrumentResolver.isUnidentified(manualCashExpense, emptyList()))
+        assertFalse(InstrumentResolver.isUnidentified(otherCashExpense, emptyList()))
+        assertFalse(InstrumentResolver.isUnidentified(selfExpense, emptyList()))
+    }
+
+    // --- 3. Recurring Bill Reconciliation ---
+
+    @Test
+    fun `reconciling mismatched transaction marks upcoming recurring bill as paid`() {
+        val prevMonthBill = ExpenseEntity(
+            id = 20L,
+            amount = 649.0,
+            type = ExpenseType.MERCHANT,
+            merchantOrRecipient = "Netflix",
+            category = "Entertainment",
+            monthKey = "2026-11",
+            timestamp = 1762300800000L,
+            isRecurring = true
+        )
+        val mismatchedCurrentTx = ExpenseEntity(
+            id = 21L,
+            amount = 649.0,
+            type = ExpenseType.MERCHANT,
+            merchantOrRecipient = "BILLDESK NETFLIX",
+            category = "Bills & Utilities",
+            monthKey = "2026-12",
+            timestamp = 1764892800000L,
+            isRecurring = false
+        )
+
+        val before = RecurringDetectionEngine.detectRecurringBills(
+            allExpenses = listOf(prevMonthBill, mismatchedCurrentTx),
+            currentMonthKey = "2026-12"
+        )
+        assertEquals(1, before.size)
+        assertFalse(before.first().isPaidThisMonth)
+
+        // After reconciliation: mark recurring and align merchant name to bill
+        val reconciledTx = mismatchedCurrentTx.copy(
+            merchantOrRecipient = prevMonthBill.merchantOrRecipient,
+            isRecurring = true
+        )
+        val after = RecurringDetectionEngine.detectRecurringBills(
+            allExpenses = listOf(prevMonthBill, reconciledTx),
+            currentMonthKey = "2026-12"
+        )
+        assertEquals(1, after.size)
+        assertTrue(after.first().isPaidThisMonth)
+        assertEquals(reconciledTx.id, after.first().expenseId)
+    }
+
+    @Test
+    fun `extractTransferDestinationToken returns null when no account or VPA token exists`() {
+        val token = SmsParser.extractTransferDestinationToken("Paid Rs.100 at Bakery", "Bakery")
+        assertNull(token)
+    }
+
+    // --- 4. Centralized Spend Predicate & Currency Formatter ---
+
+    @Test
+    fun `isCountableSpend excludes self, credit card, excluded, and refund transactions`() {
+        val normal = ExpenseEntity(id = 30L, amount = 500.0, type = ExpenseType.MERCHANT, category = "Food & Dining")
+        val excluded = normal.copy(id = 31L, isExcluded = true)
+        val self = normal.copy(id = 32L, type = ExpenseType.SELF, category = "Self")
+        val cc = normal.copy(id = 33L, type = ExpenseType.CREDIT_CARD, category = "Credit Card Bill")
+        val refund = normal.copy(id = 34L, isReversal = true, category = "Refund")
+
+        assertTrue(normal.isCountableSpend)
+        assertFalse(excluded.isCountableSpend)
+        assertFalse(self.isCountableSpend)
+        assertFalse(cc.isCountableSpend)
+        assertFalse(refund.isCountableSpend)
+    }
+
+    @Test
+    fun `Formatters formatCurrency formats with expected decimals`() {
+        assertEquals("₹1,250.50", com.example.util.Formatters.formatCurrency(1250.5, "₹"))
+        assertEquals("₹1,251", com.example.util.Formatters.formatCurrency(1250.6, "₹", decimals = 0))
+    }
+}

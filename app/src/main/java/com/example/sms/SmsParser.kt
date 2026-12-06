@@ -945,4 +945,55 @@ object SmsParser {
 
         return cal.timeInMillis
     }
+
+    private val TRANSFER_DEST_ACCOUNT_REGEX = Regex(
+        """(?i)(?:credited\s+to|trf\s+to|transferred\s+to|sent\s+to|to)\s+((?:a/c|acct|account|ac)\s*(?:no\.?|ending|-)*\s*[X*•0-9A-Za-z]{4,16})"""
+    )
+    private val TRANSFER_DEST_VPA_REGEX = Regex(
+        """(?i)(?:to|vpa)\s+([a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+)"""
+    )
+    private val ACCOUNT_LIKE_MERCHANT_REGEX = Regex(
+        """(?i)^(?:a/c|acct|account|ac)?\s*[X*•]*\d{3,16}$"""
+    )
+    private val GENERIC_TRANSFER_RECIPIENTS = setOf(
+        "", "unknown", "transfer recipient", "merchant / payee", "upi", "bank transfer", "transfer"
+    )
+
+    /**
+     * Extracts a stable destination account phrase (with directional "to " cue) or UPI VPA token
+     * from a transfer SMS so it can be saved as a deterministic future rule without matching debits FROM the same account.
+     */
+    fun extractTransferDestinationToken(rawBody: String, merchantOrRecipient: String = ""): String? {
+        if (rawBody.isNotBlank()) {
+            TRANSFER_DEST_VPA_REGEX.find(rawBody)?.groupValues?.getOrNull(1)?.trim()?.let {
+                if (it.isNotBlank()) return it
+            }
+            TRANSFER_DEST_ACCOUNT_REGEX.find(rawBody)?.groupValues?.getOrNull(1)?.trim()?.let {
+                if (it.isNotBlank() && it.any { c -> c.isDigit() }) return "to $it"
+            }
+        }
+        val cleanMerchant = merchantOrRecipient.trim()
+        if (cleanMerchant.contains("@") || ACCOUNT_LIKE_MERCHANT_REGEX.matches(cleanMerchant)) {
+            return cleanMerchant
+        }
+        return null
+    }
+
+    /**
+     * Returns true when a transaction is a P2P/bank transfer whose recipient is unknown
+     * or only an unlabeled account number/VPA.
+     */
+    fun isUnknownAccountTransfer(expense: com.example.data.ExpenseEntity): Boolean {
+        if (expense.isRefundOrReversal || expense.type == com.example.data.ExpenseType.SELF || expense.type == com.example.data.ExpenseType.CREDIT_CARD) {
+            return false
+        }
+        val isTransfer = expense.type == com.example.data.ExpenseType.P2P ||
+            expense.category.equals("Transfers", ignoreCase = true)
+        if (!isTransfer) return false
+
+        val norm = expense.merchantOrRecipient.trim().lowercase(Locale.US)
+        if (norm in GENERIC_TRANSFER_RECIPIENTS) return true
+        if (ACCOUNT_LIKE_MERCHANT_REGEX.matches(expense.merchantOrRecipient.trim())) return true
+        return false
+    }
 }

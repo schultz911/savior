@@ -821,12 +821,12 @@ class ExpenseViewModel(
         )
 
     fun isBlacklistedMerchant(merchant: String, blacklisted: Set<String> = _blacklistedMerchants.value): Boolean {
-        val normalizedSet = normalizedBlacklistedMerchants.value
-        if (normalizedSet.isEmpty()) return false
-        val norm = merchant.trim().lowercase(Locale.US)
-        if (norm.isBlank()) return false
-        // O(1) HashSet containment via pre-normalized lowercase set
-        return normalizedSet.any { norm.contains(it) || it.contains(norm) }
+        val normalizedSet = if (blacklisted === _blacklistedMerchants.value) {
+            normalizedBlacklistedMerchants.value
+        } else {
+            com.example.engine.SpendLedger.normalizeBlacklist(blacklisted)
+        }
+        return com.example.engine.SpendLedger.isBlacklisted(merchant, normalizedSet)
     }
 
     fun blacklistMerchant(merchant: String) {
@@ -859,7 +859,6 @@ class ExpenseViewModel(
             repository.updateIsExcluded(id, isExcluded)
             val msg = if (isExcluded) "Transaction excluded from spend." else "Transaction included in spend."
             _syncFeedback.value = msg
-            LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
         }
     }
 
@@ -1015,6 +1014,17 @@ class ExpenseViewModel(
         _syncFeedback.value = "Category spend limits updated"
     }
 
+    fun setCategoryLimit(category: String, limit: Double) {
+        val sanitized = limit.coerceAtLeast(0.0)
+        preferences.setCategoryLimit(category, sanitized)
+        _categoryLimits.value = preferences.getAllCategoryLimits()
+        _syncFeedback.value = if (sanitized > 0.0) {
+            "$category limit saved"
+        } else {
+            "$category limit removed"
+        }
+    }
+
     fun assignCategory(
         expenseId: Long,
         category: String,
@@ -1151,6 +1161,49 @@ class ExpenseViewModel(
         viewModelScope.launch {
             repository.deleteExpense(id)
             _syncFeedback.value = "Expense removed"
+        }
+    }
+
+    fun deleteExpenses(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteExpenses(ids)
+            _syncFeedback.value = "Deleted ${ids.size} transaction${if (ids.size == 1) "" else "s"}"
+        }
+    }
+
+    fun getExpensesByIds(ids: List<Long>, onResult: (List<ExpenseEntity>) -> Unit) {
+        viewModelScope.launch {
+            onResult(repository.getExpensesByIds(ids))
+        }
+    }
+
+    fun resolveUnknownTransfer(
+        expenseId: Long,
+        isSelf: Boolean,
+        displayName: String,
+        matchPattern: String,
+        saveRule: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.resolveUnknownTransfer(expenseId, isSelf, displayName, matchPattern, saveRule)
+            _syncFeedback.value = if (isSelf) {
+                if (saveRule) "Marked as Self Transfer & saved rule" else "Marked as Self Transfer"
+            } else {
+                if (saveRule) "Saved '$displayName' & rule for future transfers" else "Updated recipient to '$displayName'"
+            }
+        }
+    }
+
+    fun reconcileRecurringBill(
+        billMerchant: String,
+        billCategory: String,
+        expense: ExpenseEntity,
+        saveAliasRule: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.reconcileRecurringBill(billMerchant, billCategory, expense, saveAliasRule)
+            _syncFeedback.value = "Reconciled '$billMerchant' with transaction"
         }
     }
 
@@ -1307,8 +1360,27 @@ class ExpenseViewModel(
             if (_selectedMonthKey.value == monthKey) {
                 _selectedMonthKey.value = currentDefaultMonth
             }
-            LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
         }
+    }
+
+    /** Refreshes all cached preference StateFlows after external writes (e.g., encrypted vault restore). */
+    fun refreshPreferencesFromStore() {
+        _currency.value = preferences.currency
+        _monthlyBudget.value = preferences.monthlyBudget
+        _monthlySalary.value = preferences.monthlySalary
+        _savingsGoal.value = preferences.savingsGoal
+        _openRouterApiKey.value = preferences.openRouterApiKey
+        _isAiCoreForceEnabled.value = preferences.isAiCoreForceEnabled
+        _isPersistentNotificationEnabled.value = preferences.isPersistentNotificationEnabled
+        _isBiometricLockEnabled.value = preferences.isBiometricLockEnabled
+        _isPrivacyShieldEnabled.value = preferences.isPrivacyShieldEnabled
+        _lockTimeoutSeconds.value = preferences.lockTimeoutSeconds
+        _categoryLimits.value = preferences.getAllCategoryLimits()
+        _blacklistedMerchants.value = preferences.getBlacklistedMerchants()
+        _ignoredRecurringMerchants.value = preferences.getIgnoredRecurringMerchants()
+        _isVelocityAlertsEnabled.value = preferences.isVelocityAlertsEnabled
+        _isAnomalyAlertsEnabled.value = preferences.isAnomalyAlertsEnabled
+        _isWeeklyDigestEnabled.value = preferences.isWeeklyDigestEnabled
     }
 
     fun saveInstrumentRule(rule: InstrumentRuleEntity, onComplete: ((InstrumentRuleEntity) -> Unit)? = null) {

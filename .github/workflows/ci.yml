@@ -1,0 +1,57 @@
+name: Android CI & Guardrails
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Zero-Hex UI token guardrail
+        run: |
+          if grep -rn "Color(0x" app/src/main/java/com/example/ui/ app/src/main/java/com/example/MainActivity.kt | grep -v "Color.kt"; then
+            echo "ERROR: Hardcoded Color(0x...) literal found outside Color.kt"
+            exit 1
+          fi
+
+      - name: Zero-emoji notification guardrail
+        run: |
+          if grep -rnE "⚠️|⚡|💳|🔀|🔍" app/src/main/java/com/example/service/ app/src/main/java/com/example/receiver/; then
+            echo "ERROR: Unicode emoji found in notification builder"
+            exit 1
+          fi
+
+      - name: Markdown relative link guardrail
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          broken = []
+          for doc in ["README.md", "PRODUCT.md", "AGENTS.md", "DESIGN.md"]:
+              with open(doc) as f:
+                  for m in re.finditer(r"\[[^\]]+\]\(([^)#]+)(#[^)]+)?\)", f.read()):
+                      target = m.group(1)
+                      if target.startswith(("http://", "https://", "mailto:")):
+                          continue
+                      if not os.path.exists(target):
+                          broken.append(f"{doc}: {target}")
+          if broken:
+              print("ERROR: Broken relative markdown links:\n" + "\n".join(broken))
+              sys.exit(1)
+          PY
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Unit Tests, Lint, Debug & Release APK
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease

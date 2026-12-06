@@ -1,3 +1,9 @@
+# Strip verbose/debug logs in release builds to protect financial SMS privacy
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}
+
 # Line numbers and source attributes for production debugging & stack traces
 -keepattributes SourceFile,LineNumberTable
 -keepattributes *Annotation*

@@ -24,38 +24,32 @@ class SmsReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                // Group multi-part SMS parts by originating address and timestamp
-                val combinedBodies = StringBuilder()
-                var sender = ""
-                var timestamp = System.currentTimeMillis()
+                val parts = messages.map { msg ->
+                    SmsPart(
+                        sender = msg.displayOriginatingAddress ?: msg.originatingAddress ?: "",
+                        body = msg.displayMessageBody ?: msg.messageBody ?: "",
+                        timestamp = if (msg.timestampMillis > 0) msg.timestampMillis else System.currentTimeMillis()
+                    )
+                }
+                val grouped = groupSmsParts(parts)
+                if (grouped.isEmpty()) return@launch
 
-                for (msg in messages) {
-                    sender = msg.displayOriginatingAddress ?: msg.originatingAddress ?: ""
-                    combinedBodies.append(msg.displayMessageBody ?: msg.messageBody ?: "")
-                    if (msg.timestampMillis > 0) {
-                        timestamp = msg.timestampMillis
+                // Bound receiver work under Android's 10s goAsync() ANR limit; SmsCatchUpWorker catches up on timeout
+                kotlinx.coroutines.withTimeoutOrNull(8_500L) {
+                    // Brief delay to allow telephony provider to commit SMS rows before querying smsId
+                    delay(1_000L)
+                    for (entry in grouped) {
+                        val smsId = resolveSmsId(context, entry.sender, entry.timestamp)
+                        Log.d(TAG, "SmsReceiver: resolved smsId=$smsId for sender=${entry.sender}")
+                        com.example.service.ExpenseProcessingHelper.processRawSms(
+                            context = context,
+                            rawText = entry.body,
+                            sender = entry.sender,
+                            timestamp = entry.timestamp,
+                            smsId = smsId
+                        )
                     }
                 }
-
-                val fullText = combinedBodies.toString().trim()
-                if (fullText.isEmpty()) return@launch
-
-                // Brief delay to allow the telephony provider to commit the SMS row before we query it.
-                // Without this, the inbox lookup may return no results and smsId stays 0L.
-                delay(1500L)
-
-                // Resolve the canonical telephony smsId for this message so the fast-path
-                // existsBySmsId guard fires correctly when syncInbox runs later.
-                val smsId = resolveSmsId(context, sender, timestamp)
-                Log.d(TAG, "SmsReceiver: resolved smsId=$smsId for sender=$sender ts=$timestamp")
-
-                com.example.service.ExpenseProcessingHelper.processRawSms(
-                    context = context,
-                    rawText = fullText,
-                    sender = sender,
-                    timestamp = timestamp,
-                    smsId = smsId
-                )
             } catch (e: Exception) {
                 Log.e(TAG, "SmsReceiver processing error", e)
             } finally {
@@ -63,6 +57,8 @@ class SmsReceiver : BroadcastReceiver() {
             }
         }
     }
+
+    data class SmsPart(val sender: String, val body: String, val timestamp: Long)
 
     /**
      * Queries the SMS inbox to find the telephony row ID for the just-received message.
@@ -92,5 +88,22 @@ class SmsReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "SmsReceiver"
+
+        /**
+         * Groups multi-part SMS PDUs by sender so concurrent messages from different
+         * banks arriving in the same broadcast never overwrite or corrupt each other.
+         */
+        fun groupSmsParts(parts: List<SmsPart>): List<SmsPart> {
+            if (parts.isEmpty()) return emptyList()
+            val bySender = LinkedHashMap<String, MutableList<SmsPart>>()
+            for (part in parts) {
+                bySender.getOrPut(part.sender) { mutableListOf() }.add(part)
+            }
+            return bySender.mapNotNull { (sender, list) ->
+                val fullBody = list.joinToString(separator = "") { it.body }.trim()
+                if (fullBody.isEmpty()) null
+                else SmsPart(sender = sender, body = fullBody, timestamp = list.maxOf { it.timestamp })
+            }
+        }
     }
 }

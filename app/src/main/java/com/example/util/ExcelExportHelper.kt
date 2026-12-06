@@ -48,6 +48,12 @@ object ExcelExportHelper {
             val exportDir = File(context.cacheDir, "exports")
             if (!exportDir.exists()) {
                 exportDir.mkdirs()
+            } else {
+                // Prune stale unencrypted export files older than 5 minutes
+                val cutoff = System.currentTimeMillis() - 300_000L
+                exportDir.listFiles()?.forEach { old ->
+                    if (old.isFile && old.lastModified() < cutoff) old.delete()
+                }
             }
 
             val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
@@ -71,7 +77,7 @@ object ExcelExportHelper {
                     w.write(""" <Styles>"""); w.newLine()
                     w.write("""  <Style ss:ID="Header">"""); w.newLine()
                     w.write("""   <Font ss:Bold="1" ss:Color="#FFFFFF"/>"""); w.newLine()
-                    w.write("""   <Interior ss:Color="#059669" ss:Pattern="Solid"/>"""); w.newLine()
+                    w.write("""   <Interior ss:Color="#0D3B2E" ss:Pattern="Solid"/>"""); w.newLine()
                     w.write("""   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>"""); w.newLine()
                     w.write("""  </Style>"""); w.newLine()
                     w.write("""  <Style ss:ID="Amount">"""); w.newLine()
@@ -106,11 +112,11 @@ object ExcelExportHelper {
                         reusableDate.time = item.timestamp
                         val dateStr = sdfDate.format(reusableDate)
                         val timeStr = sdfTime.format(reusableDate)
-                        val cleanMerchant = escapeXml(item.merchantOrRecipient)
-                        val cleanCategory = escapeXml(item.category)
-                        val cleanAccount = escapeXml(item.accountInfo)
-                        val cleanSender = escapeXml(item.sender)
-                        val cleanBody = escapeXml(item.rawBody)
+                        val cleanMerchant = sanitizeCellText(item.merchantOrRecipient)
+                        val cleanCategory = sanitizeCellText(item.category)
+                        val cleanAccount = sanitizeCellText(item.accountInfo)
+                        val cleanSender = sanitizeCellText(item.sender)
+                        val cleanBody = sanitizeCellText(item.rawBody)
 
                         w.write("""   <Row>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$dateStr</Data></Cell>"""); w.newLine()
@@ -162,6 +168,17 @@ object ExcelExportHelper {
             context.startActivity(chooser)
 
             Toast.makeText(context, "Exported ${count} transactions to ${file.name}", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Neutralizes spreadsheet formula injection (=, +, -, @, tab, CR) and escapes XML entities. */
+    internal fun sanitizeCellText(input: String): String {
+        val trimmedLeading = input.trimStart()
+        val neutralized = if (trimmedLeading.isNotEmpty() && trimmedLeading[0] in charArrayOf('=', '+', '-', '@', '\t', '\r')) {
+            "'$input"
+        } else {
+            input
+        }
+        return escapeXml(neutralized)
     }
 
     private fun escapeXml(input: String): String {

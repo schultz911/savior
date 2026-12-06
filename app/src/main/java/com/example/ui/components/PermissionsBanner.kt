@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -26,10 +28,12 @@ import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,7 +50,18 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.GlassCardBg
+import com.example.ui.theme.GlassCardBorder
+import com.example.ui.theme.SavioCardShape
 import com.example.ui.theme.SavioEmerald
+import com.example.ui.theme.SavioEmeraldBorder
+import com.example.ui.theme.SavioEmeraldContainer
+import com.example.ui.theme.SavioGoldNotes
+import com.example.ui.theme.SavioGoldNotesBg
+import com.example.ui.theme.SavioGoldNotesBorder
+import com.example.ui.theme.SavioOnAccent
+import com.example.ui.theme.SavioSlateBody
+import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.StatusActiveGreen
 import kotlinx.coroutines.launch
 
@@ -65,13 +80,13 @@ fun ScanInboxButton(
     Box(
         modifier = modifier
             .testTag("sync_inbox_button")
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(20.dp))
             .border(
                 width = 1.dp,
-                color = if (isHolding) SavioEmerald else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(10.dp)
+                color = if (isHolding) SavioEmerald else SavioEmeraldBorder,
+                shape = RoundedCornerShape(20.dp)
             )
-            .background(MaterialTheme.colorScheme.surface)
+            .background(SavioEmeraldContainer)
             .pointerInput(isSyncing) {
                 if (isSyncing) return@pointerInput
                 awaitEachGesture {
@@ -154,17 +169,17 @@ fun PermissionsBanner(
     onResetAndRescan: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val allGranted = hasSmsPermissions && hasNotificationPermission
     Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("permissions_banner"),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (hasSmsPermissions && hasNotificationPermission) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.secondaryContainer
-            }
+        shape = SavioCardShape,
+        colors = CardDefaults.cardColors(containerColor = GlassCardBg),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp,
+            if (allGranted) GlassCardBorder else SavioGoldNotesBorder
         )
     ) {
         Column(
@@ -177,30 +192,29 @@ fun PermissionsBanner(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (hasSmsPermissions && hasNotificationPermission) {
-                            Icons.Default.CheckCircle
-                        } else {
-                            Icons.Default.Shield
-                        },
-                        contentDescription = null,
-                        tint = if (hasSmsPermissions && hasNotificationPermission) {
-                            StatusActiveGreen
-                        } else {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (allGranted) SavioEmeraldContainer else SavioGoldNotesBg,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (allGranted) Icons.Default.CheckCircle else Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = if (allGranted) StatusActiveGreen else SavioGoldNotes,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = if (hasSmsPermissions && hasNotificationPermission) {
-                            "SMS Listener Active"
-                        } else {
-                            "Enable Live SMS Sync"
-                        },
+                        text = if (allGranted) "SMS Listener Active" else "Enable Live SMS Sync",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = SavioSlateDark
                     )
                 }
 
@@ -214,25 +228,30 @@ fun PermissionsBanner(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = if (hasSmsPermissions && hasNotificationPermission) {
+                text = if (allGranted) {
                     "Listening for bank SMS in real-time. Debits, transfers, and spends are calculated locally with zero cloud upload. Tap 'Scan Inbox' to sync, or press & hold to reset and rescan from scratch."
                 } else {
                     "Grant SMS and Notification permissions so the app can automatically detect bank alerts and show your live monthly spend in the status bar."
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = SavioSlateBody
             )
 
-            if (!hasSmsPermissions || !hasNotificationPermission) {
-                Spacer(modifier = Modifier.height(12.dp))
+            if (!allGranted) {
+                Spacer(modifier = Modifier.height(14.dp))
                 Button(
                     onClick = onRequestPermissions,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SavioEmerald,
+                        contentColor = SavioOnAccent
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
                         .testTag("grant_permissions_button")
                 ) {
                     Icon(
@@ -241,7 +260,10 @@ fun PermissionsBanner(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Grant SMS & Notification Permissions")
+                    Text(
+                        text = "Grant SMS & Notification Permissions",
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

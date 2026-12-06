@@ -29,12 +29,7 @@ object RecurringDetectionEngine {
         if (allExpenses.isEmpty()) return emptyList()
 
         val validExpenses = allExpenses.filter {
-            !it.isExcluded &&
-            !it.isRefundOrReversal &&
-            it.type != ExpenseType.SELF &&
-            !it.category.equals("Self", ignoreCase = true) &&
-            it.type != ExpenseType.CREDIT_CARD &&
-            !it.category.equals("Credit Card Bill", ignoreCase = true) &&
+            it.isCountableSpend &&
             !it.category.contains("Credit Card", ignoreCase = true) &&
             !it.accountInfo.contains("Credit Card", ignoreCase = true) &&
             !it.merchantOrRecipient.contains("Credit Card", ignoreCase = true)

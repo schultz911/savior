@@ -52,8 +52,102 @@ class ExpensePreferences(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_HAS_IMPORTED_SAMPLES, value).apply()
 
     var openRouterApiKey: String
-        get() = (prefs.getString(KEY_OPENROUTER_API_KEY, "") ?: "").trim()
-        set(value) = prefs.edit().putString(KEY_OPENROUTER_API_KEY, value.trim()).apply()
+        get() {
+            val encrypted = prefs.getString(KEY_OPENROUTER_API_KEY_ENC, null)
+            if (!encrypted.isNullOrBlank()) {
+                decryptSecret(encrypted)?.let { return it.trim() }
+            }
+            val legacy = (prefs.getString(KEY_OPENROUTER_API_KEY, "") ?: "").trim()
+            if (legacy.isNotEmpty()) {
+                // Opportunistically migrate legacy plaintext key into Keystore-encrypted storage
+                encryptSecret(legacy)?.let { cipherB64 ->
+                    prefs.edit()
+                        .putString(KEY_OPENROUTER_API_KEY_ENC, cipherB64)
+                        .remove(KEY_OPENROUTER_API_KEY)
+                        .apply()
+                }
+            }
+            return legacy
+        }
+        set(value) {
+            val clean = value.trim()
+            if (clean.isEmpty()) {
+                prefs.edit()
+                    .remove(KEY_OPENROUTER_API_KEY_ENC)
+                    .remove(KEY_OPENROUTER_API_KEY)
+                    .apply()
+                return
+            }
+            val encrypted = encryptSecret(clean)
+            if (encrypted != null) {
+                prefs.edit()
+                    .putString(KEY_OPENROUTER_API_KEY_ENC, encrypted)
+                    .remove(KEY_OPENROUTER_API_KEY)
+                    .apply()
+            } else {
+                // Fallback for Robolectric/JVM environments without AndroidKeyStore
+                prefs.edit().putString(KEY_OPENROUTER_API_KEY, clean).apply()
+            }
+        }
+
+    private fun getOrCreateApiKeyCipherKey(): javax.crypto.SecretKey? {
+        return try {
+            val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val existing = keyStore.getKey(API_KEY_KEYSTORE_ALIAS, null) as? javax.crypto.SecretKey
+            if (existing != null) return existing
+            val keyGen = javax.crypto.KeyGenerator.getInstance(
+                android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                "AndroidKeyStore"
+            )
+            val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+                API_KEY_KEYSTORE_ALIAS,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                    android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+            keyGen.init(spec)
+            keyGen.generateKey()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun encryptSecret(plain: String): String? {
+        return try {
+            val key = getOrCreateApiKeyCipherKey() ?: return null
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val cipherBytes = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(1 + iv.size + cipherBytes.size)
+            combined[0] = iv.size.toByte()
+            System.arraycopy(iv, 0, combined, 1, iv.size)
+            System.arraycopy(cipherBytes, 0, combined, 1 + iv.size, cipherBytes.size)
+            android.util.Base64.encodeToString(combined, android.util.Base64.NO_WRAP)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun decryptSecret(encoded: String): String? {
+        return try {
+            val key = getOrCreateApiKeyCipherKey() ?: return null
+            val combined = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP)
+            if (combined.size < 14) return null
+            val ivLen = combined[0].toInt() and 0xFF
+            if (ivLen <= 0 || combined.size <= 1 + ivLen) return null
+            val iv = combined.copyOfRange(1, 1 + ivLen)
+            val cipherBytes = combined.copyOfRange(1 + ivLen, combined.size)
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, iv))
+            String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     var openRouterModel: String
         get() = prefs.getString(KEY_OPENROUTER_MODEL, "anthropic/claude-haiku-5.5")?.takeIf { it.isNotBlank() } ?: "anthropic/claude-haiku-5.5"
@@ -191,6 +285,8 @@ class ExpensePreferences(context: Context) {
         private const val KEY_LAST_SYNC = "key_last_sync"
         private const val KEY_HAS_IMPORTED_SAMPLES = "key_has_imported_samples"
         private const val KEY_OPENROUTER_API_KEY = "key_openrouter_api_key"
+        private const val KEY_OPENROUTER_API_KEY_ENC = "key_openrouter_api_key_enc"
+        private const val API_KEY_KEYSTORE_ALIAS = "savio_openrouter_api_key_v1"
         private const val KEY_OPENROUTER_MODEL = "key_openrouter_model"
         private const val KEY_AICORE_FORCE_ENABLED = "key_aicore_force_enabled"
         private const val KEY_CATEGORY_LIMIT_PREFIX = "cat_limit_"

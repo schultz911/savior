@@ -2,98 +2,92 @@
 
 ![Savior Logo](app/src/main/res/mipmap-xxxhdpi/ic_savio_launcher.png)
 
-## Privacy-First, Local-First Intelligent SMS Expense Tracker & Financial Intelligence Engine for Android
+Local-first SMS expense tracker for Android.
 
 [![Platform](https://img.shields.io/badge/Platform-Android_7.0+_(API_24--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![Room](https://img.shields.io/badge/Room_DB-v7_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
-[![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#-security-architecture--cryptography)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-87_Passed_(0_Failures)-brightgreen)](#-building--testing)
+[![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
+[![Tests](https://img.shields.io/badge/Tests-107_Unit_+_24_E2E_Passed-brightgreen)](#building-and-testing)
 
-[Key Features](#-key-features) •
-[Architecture](#-system-architecture) •
-[AI Engine Tiers](#-hybrid-ai-categorization-engine) •
-[Security & Privacy](#-security-architecture--cryptography) •
-[Getting Started](#-getting-started) •
-[Building & Testing](#-building--testing) •
-[Project Structure](#-project-structure)
+[Features](#features) |
+[Architecture](#architecture) |
+[AI categorization](#ai-categorization) |
+[Security](#security-and-cryptography) |
+[Getting started](#getting-started) |
+[Building and testing](#building-and-testing) |
+[Project structure](#project-structure)
 
----
+## Overview
 
-## 📖 Overview
+Savior (Savio₹) is a local-first personal finance tracker for Android, built with Jetpack Compose and Material 3.
 
-**Savior (Savio₹)** is an offline-first, high-performance personal finance tracking and savings acceleration application built natively for Android using modern Jetpack Compose and Material 3.
+All financial data stays on your device. Savior reads transactional SMS messages from Indian banks, UPI apps, and credit card issuers, parses debits and refunds locally, and tracks spending without bank logins or cloud sync.
 
-Unlike conventional spend trackers that compromise user privacy by syncing financial data to third-party cloud servers, Savior operates **100% locally on your device**. It listens to transactional SMS messages emitted by Indian banks, UPI providers, and credit card issuers, instantaneously extracting expenditures, auto-detecting refunds/reversals, and organizing finances into actionable insights—without bank credentials, screen-scraping, or intrusive cloud lock-in.
+Categorization runs in three tiers: local regex and user rules first, on-device Android AICore / Gemini Nano when available, and optional cloud fallback via OpenRouter with your own API key.
 
-Savior features a **hybrid multi-tier AI categorization engine**: zero-latency deterministic regex rules on the edge, on-device NPU inference via **Android AICore / Gemini Nano**, and optional high-precision cloud reasoning via **OpenRouter (Claude 5.5 Haiku)** using your own API key.
+## Features
 
----
+### Real-time SMS processing
 
-## ✨ Key Features
+- Regex parser tuned for Indian banks (HDFC, SBI, ICICI, Axis, Kotak, Amex, PNB, IndusInd, Federal Bank) and UPI/card apps (Google Pay, PhonePe, Paytm, CRED).
+- Classifies transactions into `MERCHANT`, `P2P` (transfers), `SELF` (transfers between your own accounts), and `CREDIT_CARD` (bill payments).
+- Pairs credits and refunds (`isRefundOrReversal`) against original merchant debits and deducts refunded amounts with non-negative clamping.
+- Flags duplicate spends within 120 seconds and ±20% amount; tapping the alert opens a side-by-side sheet to keep one entry and delete the rest, or keep all.
+- Detects transfers to unlabeled accounts or VPAs, lets you name the recipient or mark it as `Self`, and saves a directional rule for future messages.
+- Supports multi-select bulk delete by long-pressing any transaction card or tapping Select in the Transactions header.
+- `WorkManager` inbox catch-up (`SmsCatchUpWorker`) imports historical SMS messages off the main thread without triggering notification floods.
 
-### ⚡ Real-Time Transactional SMS Processing
+### Hybrid AI categorization
 
-- **Sub-Millisecond Parsing**: High-throughput regex engine tuned for Indian banking systems (HDFC, SBI, ICICI, Axis, Kotak, Amex, PNB, IndusInd, Federal Bank, UPI apps like Google Pay, PhonePe, Paytm, and CRED).
-- **Comprehensive Transaction Typing**: Automatically classifies transactions into `MERCHANT`, `P2P` (Transfers), `SELF` (Self transfers between own accounts), and `CREDIT_CARD` (Bill payments).
-- **Bi-Directional Refund & Reversal Pairing**: Tracks credits and refunds (`isRefundOrReversal`), dynamically deducting refunded amounts from original merchant debits with non-negative clamping.
-- **Windowed Duplicate Spend Detection**: Sliding-window heuristic flag (120-second threshold with $\pm20\%$ amount tolerance) detects potential double-debit charges and alerts the user.
-- **Background SMS Catch-Up**: Asynchronous, battery-friendly `WorkManager` batch sync pulls historical inbox messages without UI stutter or notification storms.
+- Tier 1 (local deterministic engine): classifies messages using compiled regexes, merchant memory, and custom user rules. Runs offline in under 1 ms.
+- Tier 2 (on-device AICore): uses hardware NPU models (`com.google.android.aicore` or `com.samsung.android.rubin.app`) on compatible Pixel and Samsung devices.
+- Tier 3 (cloud LLM via OpenRouter): optional fallback for ambiguous merchants using `anthropic/claude-haiku-5.5` (or a model you pick). Includes circuit breakers, rate-limit cooldowns, and local SQLite caching so resolved merchants are not sent again.
 
-### 🧠 Hybrid Multi-Tier AI Categorization
+### Instruments and liquidity
 
-- **Tier 1 — Local Deterministic Engine**: Instant classification using regular expressions, user merchant memory, and customizable rule overrides. Zero battery impact and zero network egress.
-- **Tier 2 — On-Device Hardware AICore**: Leverages on-device Gemini Nano / Samsung Rubin NPUs on compatible hardware (Google Pixel & Samsung Galaxy) for private, offline contextual understanding.
-- **Tier 3 — Cloud LLM (OpenRouter / Claude 3.5 Haiku)**: Optional cloud reasoning for ambiguous merchants. Includes strict circuit-breakers, exponential rate-limit cooldowns, and automatic caching of resolved merchants to SQLite.
+- Collapses fragmented SMS formats (`A/CXXXX`, `A/cXXXX`, `Card ••4821`, `Millennia Card`) into canonical payment instruments.
+- Clubs transactions sharing the same last 4 digits into one account.
+- Alerts once when an SMS uses an unseen account number or last-4 suffix, and surfaces registration prompts on unregistered chips and cards to save bank names, nicknames, and markers. Long-press any instrument chip to edit it.
+- Groups spending balances across Credit Cards, Savings/Current Accounts, Cash, and Wallets.
 
-### 💳 Instrument Intelligence & Liquidity Management
+### Analytics and charts
 
-- **Automatic Instrument Resolution**: Collapses fragmented SMS formats (e.g., `A/CXXXX`, `A/cXXXX`, `Card ••4821`, `Millennia Card`) into unified, canonical payment accounts.
-- **Card & Account Clubbing**: Automatically clubs distinct transactions sharing the same last 4 digits into a unified payment instrument.
-- **Custom Instrument Rules**: User-configurable bank names, card nicknames, account types, and custom regex markers. Tap-and-hold any instrument chip in the UI to launch the editor.
-- **Liquidity Breakdown**: Real-time spending balances grouped across Credit Cards, Savings/Current Accounts, Cash, and Wallets.
+- Spend breakup donut chart with category slices, totals, percentages, and inline category budget limits.
+- Daily burndown velocity chart comparing cumulative spend against an ideal budget slope, with month-end extrapolation.
+- Month-by-month calendar ledger with integer-arithmetic month-over-month deltas.
+- 12-month diverging salary vs. spend bar graph with year switching and blacklist filtering.
+- Merchant detail sheet showing transaction history, frequency, recurring status, and custom category rules.
 
-### 📊 Deep Analytics & Visualizations
+### Spend radar and notifications
 
-- **Spend Breakup Pie Chart**: Interactive vector pie chart with category slices, monetary totals, and percentage breakdowns.
-- **Daily Burndown Velocity Chart**: Visualizes actual daily spending trajectories against ideal burndown slopes based on user-defined monthly budgets.
-- **Calendar History & MoM Delta**: Month-by-month financial ledger with integer-arithmetic delta calculations comparing current spend against previous cycles.
-- **12-Month Longitudinal Trends**: Trailing spend curve with non-negative clamping and blacklist filtration.
-- **Merchant Deep-Dive Sheet**: Drill down into transaction history, average spend frequency, recurring status, and custom category assignments for any individual merchant.
+All notifications use an icon-free Ledger Ticker layout: no right-side large icons, no unicode emojis, concise single-line collapsed headers, and `InboxStyle` expanded rows.
 
-### 🔔 Proactive Spend Radar & Intelligent Alerts
+- Category budget alerts at 80% (pacing warning) and 100% (limit reached).
+- Velocity pacing alerts when mid-month burn rates outpace monthly budgets.
+- Anomaly spike alerts when a spend exceeds historical trailing medians.
+- Recurring bill radar with upcoming reminders and reconciliation against mismatched current-month transactions, plus optional alias rules for future months.
+- Weekly spend digest delivered on Sunday evenings.
 
-- **Category Budget Guardrails**: Real-time threshold alerts at **80%** (pacing warning) and **100%** (limit reached) of user-defined category limits.
-- **Velocity Pacing Alerts**: Detects when mid-month burn rates exceed monthly budget allowances.
-- **Statistical Anomaly Spikes**: Flags sudden, anomalous high-value spends diverging from historical trailing medians.
-- **Recurring Subscription Radar**: Heuristic cadence analysis identifies active monthly/quarterly subscriptions, bills, and SIPs, dispatching timely reminders with ordinal-accurate dates.
-- **Weekly Spend Digest**: Periodic background digest delivering concise spending recaps every Sunday evening.
+### Live expenditure HUD
 
-### 📌 Live Expenditure HUD (Persistent Notification)
+- Persistent status-bar notification showing today's spend, month-to-date total, remaining daily allowance, and budget pace.
+- One-tap notification actions to classify unassigned spends directly from the shade.
+- App launcher shortcuts for "Log Cash" and "Sync SMS".
 
-- Bounded, event-driven status bar notification showing today's spend, month-to-date total, remaining daily burndown allowance, and active budget pace.
-- **1-Tap In-Notification Actions**: Quickly classify unassigned spends into top categories directly from the Android notification drawer.
-- **App Shortcuts**: Quick launcher shortcuts for **"Log Cash"** (1-tap cash entry) and **"Sync SMS"** (instant inbox catch-up).
+### Privacy, security, and exports
 
-### 🛡️ Privacy & Security Highlights
+- Local database snapshots use device-bound AES-256 keys stored in Android Keystore (`SnapshotSecretStore`).
+- Biometric app lock via `BiometricPrompt` (Fingerprint, Face Unlock, or Device PIN/Pattern) with configurable timeouts (Immediate, 30s, 1m, 5m).
+- Portable `.savior` backup vaults compressed with GZIP and encrypted with AES-256-GCM using PBKDF2 key derivation (10,000 iterations). Exports require a passphrase of at least 8 characters; restores verify magic headers and payload checksums.
+- Off-main-thread multi-tab Excel export (`.xls`) shared via Android `FileProvider`.
+- No analytics SDKs, no ads, `allowBackup="false"`, and no network calls unless you configure an OpenRouter API key.
 
-- **Android Keystore Hardware Protection**: Local database snapshots are encrypted with device-bound symmetric keys backed by Android's hardware security module (`SnapshotSecretStore`).
-- **Biometric App Lock**: Integrated `BiometricPrompt` supporting Fingerprint, Face Unlock, and Device PIN/Pattern with configurable auto-lock timeouts (Immediate, 30s, 1m, 5m).
-- **Encrypted Backup Vaults**: Portable, AES-256-GCM + GZIP compressed database exports protected by PBKDF2 key derivation (10,000 iterations). Restores verify cryptographic magic headers and payload checksums.
-- **Strict Privacy Guarantee**: No third-party analytics, no tracking SDKs, `allowBackup="false"`, and zero data transmission unless explicitly configured for Cloud AI.
+## Architecture
 
-### 📑 Reporting & Data Portability
-
-- **Non-Blocking Excel Export**: Generates full multi-tab XML workbooks (`.xls`) completely off the main thread with busy-state indicators, shared seamlessly via Android `FileProvider`.
-- **Encrypted JSON Vaults**: Full export and import of transactions, category limits, merchant rules, and payment instrument definitions.
-
----
-
-## 🏛 System Architecture
-
-Savior is engineered following modern Android architecture guidelines: Clean Architecture principles with **Model-View-ViewModel (MVVM)**, the **Repository Pattern**, and **Unidirectional Data Flow (UDF)** powered by Kotlin Coroutines and Kotlin Flows (`StateFlow`).
+Savior uses MVVM with a Repository layer and unidirectional data flow powered by Kotlin Coroutines and `StateFlow`.
 
 ```mermaid
 graph TD
@@ -136,35 +130,19 @@ graph TD
     end
 ```
 
-### Key Architectural Highlights
+Root screens in `MainActivity.kt` isolate high-frequency `allExpenses` updates from the Dashboard so Analytics and Settings `StateFlow`s stay scoped to their own tabs. Multi-parameter searches, aggregates, burndown curves, and 12-month trend calculations run on `Dispatchers.Default` via `.flowOn()`. Date formatters and calendar instances inside list rows are cached to limit allocation churn during scrolling.
 
-- **Scoped Recomposition**: Root screens in `MainActivity.kt` isolate high-frequency transaction updates (`allExpenses`) away from the primary Dashboard. Analytics and Settings StateFlows are scoped strictly within their respective tab contexts.
-- **Flow Offloading**: All multi-parametric searches, aggregate statistics, burndown trajectories, and 12-month trend computations are explicitly offloaded to `Dispatchers.Default` using `.flowOn()`, preventing frame drops on 90Hz/120Hz displays.
-- **Resource Reusability**: Vector rasterization, date formatters, and calendar instances in list items are static or memoized to avoid garbage collection churn during rapid flings.
+## AI categorization
 
----
-
-## 🤖 Hybrid AI Categorization Engine
-
-Savior uses a graceful 3-tier cascade to maximize categorization accuracy while minimizing latency, battery usage, and network consumption:
-
-| Tier | Engine | Latency | Network | Description |
+| Tier | Engine | Latency | Network | Behavior |
 | :--- | :--- | :--- | :--- | :--- |
-| **Tier 1** | **Deterministic Local Engine** | `< 1 ms` | ❌ None | Matches against pre-compiled regular expressions, custom merchant rules, and saved category memory. |
-| **Tier 2** | **On-Device AICore** | `~ 150 ms` | ❌ None | Uses hardware-accelerated NPU models (`com.google.android.aicore` or `com.samsung.android.rubin.app`) on supported devices. |
-| **Tier 3** | **Cloud OpenRouter LLM** | `~ 600 ms` | 🌐 HTTPS | Sends ambiguous merchant snippets to `anthropic/claude-haiku-5.5` (or user-selected model) via OpenRouter API. |
+| Tier 1 | Deterministic local engine | `< 1 ms` | None | Matches compiled regexes, custom merchant rules, and saved category memory. |
+| Tier 2 | On-device AICore | `~ 150 ms` | None | Runs NPU models (`com.google.android.aicore` or `com.samsung.android.rubin.app`) on supported hardware. |
+| Tier 3 | Cloud OpenRouter LLM | `~ 600 ms` | HTTPS | Sends ambiguous merchant snippets to `anthropic/claude-haiku-5.5` (or your chosen model) via OpenRouter. |
 
-### Cloud AI Safeguards
+Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during batch scans, enforce cooldown timers on rate limits, and cache resolved merchants in SQLite so future messages stay on Tier 1.
 
-- **Circuit Breakers**: Suppresses repeated doomed requests on invalid API keys or persistent 4xx/5xx responses during batch scans.
-- **Cooldown Timers**: Enforces bounded rate-limit cooldowns to prevent quota exhaustion.
-- **Automatic Memory Ingestion**: When the cloud model successfully classifies a merchant, the result is saved to the local SQLite merchant memory, preventing repeated API calls for that merchant.
-
----
-
-## 🔒 Security Architecture & Cryptography
-
-Savior is engineered with strict financial data protection:
+## Security and cryptography
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
@@ -176,232 +154,156 @@ Savior is engineered with strict financial data protection:
 │   (SQLite on Flash)   │   (Android Keystore Hardware Key)   │
 ├───────────────────────┴─────────────────────────────────────┤
 │   Encrypted Vault Export:                                   │
-│   JSON Payload ➔ GZIP Stream ➔ AES-256-GCM (PBKDF2 Key)     │
+│   JSON Payload -> GZIP Stream -> AES-256-GCM (PBKDF2 Key)   │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-1. **Hardware-Backed Device Secrets**: Local database backups and snapshots are sealed using AES-256 keys generated in the **Android Keystore provider**, preventing keys from being extracted even on rooted devices.
-2. **Biometric Session Guard**: Authentication state is checked on application resume. Cryptographic sessions are cleared upon timeout or backgrounding.
-3. **Encrypted Vault Portability**: Encrypted backup archives utilize PBKDF2 with 10,000 hash iterations and salt generation, encrypted via authenticated AES-GCM with SHA-256 verification.
-4. **Zero-Tracking Manifest**: The app does not declare advertising IDs, Firebase Analytics, or location permissions.
+1. Local database snapshots are sealed with AES-256 keys generated inside Android Keystore so keys cannot be extracted from app storage.
+2. Biometric lock checks authentication on resume and clears session state on timeout or backgrounding.
+3. Portable vault exports derive keys with PBKDF2 (10,000 iterations, random salt) and encrypt GZIP-compressed JSON with AES-256-GCM and SHA-256 verification.
+4. The manifest declares no advertising IDs, analytics services, or location permissions.
 
----
+## Project structure
 
-## 📁 Project Structure
-
+<!-- AUTO-GENERATED: project-structure -->
 ```text
 savior/
+├── .github/workflows/ci.yml               # CI guardrails, unit tests, debug APK
 ├── app/
 │   ├── src/
 │   │   ├── main/
-│   │   │   ├── AndroidManifest.xml        # Declarations, services, receivers, queries
+│   │   │   ├── AndroidManifest.xml        # Permissions, services, receivers, queries
 │   │   │   ├── java/com/example/
-│   │   │   │   ├── MainActivity.kt        # Primary Compose host, navigation, sheets
-│   │   │   │   ├── SpendTrackerApplication.kt # Application lifecycle, WorkManager init
-│   │   │   │   ├── ai/                    # Hybrid AI engines (AICore, OpenRouter)
-│   │   │   │   │   ├── AiCoreCategorizer.kt
-│   │   │   │   │   ├── CloudRequestSession.kt
-│   │   │   │   │   ├── OpenRouterCategorizer.kt
-│   │   │   │   │   └── OpenRouterClient.kt
-│   │   │   │   ├── data/                  # Room v7 entities, DAOs, repository, prefs
-│   │   │   │   │   ├── AppDatabase.kt
-│   │   │   │   │   ├── ExpenseDao.kt
-│   │   │   │   │   ├── ExpenseEntity.kt
-│   │   │   │   │   ├── ExpensePreferences.kt
-│   │   │   │   │   ├── ExpenseRepository.kt
-│   │   │   │   │   ├── ExpenseType.kt
-│   │   │   │   │   ├── InstrumentRuleDao.kt
-│   │   │   │   │   └── MerchantRuleDao.kt
-│   │   │   │   ├── engine/                # Heuristic engines (recurring commitments)
-│   │   │   │   │   └── RecurringDetectionEngine.kt
-│   │   │   │   ├── receiver/              # BroadcastReceivers (SMS, Boot, Actions)
-│   │   │   │   │   ├── BootReceiver.kt
-│   │   │   │   │   ├── CategoryActionReceiver.kt
-│   │   │   │   └── security/              # Android Keystore & Biometric managers
-│   │   │   │   │   ├── AppSecurityManager.kt
-│   │   │   │   │   └── SnapshotSecretStore.kt
-│   │   │   │   ├── service/               # Foreground services, alert managers, workers
-│   │   │   │   │   ├── ExpenseProcessingHelper.kt
-│   │   │   │   │   ├── LiveExpenditureNotificationService.kt
-│   │   │   │   │   ├── NotificationRefreshWorker.kt
-│   │   │   │   │   ├── SmsCatchUpWorker.kt
-│   │   │   │   │   ├── SpendAlertManager.kt
-│   │   │   │   │   └── WeeklySpendDigestWorker.kt
-│   │   │   │   ├── sms/                   # SMS reading, regex parsing, mock datasets
-│   │   │   │   │   ├── ParsedSms.kt
-│   │   │   │   │   ├── SampleSmsData.kt
-│   │   │   │   │   ├── SmsParser.kt
-│   │   │   │   │   └── SmsReader.kt
-│   │   │   │   ├── ui/                    # Compose UI components, themes, ViewModel
+│   │   │   │   ├── MainActivity.kt        # Compose host, navigation, modal sheets
+│   │   │   │   ├── SpendTrackerApplication.kt # App lifecycle and WorkManager setup
+│   │   │   │   ├── ai/                    # AICore and OpenRouter categorizers
+│   │   │   │   ├── data/                  # Room v7 DB, entities, DAOs, repository, prefs
+│   │   │   │   ├── engine/                # SpendLedger and RecurringDetectionEngine
+│   │   │   │   ├── receiver/              # BootReceiver, CategoryActionReceiver, SmsReceiver
+│   │   │   │   ├── security/              # AppSecurityManager and SnapshotSecretStore
+│   │   │   │   ├── service/               # Alerts, HUD service, WorkManager workers
+│   │   │   │   ├── sms/                   # SmsParser, SmsReader, ParsedSms, sample data
+│   │   │   │   ├── ui/
 │   │   │   │   │   ├── ExpenseViewModel.kt
-│   │   │   │   │   ├── components/        # Charts, sheets, item cards, dialogs
-│   │   │   │   │   │   ├── AssignCategoryDialog.kt
-│   │   │   │   │   │   ├── BiometricLockOverlay.kt
-│   │   │   │   │   │   ├── CalendarAnalyticsTab.kt
-│   │   │   │   │   │   ├── DailyBurnDownChart.kt
-│   │   │   │   │   │   ├── ExpenditureHeroCard.kt
-│   │   │   │   │   │   ├── InstrumentEditorSheet.kt
-│   │   │   │   │   │   ├── InstrumentLiquidityCard.kt
-│   │   │   │   │   │   ├── MerchantDetailSheet.kt
-│   │   │   │   │   │   ├── RecurringCommitmentsSheet.kt
-│   │   │   │   │   │   ├── SettingsScreen.kt
-│   │   │   │   │   │   ├── SpendBreakupPieChartCard.kt
-│   │   │   │   │   │   └── TransactionItemCard.kt
-│   │   │   │   │   └── theme/             # Material 3 colors, shapes, typography
-│   │   │   │   └── util/                  # Backup vaults, Excel exporter, InstrumentResolver
-│   │   │   │       ├── DatabaseBackupHelper.kt
-│   │   │   │       ├── ExcelExportHelper.kt
-│   │   │   │       └── InstrumentResolver.kt
-│   │   │   └── res/                       # Drawables, layouts, mipmaps, XML configurations
-│   │   └── test/                          # Unit, Robolectric, and Roborazzi tests
-│   └── build.gradle.kts                   # App module build definition
-├── gradle/
-│   └── libs.versions.toml                 # Version catalog
-├── public/                                # Verified release APK builds & checksums
-│   ├── savior-2.5.apk
-│   └── savior-2.5.apk.sha256
-├── AGENTS.md                              # Codebase optimization & sanitization log
-├── RELEASE_NOTES_v2.5.md                  # Release notes & benchmark evidence
-├── build.gradle.kts                       # Root build configuration
+│   │   │   │   │   ├── components/        # Cards, charts, sheets, floating nav bar, settings
+│   │   │   │   │   └── theme/             # Color.kt, Type.kt, Theme.kt
+│   │   │   │   └── util/                  # Backup vaults, Excel export, Formatters, InstrumentResolver
+│   │   │   └── res/                       # Fonts (Host Grotesk), drawables, mipmaps, themes
+│   │   ├── test/                          # 107 unit, Robolectric, and Roborazzi tests
+│   │   └── androidTest/                   # 24 Compose instrumented E2E tests (SaviorE2eTest.kt)
+│   └── build.gradle.kts                   # App module build config
+├── docs/OPTIMIZATION_LOG.md               # Archived optimization and sanitization log
+├── gradle/libs.versions.toml              # Dependency version catalog
+├── public/                                # Pre-built APK binaries and SHA-256 checksums
+├── AGENTS.md                              # Repo navigation index and guardrails
+├── DESIGN.md                              # Banknote Forest Split design tokens and patterns
+├── PRODUCT.md                             # Product scope, principles, and constraints
+├── build.gradle.kts                       # Root Gradle config
 └── settings.gradle.kts                    # Gradle settings
 ```
+<!-- END AUTO-GENERATED: project-structure -->
 
----
-
-## 🚀 Getting Started
+## Getting started
 
 ### Prerequisites
 
-- **Android Studio**: Ladybug (2024.2.1+) or newer.
-- **Java Development Kit**: JDK 11 or JDK 17.
-- **Android SDK**: `compileSdk = 36`, `minSdk = 24` (Android 7.0 Nougat to Android 15/16).
-- **Physical Device or Emulator**: For SMS testing, physical devices with SIM cards are recommended; the app also includes a built-in **"Test SMS Bottom Sheet"** with mock data for emulators.
+- Android Studio Ladybug (2024.2.1+) or newer
+- JDK 21 (Gradle and CI run on JDK 21; bytecode targets Java 11)
+- Android SDK with `compileSdk = 36`, `minSdk = 24` (Android 7.0 to Android 16)
+- Physical Android device or emulator (the app includes a built-in SMS workbench with mock bank presets for emulator testing)
 
-### Clone the Repository
+### Clone the repository
 
 ```bash
 git clone https://github.com/schultz911/savior.git
 cd savior
 ```
 
-### Environment Configuration (Optional)
+### Environment variables (optional)
 
-If you wish to use Gemini AI features via AI Studio secrets or an OpenRouter key:
+<!-- AUTO-GENERATED: env-vars -->
+| Variable | Required | Description | Example |
+| :--- | :--- | :--- | :--- |
+| `GEMINI_API_KEY` | No | Optional Gemini API key injected by the Secrets Gradle plugin from `.env` (commented out in `.env.example` by default). | `MY_GEMINI_API_KEY` |
+| `KEYSTORE_PATH` | No | Path to release upload keystore (`app/build.gradle.kts` falls back to `my-upload-key.jks`, then `debug.keystore`). | `/path/to/upload-key.jks` |
+| `STORE_PASSWORD` | No | Release keystore password when signing with a custom release keystore. | `your-store-password` |
+| `KEY_PASSWORD` | No | Release key alias (`upload`) password when signing with a custom release keystore. | `your-key-password` |
+<!-- END AUTO-GENERATED: env-vars -->
+
+To configure `.env` locally:
 
 ```bash
 cp .env.example .env
 ```
 
-Uncomment and edit the keys in `.env`:
+OpenRouter API keys can be entered directly inside the app under Settings > AI Classifier without rebuilding.
 
-```properties
-# GEMINI_API_KEY=your_gemini_api_key_here
-```
+## Building and testing
 
-*(Note: Cloud AI keys can also be directly input in the app under **Settings ➔ AI Categorization Engine** without recompiling.)*
+<!-- AUTO-GENERATED: commands -->
+| Command | Description |
+| :--- | :--- |
+| `./gradlew assembleDebug` | Build debug APK (`app/build/outputs/apk/debug/app-debug.apk`). |
+| `./gradlew assembleRelease` | Build minified, resource-shrunk release APK (`app/build/outputs/apk/release/app-release.apk`). |
+| `./gradlew testDebugUnitTest` | Run all 107 unit and Robolectric tests. |
+| `./gradlew connectedDebugAndroidTest` | Run all 24 Compose instrumented E2E tests on a connected device or emulator. |
+| `./gradlew verifyRoborazziDebug` | Check Roborazzi Compose screenshot regressions. |
+<!-- END AUTO-GENERATED: commands -->
 
----
+On Windows PowerShell, replace `./gradlew` with `.\gradlew.bat`.
 
-## 🛠 Building & Testing
+### CI guardrails
 
-### Building Debug APK
-
-```bash
-# On Linux/macOS
-./gradlew assembleDebug
-
-# On Windows PowerShell
-.\gradlew.bat assembleDebug
-```
-
-The output APK will be placed at `app/build/outputs/apk/debug/app-debug.apk`.
-
-### Building Release APK
-
-The project includes automated R8 minification, resource shrinking, and ProGuard optimization:
+`.github/workflows/ci.yml` runs on every push and pull request to `main`/`master` using JDK 21:
 
 ```bash
-# On Linux/macOS
-./gradlew assembleRelease
+# Zero-Hex UI guardrail (must return zero matches)
+grep -rn "Color(0x" app/src/main/java/com/example/ui/ app/src/main/java/com/example/MainActivity.kt | grep -v "Color.kt"
 
-# On Windows PowerShell
-.\gradlew.bat assembleRelease
+# Zero-emoji notification guardrail (must return zero matches)
+grep -rnE "⚠️|⚡|💳|🔀|🔍" app/src/main/java/com/example/service/ app/src/main/java/com/example/receiver/
 ```
 
-The release APK will be placed at `app/build/outputs/apk/release/app-release.apk`.
+## Pre-built APKs
 
-### Running Unit & Screenshot Tests
+Pre-built binaries live in `public/`:
 
-Savior maintains strict test coverage across Room migrations, SMS parsing, security protocols, and screenshot UI fidelity via **Robolectric** and **Roborazzi**:
-
-```bash
-# Run all unit and Robolectric tests (87 tests)
-./gradlew testDebugUnitTest
-
-# Verify Roborazzi Compose screenshot regressions
-./gradlew verifyRoborazziDebug
-```
-
----
-
-## 📦 Verified Pre-Built APK
-
-Verified, ready-to-install binaries are stored in the repository root and `public/`:
-
-| Version | APK File | Size | SHA-256 Checksum |
+| Version | APK file | Size | SHA-256 checksum |
 | :--- | :--- | :--- | :--- |
-| **v2.5** *(Current)* | [`public/savior-2.5.apk`](public/savior-2.5.apk) | `4.47 MB` | `d8a530668fcaa72598aebb392f0cf32ade10b32302c0cbdbc8a91ab29d6b783a` |
-| **v2.1** *(Rollback)* | [`public/savior-2.1.apk`](public/savior-2.1.apk) | `4.46 MB` | Retained for regression rollback |
+| v2.5 (current) | [`public/savior-2.5.apk`](public/savior-2.5.apk) | `4.47 MB` | `d8a530668fcaa72598aebb392f0cf32ade10b32302c0cbdbc8a91ab29d6b783a` |
+| v2.1 (rollback) | [`public/savior-2.1.apk`](public/savior-2.1.apk) | `4.46 MB` | Retained for rollback |
 
-To verify the checksum on Windows PowerShell:
+Verify the checksum on Windows PowerShell:
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\public\savior-2.5.apk
 ```
 
-To install directly to a connected device via ADB:
+Install to a connected device via ADB:
 
 ```bash
 adb install -r public/savior-2.5.apk
 ```
 
----
+## Permissions
 
-## 🛡 Permissions Overview
-
-Savior requests only the permissions strictly required to perform local expenditure tracking:
-
-| Permission | Necessity | Privacy Rationale |
+| Permission | Purpose | Details |
 | :--- | :--- | :--- |
-| `RECEIVE_SMS` | Core Feature | Intercepts incoming transactional bank alerts in real time. |
-| `READ_SMS` | Core Feature | Syncs historical transactions from your inbox upon first launch or explicit manual sync. |
-| `POST_NOTIFICATIONS` | Alerts & HUD | Displays budget alerts, duplicate spend warnings, and the live expenditure HUD. |
-| `RECEIVE_BOOT_COMPLETED` | Background Sync | Restores the live notification HUD and scheduled recurring bill checks after device reboot. |
-| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Optional | Prevents aggressive OEM background task termination for real-time alerts. |
-| `INTERNET` | Optional | Used **only** if the user configures an OpenRouter API key for Cloud AI categorization. |
+| `RECEIVE_SMS` | Core | Reads incoming bank and UPI SMS alerts in real time. |
+| `READ_SMS` | Core | Imports historical transactions during first launch or manual sync. |
+| `POST_NOTIFICATIONS` | Alerts and HUD | Shows budget alerts, duplicate warnings, and the live expenditure HUD. |
+| `RECEIVE_BOOT_COMPLETED` | Background sync | Restores the live HUD and recurring bill checks after reboot. |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Optional | Prevents OEM battery managers from stopping real-time alerts. |
+| `INTERNET` | Optional | Used only when you enter an OpenRouter API key for Tier 3 categorization. |
 
-Savior explicitly does **not** request contacts, storage (uses scoped app cache and Storage Access Framework), microphone, location, or broad package visibility queries.
+Savior does not request contacts, broad external storage, microphone, location, or broad package visibility queries.
 
----
+## Contributing
 
-## 🤝 Contributing
+1. Fork the repository and create a branch (`git checkout -b feature/my-change`).
+2. Follow the design tokens in [`DESIGN.md`](DESIGN.md) and repo guardrails in [`AGENTS.md`](AGENTS.md).
+3. Run `./gradlew testDebugUnitTest connectedDebugAndroidTest assembleDebug` and the Zero-Hex / zero-emoji checks before opening a pull request.
 
-Contributions, issues, and feature requests are welcome!
+## License
 
-1. Fork the Project.
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`).
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`).
-4. Ensure all unit and screenshot tests pass (`./gradlew testDebugUnitTest`).
-5. Check optimization guidelines in [`AGENTS.md`](AGENTS.md).
-6. Push to the Branch (`git push origin feature/AmazingFeature`).
-7. Open a Pull Request.
-
----
-
-## 📄 License
-
-Distributed under the Apache License 2.0. See `LICENSE` for more information.
-
----
-
-*Crafted with ❤️ for privacy-conscious financial freedom.*
+Apache License 2.0.

@@ -4,7 +4,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Deep Banknote Forest (#0D3B2E) Launcher Background -->
     <path
-        android:fillColor="#FFFFFFFF"
+        android:fillColor="#FF0D3B2E"
         android:pathData="M0,0h108v108h-108z" />
 </vector>

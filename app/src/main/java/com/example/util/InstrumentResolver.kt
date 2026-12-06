@@ -86,7 +86,8 @@ object InstrumentResolver {
     }
 
     /**
-     * Determines if a transaction has an unidentified instrument.
+     * Determines if a transaction uses an unidentified or unregistered payment instrument
+     * (including a newly seen account number or last-4 digits with no matching InstrumentRuleEntity).
      */
     fun isUnidentified(
         expense: ExpenseEntity,
@@ -95,12 +96,15 @@ object InstrumentResolver {
         if (expense.isRefundOrReversal || expense.type == ExpenseType.CREDIT_CARD || expense.type == ExpenseType.SELF) {
             return false
         }
-        val matchedRule = findMatchingRule(expense.accountInfo, expense.rawBody, expense.sender, rules)
-        if (matchedRule != null) return false
-
-        val suffix = extractSuffix(expense.accountInfo, expense.rawBody)
         val raw = expense.accountInfo.trim()
-        return suffix == null || raw.isBlank() || raw.equals("Other / Cash", ignoreCase = true) || raw.contains("Unknown", ignoreCase = true)
+        if (raw.equals("Cash", ignoreCase = true) ||
+            raw.equals("Cash / Manual", ignoreCase = true) ||
+            raw.equals("Other / Cash", ignoreCase = true)
+        ) {
+            return false
+        }
+        val matchedRule = findMatchingRule(expense.accountInfo, expense.rawBody, expense.sender, rules)
+        return matchedRule == null
     }
 
     /**
@@ -382,10 +386,7 @@ object InstrumentResolver {
         if (selectedAccount == null) return true
 
         if (selectedAccount.equals("Credit Card Bills", ignoreCase = true)) {
-            return expense.type == ExpenseType.CREDIT_CARD ||
-                    expense.category.equals("Credit Card Bill", ignoreCase = true) ||
-                    expense.accountInfo.contains("Credit", ignoreCase = true) ||
-                    expense.accountInfo.contains("Card", ignoreCase = true)
+            return expense.isCreditCardBill
         }
 
         if (selectedAccount.equals("Other / Cash", ignoreCase = true)) {
@@ -411,5 +412,43 @@ object InstrumentResolver {
 
         return expense.accountInfo.contains(selectedAccount, ignoreCase = true) ||
                 selectedAccount.contains(expense.accountInfo, ignoreCase = true)
+    }
+
+    /**
+     * Drafts a pre-filled InstrumentRuleEntity from an ExpenseEntity, centralizing
+     * bank/card/suffix/marker extraction behind one interface.
+     */
+    fun draftRuleFromExpense(expense: ExpenseEntity): InstrumentRuleEntity {
+        val suffix = extractSuffix(expense.accountInfo, expense.rawBody) ?: ""
+        val bank = detectBankOrIssuer(expense.sender, expense.rawBody) ?: ""
+        val cardProduct = detectCardProduct(expense.rawBody) ?: ""
+        val markers = mutableListOf<String>()
+        if (expense.sender.isNotBlank()) markers.add(expense.sender)
+        if (suffix.isNotBlank()) markers.add(suffix)
+        if (cardProduct.isNotBlank()) markers.add(cardProduct)
+        return InstrumentRuleEntity(
+            bankName = bank,
+            cardOrAccountName = cardProduct,
+            last4 = suffix,
+            markers = InstrumentRuleEntity.markersToString(markers)
+        )
+    }
+
+    /**
+     * Drafts a pre-filled InstrumentRuleEntity from a display accountInfo string.
+     */
+    fun draftRuleFromAccountInfo(accountInfo: String): InstrumentRuleEntity {
+        val suffix = extractSuffix(accountInfo) ?: ""
+        val bank = detectBankOrIssuer("", accountInfo) ?: ""
+        val cardProduct = detectCardProduct(accountInfo) ?: ""
+        val markers = mutableListOf<String>()
+        if (suffix.isNotBlank()) markers.add(suffix)
+        if (cardProduct.isNotBlank()) markers.add(cardProduct)
+        return InstrumentRuleEntity(
+            bankName = bank,
+            cardOrAccountName = cardProduct,
+            last4 = suffix,
+            markers = InstrumentRuleEntity.markersToString(markers)
+        )
     }
 }

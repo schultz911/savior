@@ -47,7 +47,7 @@ object ExpenseProcessingHelper {
 
         // 0.5. Suppress refund intimation, processing, or reference number messages (only actual settled refunds are recorded)
         if (SmsParser.isRefundIntimationOrPending(rawText)) {
-            Log.d(TAG, "SMS classified as refund intimation/processing/reference, ignoring: '$rawText'")
+            Log.d(TAG, "SMS classified as refund intimation/processing/reference, ignoring (len=${rawText.length})")
             return@withContext null
         }
 
@@ -87,7 +87,7 @@ object ExpenseProcessingHelper {
                 }
 
                 if (!aiParsed.isExpense) {
-                    Log.d(TAG, "SMS classified by Cloud AI as non-expense (${aiParsed.classification}), ignoring: '$rawText'")
+                    Log.d(TAG, "SMS classified by Cloud AI as non-expense (${aiParsed.classification}), ignoring (len=${rawText.length})")
                     return@withContext null
                 }
 
@@ -138,7 +138,7 @@ object ExpenseProcessingHelper {
                 }
 
                 if (!nanoParsed.isExpense) {
-                    Log.d(TAG, "SMS classified by AICore as non-expense (${nanoParsed.classification}), ignoring: '$rawText'")
+                    Log.d(TAG, "SMS classified by AICore as non-expense (${nanoParsed.classification}), ignoring (len=${rawText.length})")
                     return@withContext null
                 }
 
@@ -510,8 +510,19 @@ object ExpenseProcessingHelper {
 
         // Real-time alerts and guardrail checks (suppressed during batch sync to prevent notification storms & redundant I/O)
         if (!isBatchSync) {
-            // 1. If unrecognized, trigger push notification asking user to assign category
-            if (isUnrecognized) {
+            val isUnknownTransfer = SmsParser.isUnknownAccountTransfer(insertedExpense)
+
+            // 1. Unknown-account transfer alert (takes precedence over generic unrecognized spend)
+            if (isUnknownTransfer) {
+                SpendAlertManager.notifyUnknownTransfer(
+                    context = context,
+                    expenseId = insertedId,
+                    amount = entity.amount,
+                    currency = entity.currency,
+                    destinationToken = SmsParser.extractTransferDestinationToken(entity.rawBody, entity.merchantOrRecipient)
+                )
+            } else if (isUnrecognized) {
+                // 1b. If unrecognized, trigger push notification asking user to assign category
                 SpendAlertManager.notifyUnrecognizedSpend(
                     context = context,
                     expenseId = insertedId,
@@ -535,14 +546,16 @@ object ExpenseProcessingHelper {
             // 4. Check for possible duplicate spends within 120s window within ±20% amount
             checkPossibleDuplicateSpend(context, insertedExpense)
 
-            // 5. Unidentified instrument alert asking user to identify transaction source
+            // 5. New/unidentified instrument alert asking user to register payment method
             if (com.example.util.InstrumentResolver.isUnidentified(insertedExpense, instrumentRules)) {
+                val detectedSuffix = com.example.util.InstrumentResolver.extractSuffix(insertedExpense.accountInfo, insertedExpense.rawBody)
                 SpendAlertManager.notifyUnidentifiedInstrument(
                     context = context,
                     expenseId = insertedId,
                     merchant = entity.merchantOrRecipient,
                     amount = entity.amount,
-                    currency = entity.currency
+                    currency = entity.currency,
+                    detectedSuffix = detectedSuffix
                 )
             }
         }
@@ -583,23 +596,8 @@ object ExpenseProcessingHelper {
         if (budget <= 0.0) return@withContext
 
         val monthExpenses = dao.getExpensesForMonthSync(expense.monthKey)
-        val blacklisted = prefs.getBlacklistedMerchants().map { it.trim().lowercase(java.util.Locale.US) }
-        var currentSpent = 0.0
-        for (exp in monthExpenses) {
-            if (exp.isExcluded) continue
-            val norm = exp.merchantOrRecipient.trim().lowercase(java.util.Locale.US)
-            if (blacklisted.any { norm.contains(it) || it.contains(norm) }) continue
-            if (exp.type == com.example.data.ExpenseType.SELF || exp.category.equals("Self", ignoreCase = true) ||
-                exp.type == com.example.data.ExpenseType.CREDIT_CARD || exp.category.equals("Credit Card Bill", ignoreCase = true)
-            ) continue
-
-            if (exp.isRefundOrReversal) {
-                currentSpent -= exp.amount
-            } else {
-                currentSpent += (exp.amount - exp.refundedAmount).coerceAtLeast(0.0)
-            }
-        }
-        currentSpent = currentSpent.coerceAtLeast(0.0)
+        val blacklisted = com.example.engine.SpendLedger.normalizeBlacklist(prefs.getBlacklistedMerchants())
+        val currentSpent = com.example.engine.SpendLedger.summarizeNetSpend(monthExpenses, blacklisted)
 
         SpendAlertManager.checkAndNotifySpendVelocity(
             context = context,
@@ -616,14 +614,7 @@ object ExpenseProcessingHelper {
 
         val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000)
         val recentAmounts = dao.getRecentDebitAmounts(thirtyDaysAgo)
-        val median = if (recentAmounts.isEmpty()) 500.0 else {
-            val mid = recentAmounts.size / 2
-            if (recentAmounts.size % 2 == 0 && mid > 0) {
-                (recentAmounts[mid - 1] + recentAmounts[mid]) / 2.0
-            } else {
-                recentAmounts[mid]
-            }
-        }
+        val median = com.example.engine.SpendLedger.trailingMedian(recentAmounts)
 
         SpendAlertManager.checkAndNotifyHighValueAnomaly(
             context = context,

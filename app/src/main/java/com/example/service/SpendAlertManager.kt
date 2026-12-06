@@ -5,21 +5,22 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
-import java.text.NumberFormat
 import java.util.Locale
 
 object SpendAlertManager {
     const val CHANNEL_ALERTS = "savior_budget_alerts_v3"
     private const val NOTIF_ID_UNRECOGNIZED_BASE = 2000
     private const val NOTIF_ID_CATEGORY_LIMIT_BASE = 3000
+
+    // Banknote Forest Split notification accent tokens
+    internal const val COLOR_FOREST = 0xFF0D3B2E.toInt()
+    internal const val COLOR_AMBER = 0xFFB45309.toInt()
+    internal const val COLOR_ROSE = 0xFFB91C1C.toInt()
+    internal const val COLOR_COBALT = 0xFF1D4ED8.toInt()
 
     fun createNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -86,34 +87,26 @@ object SpendAlertManager {
         }
 
         val formattedAmount = formatCurrency(amount, currency)
+        val title = "$formattedAmount · $merchant"
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_rupee)
-            .setLargeIcon(getNotificationLargeIcon(context))
-            .setColor(0xFF059669.toInt())
-            .setContentTitle("Categorize Spend: $formattedAmount")
-            .setContentText("Transaction at '$merchant' needs a category.")
+            .setColor(COLOR_FOREST)
+            .setSubText("Tag")
+            .setContentTitle(title)
+            .setContentText("Tap a category below to tag & save rule")
             .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText("We couldn't recognize '$merchant' ($formattedAmount). Tap a quick category below or open the app for more.")
+                NotificationCompat.InboxStyle()
+                    .setBigContentTitle(title)
+                    .addLine("Merchant: $merchant")
+                    .addLine("Amount: $formattedAmount")
+                    .addLine("Auto-rule: 1-tap tag saves future SMS rule")
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .addAction(
-                0,
-                "Dining",
-                createCategoryActionPendingIntent("Food & Dining", 1)
-            )
-            .addAction(
-                0,
-                "Groceries",
-                createCategoryActionPendingIntent("Groceries", 2)
-            )
-            .addAction(
-                0,
-                "Shopping",
-                createCategoryActionPendingIntent("Shopping", 3)
-            )
+            .addAction(0, "Dining", createCategoryActionPendingIntent("Food & Dining", 1))
+            .addAction(0, "Groceries", createCategoryActionPendingIntent("Groceries", 2))
+            .addAction(0, "Shopping", createCategoryActionPendingIntent("Shopping", 3))
             .build()
 
         manager.notify(notifId, notification)
@@ -149,79 +142,60 @@ object SpendAlertManager {
 
         val currentFmt = formatCurrency(currentCategoryTotal, currency)
         val limitFmt = formatCurrency(categoryLimit, currency)
+        val title = "$category · $currentFmt"
 
         if (ratio >= 1.0) {
-            // Overshot limit!
             val overBy = formatCurrency(currentCategoryTotal - categoryLimit, currency)
             val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_stat_rupee)
-                .setLargeIcon(getNotificationLargeIcon(context))
-                .setColor(0xFF059669.toInt())
-                .setContentTitle("⚠️ Category Budget Overshot: $category")
-                .setContentText("Spent $currentFmt of $limitFmt limit (+${overBy} over)!")
+                .setColor(COLOR_ROSE)
+                .setSubText("Overshot")
+                .setContentTitle(title)
+                .setContentText("+$overBy over $limitFmt monthly limit")
                 .setStyle(
-                    NotificationCompat.BigTextStyle()
-                        .bigText("You have overshot your monthly $category spend limit of $limitFmt. Total spent is now $currentFmt (exceeded by $overBy).")
+                    NotificationCompat.InboxStyle()
+                        .setBigContentTitle(title)
+                        .addLine("Category: $category")
+                        .addLine("Spent: $currentFmt of $limitFmt")
+                        .addLine("Over limit: +$overBy")
                 )
+                .setProgress(100, 100, false)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
+                .addAction(0, "Inspect", pendingIntent)
                 .build()
 
             manager.notify(notifId, notification)
         } else if (ratio >= 0.80) {
-            // Reached 80% of limit
-            val pct = (ratio * 100).toInt()
+            val pct = (ratio * 100).toInt().coerceIn(0, 100)
+            val remainingFmt = formatCurrency((categoryLimit - currentCategoryTotal).coerceAtLeast(0.0), currency)
             val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_stat_rupee)
-                .setLargeIcon(getNotificationLargeIcon(context))
-                .setColor(0xFF059669.toInt())
-                .setContentTitle("⚡ 80% Budget Alert: $category")
-                .setContentText("You've reached $pct% of your $limitFmt limit ($currentFmt spent).")
+                .setColor(COLOR_AMBER)
+                .setSubText("80% Limit")
+                .setContentTitle(title)
+                .setContentText("$pct% used · $remainingFmt left this month")
                 .setStyle(
-                    NotificationCompat.BigTextStyle()
-                        .bigText("Heads up: You have used $pct% of your $limitFmt budget for $category ($currentFmt spent). Consider monitoring upcoming spends.")
+                    NotificationCompat.InboxStyle()
+                        .setBigContentTitle(title)
+                        .addLine("Category: $category")
+                        .addLine("Spent: $currentFmt of $limitFmt ($pct%)")
+                        .addLine("Remaining: $remainingFmt left")
                 )
+                .setProgress(100, pct, false)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
+                .addAction(0, "Review", pendingIntent)
                 .build()
 
             manager.notify(notifId, notification)
         }
     }
 
-    @Volatile
-    private var cachedLargeIcon: Bitmap? = null
-
-    fun getNotificationLargeIcon(context: Context): Bitmap {
-        cachedLargeIcon?.let { return it }
-        synchronized(this) {
-            cachedLargeIcon?.let { return it }
-            val drawable = ContextCompat.getDrawable(context, R.drawable.ic_savio_logo)
-            val bitmap = if (drawable != null) {
-                val size = (context.resources.displayMetrics.density * 64).toInt().coerceAtLeast(96)
-                val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                drawable.setBounds(0, 0, canvas.width, canvas.height)
-                drawable.draw(canvas)
-                bmp
-            } else {
-                BitmapFactory.decodeResource(context.resources, R.mipmap.ic_savio_launcher)
-            }
-            cachedLargeIcon = bitmap
-            return bitmap
-        }
-    }
-
-    private val currencyFormatter = NumberFormat.getNumberInstance(Locale.US).apply {
-        minimumFractionDigits = 2
-        maximumFractionDigits = 2
-    }
-
-    private fun formatCurrency(amount: Double, currency: String): String = synchronized(currencyFormatter) {
-        "$currency${currencyFormatter.format(amount)}"
-    }
+    private fun formatCurrency(amount: Double, currency: String): String =
+        com.example.util.Formatters.formatCurrency(amount, currency)
 
     fun formatOrdinal(day: Int): String {
         val mod100 = day % 100
@@ -252,13 +226,9 @@ object SpendAlertManager {
         for (bill in bills) {
             if (bill.isPaidThisMonth) continue
             val diffDays = bill.typicalDayOfMonth - currentDay
-            // Alert if due within next 2 days or today (0, 1, or 2 days away)
             if (diffDays in 0..2) {
                 val alertKey = "${currentMonthKey}_${bill.merchant}_${bill.typicalDayOfMonth}"
-                if (alertPrefs.getBoolean(alertKey, false)) {
-                    // Already notified this month
-                    continue
-                }
+                if (alertPrefs.getBoolean(alertKey, false)) continue
 
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val notifId = 4000 + Math.abs(bill.merchant.hashCode()) % 1000
@@ -274,26 +244,32 @@ object SpendAlertManager {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
 
-                val dueText = when (diffDays) {
-                    0 -> "due today"
-                    1 -> "due tomorrow"
-                    else -> "due in 2 days"
+                val dueTitle = when (diffDays) {
+                    0 -> "Today"
+                    1 -> "Tomorrow"
+                    else -> "In 2 Days"
                 }
                 val formattedAmt = formatCurrency(bill.expectedAmount, currency)
+                val ordinalDay = formatOrdinal(bill.typicalDayOfMonth)
+                val title = "${bill.merchant} · $formattedAmt"
 
                 val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
                     .setSmallIcon(R.drawable.ic_stat_rupee)
-                    .setLargeIcon(getNotificationLargeIcon(context))
-                    .setColor(0xFF059669.toInt())
-                    .setContentTitle("⚡ Upcoming Bill: $formattedAmt for ${bill.merchant}")
-                    .setContentText("Subscription/bill is $dueText (~${formatOrdinal(bill.typicalDayOfMonth)}). Safe daily spend is protected.")
+                    .setColor(COLOR_AMBER)
+                    .setSubText("Bill Due")
+                    .setContentTitle(title)
+                    .setContentText("$dueTitle (~$ordinalDay) · Reserved in safe daily pace")
                     .setStyle(
-                        NotificationCompat.BigTextStyle()
-                            .bigText("Heads up: Your recurring commitment for ${bill.merchant} of $formattedAmt is $dueText. Your daily pacing has reserved this amount.")
+                        NotificationCompat.InboxStyle()
+                            .setBigContentTitle(title)
+                            .addLine("Commitment: ${bill.merchant} · $formattedAmt")
+                            .addLine("Expected: $dueTitle (~$ordinalDay)")
+                            .addLine("Pacing: Reserved from daily safe spend")
                     )
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setAutoCancel(true)
                     .setContentIntent(pendingIntent)
+                    .addAction(0, "View Bills", pendingIntent)
                     .build()
 
                 manager.notify(notifId, notification)
@@ -328,9 +304,10 @@ object SpendAlertManager {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notifId = (NOTIF_ID_DUPLICATE_BASE + (primaryExpense.id % 1000)).toInt()
 
+        val duplicateIds = longArrayOf(primaryExpense.id, *duplicateExpenses.map { it.id }.toLongArray())
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(MainActivity.EXTRA_ASSIGN_CATEGORY_EXPENSE_ID, primaryExpense.id)
+            putExtra(MainActivity.EXTRA_DUPLICATE_EXPENSE_IDS, duplicateIds)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -343,20 +320,25 @@ object SpendAlertManager {
         val amt1Fmt = formatCurrency(primaryExpense.amount, currency)
         val amt2Fmt = formatCurrency(other.amount, currency)
         val merchant = primaryExpense.merchantOrRecipient
+        val title = "$amt1Fmt & $amt2Fmt"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_rupee)
-            .setLargeIcon(getNotificationLargeIcon(context))
-            .setColor(0xFFE11D48.toInt())
-            .setContentTitle("⚠️ Possible Duplicate Spends Detected")
-            .setContentText("Multiple spends ($amt1Fmt & $amt2Fmt) at $merchant within 2 min. Tap to audit.")
+            .setColor(COLOR_ROSE)
+            .setSubText("Duplicate")
+            .setContentTitle(title)
+            .setContentText("$merchant · 2 charges within 2 min")
             .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText("We detected multiple transactions within 120 seconds of each other ($amt1Fmt and $amt2Fmt at '$merchant') with amounts within 20%. Please manually audit these spends.")
+                NotificationCompat.InboxStyle()
+                    .setBigContentTitle(title)
+                    .addLine("Charges: $amt1Fmt & $amt2Fmt")
+                    .addLine("Merchant: $merchant (within 120s)")
+                    .addLine("Action: Keep one or keep both")
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .addAction(0, "Audit Spends", pendingIntent)
             .build()
 
         manager.notify(notifId, notification)
@@ -364,19 +346,21 @@ object SpendAlertManager {
     }
 
     /**
-     * Unidentified instrument alert prompting user to identify transaction source.
+     * Unidentified or newly detected payment instrument alert (rate-limited once per unseen suffix).
      */
     fun notifyUnidentifiedInstrument(
         context: Context,
         expenseId: Long,
         merchant: String,
         amount: Double,
-        currency: String
+        currency: String,
+        detectedSuffix: String? = null
     ) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         val alertPrefs = context.getSharedPreferences("savio_instrument_alerts_state", Context.MODE_PRIVATE)
-        val alertKey = "unidentified_$expenseId"
+        val cleanSuffix = detectedSuffix?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() }
+        val alertKey = if (cleanSuffix != null) "unregistered_suffix_$cleanSuffix" else "unidentified_$expenseId"
         if (alertPrefs.getBoolean(alertKey, false)) return
 
         val notifId = (alertKey.hashCode() and 0x7FFFFFFF)
@@ -394,20 +378,91 @@ object SpendAlertManager {
         )
 
         val amtFmt = formatCurrency(amount, currency)
+        val title = if (cleanSuffix != null) {
+            "Card ••$cleanSuffix"
+        } else {
+            "New Card · $amtFmt"
+        }
+        val shortText = if (cleanSuffix != null) {
+            "$amtFmt at $merchant · Tap to name"
+        } else {
+            "$merchant · Tap to configure"
+        }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_rupee)
-            .setLargeIcon(getNotificationLargeIcon(context))
-            .setColor(0xFF059669.toInt())
-            .setContentTitle("💳 Unidentified Instrument Detected")
-            .setContentText("Spend of $amtFmt at $merchant from an unrecognized source. Tap to identify.")
+            .setColor(COLOR_FOREST)
+            .setSubText("Instrument")
+            .setContentTitle(title)
+            .setContentText(shortText)
             .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText("We detected a spend of $amtFmt at '$merchant' from an unrecognized account or card. Tap to identify this instrument and configure automatic categorization rules.")
+                NotificationCompat.InboxStyle()
+                    .setBigContentTitle(title)
+                    .addLine("Detected: ${cleanSuffix?.let { "••$it" } ?: "Unlabeled source"}")
+                    .addLine("Transaction: $amtFmt at $merchant")
+                    .addLine("Clubbing: Name once to club future SMS")
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .addAction(0, "Configure", pendingIntent)
+            .build()
+
+        manager.notify(notifId, notification)
+        alertPrefs.edit().putBoolean(alertKey, true).apply()
+    }
+
+    /**
+     * Alert user when a transfer to an unknown/unlabeled account is detected,
+     * allowing them to name the recipient or mark it as Self with a future rule.
+     */
+    fun notifyUnknownTransfer(
+        context: Context,
+        expenseId: Long,
+        amount: Double,
+        currency: String,
+        destinationToken: String? = null
+    ) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val alertPrefs = context.getSharedPreferences("savio_transfer_alerts_state", Context.MODE_PRIVATE)
+        val alertKey = "unknown_transfer_$expenseId"
+        if (alertPrefs.getBoolean(alertKey, false)) return
+
+        val notifId = (alertKey.hashCode() and 0x7FFFFFFF)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID, expenseId)
+            putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val amtFmt = formatCurrency(amount, currency)
+        val cleanDest = destinationToken?.trim()?.takeIf { it.isNotBlank() }
+        val title = if (cleanDest != null) "$amtFmt to $cleanDest" else "$amtFmt transfer"
+        val shortText = "Name recipient or mark Self"
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_rupee)
+            .setColor(COLOR_COBALT)
+            .setSubText("Transfer")
+            .setContentTitle(title)
+            .setContentText(shortText)
+            .setStyle(
+                NotificationCompat.InboxStyle()
+                    .setBigContentTitle(title)
+                    .addLine("Destination: ${cleanDest ?: "Unlabeled account"}")
+                    .addLine("Amount: $amtFmt")
+                    .addLine("Options: Name payee or exclude as Self")
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .addAction(0, "Identify", pendingIntent)
             .build()
 
         manager.notify(notifId, notification)
@@ -429,7 +484,6 @@ object SpendAlertManager {
         val currentDay = cal.get(java.util.Calendar.DAY_OF_MONTH)
         val daysInMonth = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
 
-        // Only evaluate past Day 3 to prevent false alerts on early fixed bills
         if (currentDay < 4) return
 
         val expectedSpend = (currentDay.toDouble() / daysInMonth.toDouble()) * monthlyBudget
@@ -439,14 +493,14 @@ object SpendAlertManager {
         val alertPrefs = context.getSharedPreferences("spend_tracker_velocity_alerts", Context.MODE_PRIVATE)
         val lastAlertDay = alertPrefs.getInt("last_alert_day_${currentMonthKey}", 0)
 
-        // Rate-limit: alert at most once every 4 days per month
         if (currentDay - lastAlertDay < 4) return
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
+            putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_ANALYTICS)
+            putExtra("extra_open_tab", 1)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
@@ -459,24 +513,31 @@ object SpendAlertManager {
         val remainingDays = (daysInMonth - currentDay + 1).coerceAtLeast(1)
         val remainingBudget = (monthlyBudget - currentSpent).coerceAtLeast(0.0)
         val recommendedDailyCap = remainingBudget / remainingDays
+        val budgetProgress = ((currentSpent / monthlyBudget) * 100).toInt().coerceIn(0, 100)
 
         val currentSpentFmt = formatCurrency(currentSpent, currency)
         val budgetFmt = formatCurrency(monthlyBudget, currency)
         val capFmt = formatCurrency(recommendedDailyCap, currency)
+        val title = "+$overrunPct% · $currentSpentFmt"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_rupee)
-            .setLargeIcon(getNotificationLargeIcon(context))
-            .setColor(0xFF059669.toInt())
-            .setContentTitle("⚡ Spend Velocity Alert: Pacing Fast")
-            .setContentText("Spent $currentSpentFmt on Day $currentDay ($overrunPct% ahead of monthly pace).")
+            .setColor(COLOR_AMBER)
+            .setSubText("Velocity")
+            .setContentTitle(title)
+            .setContentText("Day $currentDay · Aim for $capFmt/day ($remainingDays d left)")
             .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText("Heads up: You've spent $currentSpentFmt by Day $currentDay, pacing $overrunPct% ahead of your $budgetFmt budget. Recommended cap: ~$capFmt/day for the remaining $remainingDays days to stay on track.")
+                NotificationCompat.InboxStyle()
+                    .setBigContentTitle(title)
+                    .addLine("Month spend: $currentSpentFmt (Day $currentDay of $daysInMonth)")
+                    .addLine("Variance: +$overrunPct% ahead of $budgetFmt pace")
+                    .addLine("Reset cap: ~$capFmt / day for $remainingDays days")
             )
+            .setProgress(100, budgetProgress, false)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .addAction(0, "View Velocity", pendingIntent)
             .build()
 
         manager.notify(NOTIF_ID_VELOCITY, notification)
@@ -518,20 +579,25 @@ object SpendAlertManager {
         val amountFmt = formatCurrency(expense.amount, currency)
         val medianFmt = formatCurrency(effectiveMedian, currency)
         val multiplier = String.format(Locale.US, "%.1f", expense.amount / effectiveMedian)
+        val title = "$amountFmt (${multiplier}×)"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_rupee)
-            .setLargeIcon(getNotificationLargeIcon(context))
-            .setColor(0xFF059669.toInt())
-            .setContentTitle("🔍 High-Value Spend: $amountFmt at ${expense.merchantOrRecipient}")
-            .setContentText("Transaction is ${multiplier}x higher than your typical median spend ($medianFmt).")
+            .setColor(COLOR_ROSE)
+            .setSubText("Spike")
+            .setContentTitle(title)
+            .setContentText("${expense.merchantOrRecipient} · Median $medianFmt")
             .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText("Spike Alert: A debit of $amountFmt was recorded at '${expense.merchantOrRecipient}'. This is ${multiplier}x your typical transaction median ($medianFmt). Tap to inspect or re-categorize.")
+                NotificationCompat.InboxStyle()
+                    .setBigContentTitle(title)
+                    .addLine("Merchant: ${expense.merchantOrRecipient} · $amountFmt")
+                    .addLine("Typical median: $medianFmt / debit")
+                    .addLine("Ratio: ${multiplier}× baseline")
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .addAction(0, "Inspect", pendingIntent)
             .build()
 
         manager.notify(notifId, notification)

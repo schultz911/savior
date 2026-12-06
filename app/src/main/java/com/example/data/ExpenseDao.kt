@@ -33,6 +33,12 @@ interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE id = :id LIMIT 1")
     suspend fun getExpenseById(id: Long): ExpenseEntity?
 
+    @Query("SELECT * FROM expenses WHERE id IN (:ids) ORDER BY timestamp DESC")
+    suspend fun getExpensesByIds(ids: List<Long>): List<ExpenseEntity>
+
+    @Query("DELETE FROM expenses WHERE id IN (:ids)")
+    suspend fun deleteExpensesByIds(ids: List<Long>)
+
     @Query("UPDATE expenses SET category = :newCategory, type = :newType WHERE id = :id")
     suspend fun updateCategoryAndType(id: Long, newCategory: String, newType: ExpenseType)
 

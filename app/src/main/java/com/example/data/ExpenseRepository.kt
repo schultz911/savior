@@ -160,6 +160,98 @@ class ExpenseRepository(
         expenseDao.updateIsRecurringForMerchant(merchant, isRecurring)
     }
 
+    suspend fun getExpensesByIds(ids: List<Long>): List<ExpenseEntity> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) emptyList() else expenseDao.getExpensesByIds(ids)
+    }
+
+    suspend fun deleteExpenses(ids: List<Long>) = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext
+        ids.chunked(500).forEach { chunk ->
+            expenseDao.deleteExpensesByIds(chunk)
+        }
+        if (preferences.isPersistentNotificationEnabled) {
+            LiveExpenditureNotificationService.updateLiveExpenditure(context)
+        }
+    }
+
+    suspend fun resolveUnknownTransfer(
+        expenseId: Long,
+        isSelf: Boolean,
+        displayName: String,
+        matchPattern: String,
+        saveRule: Boolean
+    ) = withContext(Dispatchers.IO) {
+        val targetType = if (isSelf) ExpenseType.SELF else ExpenseType.P2P
+        val targetCategory = if (isSelf) "Self" else "Transfers"
+        val cleanName = displayName.trim().ifBlank { if (isSelf) "Self Transfer" else "Transfer Recipient" }
+        val cleanPattern = matchPattern.trim()
+
+        expenseDao.updateCategoryAndType(expenseId, targetCategory, targetType)
+        expenseDao.updateMerchantName(expenseId, cleanName)
+
+        if (saveRule && cleanPattern.length >= 4) {
+            merchantRuleDao?.insertRule(
+                MerchantRuleEntity(
+                    merchantPattern = cleanPattern,
+                    assignedCategory = targetCategory,
+                    normalizedAlias = cleanName,
+                    isRegex = false,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            // Retroactively update only matching P2P/transfer expenses (never overwrite merchant/card spends)
+            val all = expenseDao.getAllExpensesSync()
+            for (exp in all) {
+                if (exp.id == expenseId || exp.isRefundOrReversal) continue
+                val isTransfer = exp.type == ExpenseType.P2P || exp.category.equals("Transfers", ignoreCase = true)
+                if (!isTransfer) continue
+                if (exp.rawBody.contains(cleanPattern, ignoreCase = true) ||
+                    exp.merchantOrRecipient.contains(cleanPattern, ignoreCase = true)
+                ) {
+                    expenseDao.updateCategoryAndType(exp.id, targetCategory, targetType)
+                    expenseDao.updateMerchantName(exp.id, cleanName)
+                }
+            }
+        }
+
+        if (preferences.isPersistentNotificationEnabled) {
+            LiveExpenditureNotificationService.updateLiveExpenditure(context)
+        }
+    }
+
+    suspend fun reconcileRecurringBill(
+        billMerchant: String,
+        billCategory: String,
+        expense: ExpenseEntity,
+        saveAliasRule: Boolean
+    ) = withContext(Dispatchers.IO) {
+        val cleanBillMerchant = billMerchant.trim()
+        if (cleanBillMerchant.isBlank()) return@withContext
+
+        expenseDao.updateIsRecurring(expense.id, true)
+        if (!expense.merchantOrRecipient.equals(cleanBillMerchant, ignoreCase = true)) {
+            expenseDao.updateMerchantName(expense.id, cleanBillMerchant)
+            if (saveAliasRule) {
+                val pattern = expense.originalMerchant.ifBlank { expense.merchantOrRecipient }.trim()
+                if (pattern.isNotBlank() && !pattern.equals(cleanBillMerchant, ignoreCase = true)) {
+                    merchantRuleDao?.insertRule(
+                        MerchantRuleEntity(
+                            merchantPattern = pattern,
+                            assignedCategory = billCategory.ifBlank { expense.category },
+                            normalizedAlias = cleanBillMerchant,
+                            isRegex = false,
+                            createdAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+        }
+
+        if (preferences.isPersistentNotificationEnabled) {
+            LiveExpenditureNotificationService.updateLiveExpenditure(context)
+        }
+    }
+
     fun getExpensesForMonth(monthKey: String): Flow<List<ExpenseEntity>> =
         expenseDao.getExpensesForMonth(monthKey)
 

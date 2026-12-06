@@ -54,28 +54,14 @@ class WeeklySpendDigestWorker(
             val sevenDaysAgo = now - TimeUnit.DAYS.toMillis(7)
             val recentExpenses = app.repository.getExpensesSince(sevenDaysAgo)
 
-            val blacklisted = app.preferences.getBlacklistedMerchants().map { it.trim().lowercase(Locale.US) }
+            val blacklisted = com.example.engine.SpendLedger.normalizeBlacklist(app.preferences.getBlacklistedMerchants())
             val validExpenses = recentExpenses.filter {
                 !it.isExcluded &&
-                it.type != ExpenseType.SELF &&
-                it.type != ExpenseType.CREDIT_CARD &&
-                !it.category.equals("Self", ignoreCase = true) &&
-                !it.category.equals("Credit Card Bill", ignoreCase = true) &&
-                !blacklisted.any { b ->
-                    val norm = it.merchantOrRecipient.trim().lowercase(Locale.US)
-                    norm.contains(b) || b.contains(norm)
-                }
+                !it.isSelfTransfer &&
+                !it.isCreditCardBill &&
+                !com.example.engine.SpendLedger.isBlacklisted(it.merchantOrRecipient, blacklisted)
             }
-
-            var totalWeeklySpend = 0.0
-            for (exp in validExpenses) {
-                if (exp.isRefundOrReversal) {
-                    totalWeeklySpend -= exp.amount
-                } else {
-                    totalWeeklySpend += (exp.amount - exp.refundedAmount).coerceAtLeast(0.0)
-                }
-            }
-            totalWeeklySpend = totalWeeklySpend.coerceAtLeast(0.0)
+            val totalWeeklySpend = com.example.engine.SpendLedger.summarizeNetSpend(validExpenses)
 
             val currency = app.preferences.currency
             val numberFormatter = NumberFormat.getNumberInstance(Locale.US).apply {
@@ -96,26 +82,28 @@ class WeeklySpendDigestWorker(
             val daysRemaining = (daysInMonth - currentDay + 1).coerceAtLeast(1)
             val monthFormat = SimpleDateFormat("MMMM", Locale.US).format(cal.time)
 
-            // Formulate notification text
+            // Formulate Ledger Ticker notification text
             val formattedTotal = "${currency}${numberFormatter.format(totalWeeklySpend)}"
             val formattedTop = "${currency}${numberFormatter.format(topCategoryAmount)}"
 
-            val title = "Weekly Spend Digest • $formattedTotal"
+            val title = "$formattedTotal · 7 Days"
             val shortText = if (totalWeeklySpend > 0) {
-                "Top: $topCategoryName ($formattedTop) • $daysRemaining days left in $monthFormat"
+                "${validExpenses.size} txns · Top: $topCategoryName ($formattedTop)"
             } else {
-                "Zero spend recorded this week • $daysRemaining days left in $monthFormat"
+                "No spend logged · ${daysRemaining}d left in $monthFormat"
             }
 
-            val bigText = if (totalWeeklySpend > 0) {
-                "In the past 7 days, you spent a net total of $formattedTotal across ${validExpenses.size} transaction(s).\n" +
-                "• Top Category: $topCategoryName ($formattedTop)\n" +
-                "• Month Progress: $daysRemaining day(s) remaining in $monthFormat.\n" +
-                "Tap to view your complete financial analytics."
+            val inboxStyle = NotificationCompat.InboxStyle()
+                .setBigContentTitle(title)
+            if (totalWeeklySpend > 0) {
+                inboxStyle
+                    .addLine("7-day net spend: $formattedTotal (${validExpenses.size} txns)")
+                    .addLine("Top category: $topCategoryName · $formattedTop")
+                    .addLine("Month remaining: $daysRemaining days in $monthFormat")
             } else {
-                "You recorded ₹0 in spending over the past 7 days.\n" +
-                "• Month Progress: $daysRemaining day(s) remaining in $monthFormat.\n" +
-                "Tap to review your monthly targets."
+                inboxStyle
+                    .addLine("7-day net spend: ${currency}0")
+                    .addLine("Month remaining: $daysRemaining days in $monthFormat")
             }
 
             // Tap intent deep-links directly into Analytics Tab (tab index 1)
@@ -132,14 +120,15 @@ class WeeklySpendDigestWorker(
 
             val notif = NotificationCompat.Builder(applicationContext, SpendAlertManager.CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_stat_rupee)
-                .setLargeIcon(SpendAlertManager.getNotificationLargeIcon(applicationContext))
-                .setColor(0xFF059669.toInt())
+                .setColor(SpendAlertManager.COLOR_FOREST)
+                .setSubText("Digest")
                 .setContentTitle(title)
                 .setContentText(shortText)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+                .setStyle(inboxStyle)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
+                .addAction(0, "Analytics", pendingIntent)
                 .build()
 
             val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

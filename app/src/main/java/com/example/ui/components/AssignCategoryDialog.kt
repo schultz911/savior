@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +20,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.AltRoute
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,9 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -45,19 +44,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ai.OpenRouterCategorizer
 import com.example.data.ExpenseEntity
+import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
+import com.example.ui.theme.GlassCardBorderSubtle
+import com.example.ui.theme.GlassSurfaceTranslucent
 import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
+import com.example.ui.theme.SavioOnAccent
+import com.example.ui.theme.SavioSheetShape
+import com.example.ui.theme.SavioSlateBody
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
+import com.example.ui.theme.SavioSlateSubtle
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -83,12 +91,18 @@ fun AssignCategoryDialog(
         }
     }
     val formattedAmount = "$currency${numberFormatter.format(expense.amount)}"
+    val effectiveCategory = if (isCustom && customCategory.isNotBlank()) {
+        customCategory.trim()
+    } else {
+        selectedCategory
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = Color.White,
+        shape = SavioSheetShape,
+        containerColor = GlassCardBg,
+        tonalElevation = 0.dp,
         modifier = Modifier
             .navigationBarsPadding()
             .imePadding()
@@ -97,240 +111,299 @@ fun AssignCategoryDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            // Header Row
+            // Action-Sheet Stack Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(SavioEmeraldContainer),
-                        contentAlignment = Alignment.Center
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Assign Category",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                            letterSpacing = (-0.3).sp
+                        ),
+                        color = SavioSlateDark
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Category,
-                            contentDescription = null,
-                            tint = SavioEmerald,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
                         Text(
-                            text = "Assign Spend Category",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp
+                            text = "${expense.merchantOrRecipient} · $formattedAmount",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
                             ),
-                            color = SavioSlateDark
+                            color = SavioSlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
-                        Text(
-                            text = "${expense.merchantOrRecipient} • $formattedAmount",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = SavioEmerald
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = SavioEmeraldContainer,
+                            border = BorderStroke(1.dp, SavioEmeraldBorder)
+                        ) {
+                            Text(
+                                text = effectiveCategory,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = SavioEmerald,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = SavioSlateMuted
-                    )
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = GlassSurfaceTranslucent,
+                    border = BorderStroke(1.dp, GlassCardBorder),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = SavioSlateBody,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Merchant Memory Auto-tag Notice Card
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SavioEmeraldContainer.copy(alpha = 0.7f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, SavioEmeraldBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.AltRoute,
-                        contentDescription = null,
-                        tint = SavioEmerald,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Savio₹ will remember '${expense.merchantOrRecipient}' and automatically tag future transactions with deterministic accuracy.",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp
-                        ),
-                        color = SavioEmerald
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = "Select Category",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = SavioSlateDark
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Category Chips (including UPI, Groceries, Food & Dining, etc.)
+            // Category Pills Flow
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 OpenRouterCategorizer.KNOWN_CATEGORIES.forEach { cat ->
                     val isChosen = !isCustom && selectedCategory.equals(cat, ignoreCase = true)
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isChosen) SavioEmerald else SavioEmeraldContainer.copy(alpha = 0.45f),
-                        border = androidx.compose.foundation.BorderStroke(
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (isChosen) SavioEmerald else GlassSurfaceTranslucent,
+                        border = BorderStroke(
                             1.dp,
-                            if (isChosen) SavioEmerald else SavioEmeraldBorder
+                            if (isChosen) SavioEmerald else GlassCardBorder
                         ),
                         modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
                             .clickable {
                                 isCustom = false
+                                customCategory = ""
                                 selectedCategory = cat
                             }
                             .testTag("choose_cat_$cat")
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            if (isChosen) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                            }
-                            Text(
-                                text = cat,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 12.5.sp
-                                ),
-                                color = if (isChosen) Color.White else SavioEmerald
-                            )
-                        }
+                        Text(
+                            text = cat,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (isChosen) FontWeight.Bold else FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            ),
+                            color = if (isChosen) SavioOnAccent else SavioSlateDark,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Custom category input field
-            OutlinedTextField(
-                value = customCategory,
-                onValueChange = {
-                    customCategory = it
-                    if (it.isNotBlank()) isCustom = true
-                },
-                label = { Text("Or enter custom category") },
-                placeholder = { Text("e.g. Pet Care, Electronic Gadgets, Fitness") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SavioEmerald,
-                    unfocusedBorderColor = GlassCardBorder,
-                    focusedLabelColor = SavioEmerald
-                )
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Normalized Merchant Alias Input
-            OutlinedTextField(
-                value = aliasInput,
-                onValueChange = { aliasInput = it },
-                label = { Text("Normalized Merchant Alias (Optional)") },
-                placeholder = { Text("e.g. Swiggy, Uber, Amazon") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SavioEmerald,
-                    unfocusedBorderColor = GlassCardBorder,
-                    focusedLabelColor = SavioEmerald
-                )
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Save as deterministic auto-rule toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { saveAsRule = !saveAsRule }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Hairline-Grouped Custom, Alias & Auto-Rule Sheet
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = GlassCardBg,
+                border = BorderStroke(1.dp, GlassCardBorder),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                androidx.compose.material3.Checkbox(
-                    checked = saveAsRule,
-                    onCheckedChange = { saveAsRule = it },
-                    colors = androidx.compose.material3.CheckboxDefaults.colors(
-                        checkedColor = SavioEmerald
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Row 1: Custom Category
+                    ActionSheetInlineFieldRow(
+                        label = "Custom category",
+                        value = customCategory,
+                        placeholder = "Optional…",
+                        onValueChange = {
+                            customCategory = it
+                            isCustom = it.isNotBlank()
+                        },
+                        fieldTestTag = "assign_custom_category_input"
                     )
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Save as auto-rule for all future '${expense.merchantOrRecipient}' transactions",
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                    color = SavioSlateDark
-                )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(GlassCardBorderSubtle)
+                    )
+
+                    // Row 2: Merchant Alias
+                    ActionSheetInlineFieldRow(
+                        label = "Merchant alias",
+                        value = aliasInput,
+                        placeholder = expense.merchantOrRecipient,
+                        onValueChange = { aliasInput = it },
+                        fieldTestTag = "assign_merchant_alias_input"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(GlassCardBorderSubtle)
+                    )
+
+                    // Row 3: Deterministic Auto-Rule Switch
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { saveAsRule = !saveAsRule }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Auto-tag future SMS",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = SavioSlateDark
+                            )
+                            Text(
+                                text = "Deterministic rule for ${aliasInput.ifBlank { expense.merchantOrRecipient }}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = SavioSlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = saveAsRule,
+                            onCheckedChange = { saveAsRule = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = GlassCardBg,
+                                checkedTrackColor = SavioEmerald,
+                                uncheckedThumbColor = GlassCardBg,
+                                uncheckedTrackColor = GlassCardBorder,
+                                uncheckedBorderColor = GlassCardBorder
+                            ),
+                            modifier = Modifier.testTag("assign_auto_rule_switch")
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Save & Tag Button
+            // Primary Save CTA
             Button(
                 onClick = {
-                    val finalCategory = if (isCustom && customCategory.isNotBlank()) {
-                        customCategory.trim()
-                    } else {
-                        selectedCategory
-                    }
-                    onAssign(expense.id, finalCategory, aliasInput.ifBlank { null }, saveAsRule)
+                    onAssign(expense.id, effectiveCategory, aliasInput.ifBlank { null }, saveAsRule)
                     onDismiss()
                 },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = SavioEmerald),
+                shape = RoundedCornerShape(13.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SavioEmerald,
+                    contentColor = SavioOnAccent
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(48.dp)
                     .testTag("save_category_assignment_button")
             ) {
                 Text(
-                    text = "Save & Tag Merchant",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White
+                    text = "Save as $effectiveCategory",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+internal fun ActionSheetInlineFieldRow(
+    label: String,
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    fieldTestTag: String? = null,
+    isMonospace: Boolean = false
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = SavioSlateMuted
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = if (isMonospace) androidx.compose.ui.text.font.FontFamily.Monospace else androidx.compose.ui.text.font.FontFamily.Default
+                    ),
+                    color = SavioSlateSubtle,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                cursorBrush = SolidColor(SavioEmerald),
+                textStyle = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SavioSlateDark,
+                    textAlign = TextAlign.End,
+                    fontFamily = if (isMonospace) androidx.compose.ui.text.font.FontFamily.Monospace else androidx.compose.ui.text.font.FontFamily.Default
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (fieldTestTag != null) Modifier.testTag(fieldTestTag) else Modifier)
+            )
         }
     }
 }

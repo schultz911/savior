@@ -1,6 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,8 +16,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,32 +28,27 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Fastfood
-import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import com.example.data.ExpenseType
 import com.example.ui.ExpenseFilter
+import com.example.ui.theme.GlassBackgroundMesh
+import com.example.ui.theme.GlassCardBorderSubtle
+import com.example.ui.theme.GlassSurfaceTranslucent
+import com.example.ui.theme.SavioChartPalette
+import com.example.ui.theme.SavioForestBg
 import com.example.ui.theme.SavioTransferIndigo
+import com.example.ui.theme.SavioTransferIndigoBg
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,11 +62,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ExpenseEntity
@@ -117,17 +118,12 @@ fun CalendarAnalyticsTab(
     selectedAccount: String? = null,
     onSelectAccount: (String?) -> Unit = {},
     onEditInstrument: ((String) -> Unit)? = null,
+    registeredInstrumentNames: Set<String> = emptySet(),
     onSelectMonth: (String) -> Unit,
     onNavigateToDashboard: () -> Unit = {},
     onDeleteMonth: ((String) -> Unit)? = null,
-    onEditMerchant: ((id: Long, oldMerchant: String, newMerchant: String, category: String) -> Unit)? = null,
-    onDeleteExpense: ((Long) -> Unit)? = null,
-    onAssignCategory: ((ExpenseEntity) -> Unit)? = null,
-    onToggleBlacklist: ((String) -> Unit)? = null,
-    onToggleExclude: ((Long, Boolean) -> Unit)? = null,
-    onToggleRecurring: ((Long, Boolean) -> Unit)? = null,
+    cardActions: TransactionCardActions = TransactionCardActions(),
     isBlacklistedMerchant: ((String) -> Boolean)? = null,
-    onUpdateRefundSettlement: ((Long, Double) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val numberFormatter = remember {
@@ -306,6 +302,12 @@ fun CalendarAnalyticsTab(
         }
     }
 
+    val groupedDisplayedExpenses = remember(displayedExpenses, isBlacklistedMerchant) {
+        groupExpensesByDate(displayedExpenses) { merchant ->
+            isBlacklistedMerchant?.invoke(merchant) ?: false
+        }
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxWidth()
@@ -313,8 +315,15 @@ fun CalendarAnalyticsTab(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(bottom = 96.dp)
     ) {
-        // 1. Top Card: Permanent History & 12-Month Spend Analytics Merged
+        // 1. Top Card: 12-Month Diverging Cash-Flow Ledger
         item {
+            var yearMenuExpanded by remember { mutableStateOf(false) }
+            val activeMonthCountByYear = remember(allExpenses) {
+                allExpenses
+                    .groupBy { it.monthKey.split("-").firstOrNull()?.toIntOrNull() }
+                    .mapValues { (_, list) -> list.map { it.monthKey }.distinct().size }
+            }
+
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = GlassCardBg),
@@ -324,194 +333,170 @@ fun CalendarAnalyticsTab(
                     .testTag("spend_savings_graph_card")
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
+                    // Header + Accessible Year Dropdown Pill
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Insights,
-                                contentDescription = "Analytics",
-                                tint = SavioEmerald,
-                                modifier = Modifier.size(24.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "12-Month Spend",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp
+                                ),
+                                color = SavioSlateDark
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "12-Month Spend Analytics",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = SavioSlateDark
-                                )
-                                Text(
-                                    text = if (monthsForYear.isNotEmpty()) {
-                                        "Permanent history · ${monthsForYear.size} active month(s) in $selectedYear"
-                                    } else {
-                                        "Permanent history · No data for $selectedYear"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = SavioSlateMuted
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Year Selection Buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = {
-                                val targetYear = selectedYear - 1
-                                selectedYear = targetYear
-                                val monthPart = selectedMonthKey.split("-").getOrNull(1)?.toIntOrNull() ?: 1
-                                val candidateKey = String.format(Locale.US, "%04d-%02d", targetYear, monthPart)
-                                val yearMonthsWithData = allExpenses.filter { it.monthKey.startsWith("$targetYear-") }
-                                    .map { it.monthKey }.distinct().sorted()
-                                val keyToSelect = if (yearMonthsWithData.contains(candidateKey)) {
-                                    candidateKey
-                                } else {
-                                    yearMonthsWithData.lastOrNull() ?: candidateKey
-                                }
-                                onSelectMonth(keyToSelect)
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Previous Year",
-                                tint = SavioSlateDark
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Monthly saved vs overspent",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = SavioSlateMuted
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            availableYears.forEach { yr ->
-                                val isSel = selectedYear == yr
-                                FilterChip(
-                                    selected = isSel,
-                                    onClick = {
-                                        selectedYear = yr
-                                        val monthPart = selectedMonthKey.split("-").getOrNull(1)?.toIntOrNull() ?: 1
-                                        val candidateKey = String.format(Locale.US, "%04d-%02d", yr, monthPart)
-                                        val yearMonthsWithData = allExpenses.filter { it.monthKey.startsWith("$yr-") }
-                                            .map { it.monthKey }.distinct().sorted()
-                                        val keyToSelect = if (yearMonthsWithData.contains(candidateKey)) {
-                                            candidateKey
-                                        } else {
-                                            yearMonthsWithData.lastOrNull() ?: candidateKey
-                                        }
-                                        onSelectMonth(keyToSelect)
-                                    },
-                                    label = {
-                                        Text(
-                                            text = yr.toString(),
-                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = Color.White,
-                                        labelColor = SavioSlateDark,
-                                        selectedContainerColor = SavioEmerald,
-                                        selectedLabelColor = Color.White
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = isSel,
-                                        borderColor = GlassCardBorder,
-                                        selectedBorderColor = SavioEmerald
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Box {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SavioEmeraldContainer,
+                                border = BorderStroke(1.dp, SavioEmeraldBorder),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { yearMenuExpanded = true }
+                                    .testTag("analytics_year_dropdown")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = selectedYear.toString(),
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = SavioEmerald
                                     )
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = {
-                                val targetYear = selectedYear + 1
-                                selectedYear = targetYear
-                                val monthPart = selectedMonthKey.split("-").getOrNull(1)?.toIntOrNull() ?: 1
-                                val candidateKey = String.format(Locale.US, "%04d-%02d", targetYear, monthPart)
-                                val yearMonthsWithData = allExpenses.filter { it.monthKey.startsWith("$targetYear-") }
-                                    .map { it.monthKey }.distinct().sorted()
-                                val keyToSelect = if (yearMonthsWithData.contains(candidateKey)) {
-                                    candidateKey
-                                } else {
-                                    yearMonthsWithData.lastOrNull() ?: candidateKey
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Select year",
+                                        tint = SavioEmerald,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
-                                onSelectMonth(keyToSelect)
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = "Next Year",
-                                tint = SavioSlateDark
-                            )
+                            }
+
+                            DropdownMenu(
+                                expanded = yearMenuExpanded,
+                                onDismissRequest = { yearMenuExpanded = false },
+                                containerColor = GlassCardBg
+                            ) {
+                                availableYears.sortedDescending().forEach { yr ->
+                                    val isSel = yr == selectedYear
+                                    val monthCount = activeMonthCountByYear[yr] ?: 0
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = yr.toString(),
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = if (isSel) SavioEmerald else SavioSlateDark
+                                                )
+                                                Spacer(modifier = Modifier.width(14.dp))
+                                                Text(
+                                                    text = if (monthCount > 0) "$monthCount mo" else "No data",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                    color = SavioSlateMuted
+                                                )
+                                            }
+                                        },
+                                        trailingIcon = if (isSel) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = SavioEmerald,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        } else null,
+                                        onClick = {
+                                            yearMenuExpanded = false
+                                            selectedYear = yr
+                                            val monthPart = selectedMonthKey.split("-").getOrNull(1)?.toIntOrNull() ?: 1
+                                            val candidateKey = String.format(Locale.US, "%04d-%02d", yr, monthPart)
+                                            val yearMonthsWithData = allExpenses
+                                                .filter { it.monthKey.startsWith("$yr-") }
+                                                .map { it.monthKey }
+                                                .distinct()
+                                                .sorted()
+                                            val keyToSelect = if (yearMonthsWithData.contains(candidateKey)) {
+                                                candidateKey
+                                            } else {
+                                                yearMonthsWithData.lastOrNull() ?: candidateKey
+                                            }
+                                            onSelectMonth(keyToSelect)
+                                        },
+                                        modifier = Modifier.testTag("analytics_year_option_$yr")
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    // Legend
+                    // Minimal Legend
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
+                                    .size(9.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(SavioChartPalette[1])
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Saved (above ${currency}0)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = SavioSlateMuted
+                            )
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(RoundedCornerShape(3.dp))
                                     .background(SavioSpendRose)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Spent (Red)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SavioSlateDark
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(SavioSavingsGreen)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Saved (Green)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SavioSlateDark
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "┄┄",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                color = SavioEmerald
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Salary (Dotted Line)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SavioEmerald
+                                text = "Overspent (below ${currency}0)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = SavioSlateMuted
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    // The 12-Month Vertical Stacked Bar Chart with Full-Height Scaling
+                    // Diverging Cash-Flow Ledger Chart (zero-baseline: Saved up, Overspent down)
                     TwelveMonthStackedBarGraph(
                         months = monthsForYear,
                         selectedMonthKey = selectedMonthKey,
@@ -526,15 +511,20 @@ fun CalendarAnalyticsTab(
 
         // 2. Selected Month Savings & Spend Summary Card
         item {
+            val salaryPercent = if (monthlySalary > 0) {
+                ((selectedTotalSpend / monthlySalary) * 100).toInt()
+            } else 0
+
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = GlassCardBg),
-                border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
+                border = BorderStroke(1.dp, GlassCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("selected_month_summary_card")
             ) {
-                Column(modifier = Modifier.padding(20.dp)) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    // Header: Month eyebrow + Month-over-Month delta (no redundant SAVED IN chip)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -543,37 +533,50 @@ fun CalendarAnalyticsTab(
                         Text(
                             text = ExpenseEntity.formatMonthDisplay(selectedMonthKey).uppercase(Locale.US),
                             style = MaterialTheme.typography.labelMedium.copy(
-                                letterSpacing = 1.2.sp,
+                                letterSpacing = 1.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = SavioSlateDark
+                            color = SavioSlateMuted
                         )
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selectedSavings >= 0) SavioSavingsGreenBg else SavioSpendRedBg
-                        ) {
-                            Text(
-                                text = if (selectedSavings >= 0) "SAVED IN $currency" else "OVERSPENT",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (selectedSavings >= 0) SavioSavingsGreen else SavioSpendRed,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+
+                        if (momDeltaPercent != null) {
+                            val isLess = momDeltaSpend < 0
+                            val deltaFormatted = "$currency${numberFormatter.format(kotlin.math.abs(momDeltaSpend))}"
+                            val pctText = String.format(Locale.US, "%.1f", kotlin.math.abs(momDeltaPercent))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isLess) SavioSavingsGreenBg else SavioSpendRoseBg
+                            ) {
+                                Text(
+                                    text = if (isLess) "▼ $pctText% vs $prevMonthShortLabel (-$deltaFormatted)"
+                                           else "▲ $pctText% vs $prevMonthShortLabel (+$deltaFormatted)",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = if (isLess) SavioSavingsGreen else SavioSpendRose,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
+                    // Top-aligned 2-column metric pair
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Net Amount Saved",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = if (selectedSavings >= 0) "Net Saved" else "Overspent",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                 color = SavioSlateMuted
                             )
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = if (selectedSavings >= 0) {
                                     "+$currency${numberFormatter.format(selectedSavings)}"
@@ -581,62 +584,61 @@ fun CalendarAnalyticsTab(
                                     "-$currency${numberFormatter.format(-selectedSavings)}"
                                 },
                                 style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.Black
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-0.5).sp,
+                                    fontFeatureSettings = "tnum"
                                 ),
                                 color = if (selectedSavings >= 0) SavioSavingsGreen else SavioSpendRed
                             )
                         }
 
+                        Spacer(modifier = Modifier.width(12.dp))
+
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = "Total Spent",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                 color = SavioSlateMuted
                             )
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = "$currency${numberFormatter.format(selectedTotalSpend)}",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.3).sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = SavioSpendRose
                             )
-                            if (momDeltaPercent != null) {
-                                val isLess = momDeltaSpend < 0
-                                val deltaFormatted = "$currency${numberFormatter.format(kotlin.math.abs(momDeltaSpend))}"
-                                val pctText = String.format(Locale.US, "%.1f", kotlin.math.abs(momDeltaPercent))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (isLess) SavioSavingsGreenBg else SavioSpendRoseBg,
-                                    modifier = Modifier.padding(top = 4.dp)
-                                ) {
-                                    Text(
-                                        text = if (isLess) "▼ $pctText% vs $prevMonthShortLabel (-$deltaFormatted)"
-                                               else "▲ $pctText% vs $prevMonthShortLabel (+$deltaFormatted)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                        color = if (isLess) SavioSavingsGreen else SavioSpendRose,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    val salaryPercent = if (monthlySalary > 0) {
-                        ((selectedTotalSpend / monthlySalary) * 100).toInt()
-                    } else 0
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(thickness = 1.dp, color = GlassCardBorderSubtle)
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Monthly Salary: $currency${numberFormatter.format(monthlySalary)}",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Monthly salary $currency${numberFormatter.format(monthlySalary)}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = SavioSlateMuted
                         )
                         Text(
                             text = "$salaryPercent% of salary spent",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = if (selectedTotalSpend > monthlySalary) SavioSpendRed else SavioEmerald
                         )
                     }
@@ -654,8 +656,11 @@ fun CalendarAnalyticsTab(
             }
         }
 
-        // 4. Category-Wise Spends Card
+        // 4. Category-Wise Spends Card (Delta Table)
         item {
+            var sortBySpike by remember { mutableStateOf(false) }
+            val hasPrevMonthData = prevMonthExpenses.isNotEmpty()
+
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = GlassCardBg),
@@ -670,27 +675,46 @@ fun CalendarAnalyticsTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
-                                contentDescription = "Category Breakdown",
-                                tint = SavioEmerald,
-                                modifier = Modifier.size(20.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Category-Wise Spends",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp
+                                ),
+                                color = SavioSlateDark
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (hasPrevMonthData && prevMonthShortLabel.isNotBlank()) {
+                                    "${ExpenseEntity.formatMonthDisplay(selectedMonthKey)} vs $prevMonthShortLabel"
+                                } else {
+                                    ExpenseEntity.formatMonthDisplay(selectedMonthKey)
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = SavioSlateMuted
+                            )
+                        }
+
+                        if (hasPrevMonthData) {
                             Spacer(modifier = Modifier.width(10.dp))
-                            Column {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = GlassSurfaceTranslucent,
+                                border = BorderStroke(1.dp, GlassCardBorder),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { sortBySpike = !sortBySpike }
+                                    .testTag("category_spends_sort_toggle")
+                            ) {
                                 Text(
-                                    text = "Category-Wise Spends",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = SavioSlateDark
-                                )
-                                Text(
-                                    text = "Spending breakdown for ${ExpenseEntity.formatMonthDisplay(selectedMonthKey)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = SavioSlateMuted
+                                    text = if (sortBySpike) "Sort: Spike" else "Sort: Spend",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = SavioSlateBody,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
                         }
@@ -704,6 +728,7 @@ fun CalendarAnalyticsTab(
                         currency = currency,
                         prevMonthExpenses = prevMonthExpenses,
                         prevMonthShortLabel = prevMonthShortLabel,
+                        sortBySpike = sortBySpike,
                         isBlacklistedMerchant = isBlacklistedMerchant
                     )
                 }
@@ -718,7 +743,8 @@ fun CalendarAnalyticsTab(
                     selectedAccount = selectedAccount,
                     onSelectAccount = onSelectAccount,
                     currency = currency,
-                    onEditInstrument = onEditInstrument
+                    onEditInstrument = onEditInstrument,
+                    registeredInstrumentNames = registeredInstrumentNames
                 )
             }
         }
@@ -751,7 +777,7 @@ fun CalendarAnalyticsTab(
                             ExpenseFilter.ALL -> SavioEmerald
                             ExpenseFilter.SPENDS -> SavioSpendRose
                             ExpenseFilter.TRANSFERS -> SavioTransferIndigo
-                            ExpenseFilter.CREDIT_CARDS -> Color(0xFF7C3AED)
+                            ExpenseFilter.CREDIT_CARDS -> com.example.ui.theme.SavioCreditViolet
                             ExpenseFilter.SELF -> SavioEmerald
                         }
 
@@ -761,21 +787,21 @@ fun CalendarAnalyticsTab(
                             label = {
                                 Text(
                                     text = filter.label,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                 )
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = com.example.ui.theme.SavioPillShape,
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = Color.White,
+                                containerColor = GlassCardBg,
                                 labelColor = SavioSlateBody,
-                                selectedContainerColor = filterColor.copy(alpha = 0.15f),
-                                selectedLabelColor = filterColor
+                                selectedContainerColor = if (filter == ExpenseFilter.ALL) SavioEmerald else filterColor.copy(alpha = 0.12f),
+                                selectedLabelColor = if (filter == ExpenseFilter.ALL) com.example.ui.theme.SavioOnAccent else filterColor
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = isSelected,
                                 borderColor = GlassCardBorder,
-                                selectedBorderColor = filterColor.copy(alpha = 0.35f)
+                                selectedBorderColor = if (filter == ExpenseFilter.ALL) SavioEmerald else filterColor.copy(alpha = 0.35f)
                             ),
                             modifier = Modifier.testTag("analytics_filter_${filter.name}")
                         )
@@ -809,30 +835,35 @@ fun CalendarAnalyticsTab(
             }
         } else {
             items(
-                items = displayedExpenses,
-                key = { it.id }
-            ) { expense ->
-                TransactionItemCard(
-                    expense = expense,
-                    currency = currency,
-                    isBlacklisted = isBlacklistedMerchant?.invoke(expense.merchantOrRecipient) ?: false,
-                    onDelete = { onDeleteExpense?.invoke(it) },
-                    onAssignCategory = onAssignCategory,
-                    onToggleBlacklist = onToggleBlacklist,
-                    onToggleExclude = onToggleExclude,
-                    onToggleRecurring = onToggleRecurring,
-                    onEditMerchant = onEditMerchant,
-                    onUpdateRefundSettlement = onUpdateRefundSettlement
-                )
+                items = groupedDisplayedExpenses,
+                key = { "analytics_group_${it.dateKey}" }
+            ) { group ->
+                LedgerDateSheet(
+                    group = group,
+                    currency = currency
+                ) { expense ->
+                    val isUnregisteredInstrument = remember(expense.id, expense.accountInfo, instrumentRules) {
+                        com.example.util.InstrumentResolver.isUnidentified(expense, instrumentRules)
+                    }
+                    TransactionItemCard(
+                        expense = expense,
+                        currency = currency,
+                        isBlacklisted = isBlacklistedMerchant?.invoke(expense.merchantOrRecipient) ?: false,
+                        isInstrumentUnregistered = isUnregisteredInstrument,
+                        actions = cardActions,
+                        inGroupedSheet = true
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * 12-Month Vertical Stacked Bar Chart with Proper Full-Height Scaling:
- * Normalizes all month columns against the maximum monthly spend/salary,
- * ensuring bars dynamically scale across the entire height of the chart!
+ * 12-Month Diverging Cash-Flow Ledger Chart:
+ * Plots monthly outcome (Salary - Spend) around a crisp ₹0 break-even baseline:
+ * surplus savings rise upward in Banknote Forest / Verdigris Sage, while overspent
+ * months drop below the axis in crimson.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -845,23 +876,8 @@ fun TwelveMonthStackedBarGraph(
     onDeleteMonth: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val scrollState = rememberScrollState()
     val haptic = LocalHapticFeedback.current
     var monthPendingDeletion by remember { mutableStateOf<MonthAnalytics?>(null) }
-
-    // Automatically scroll to the rightmost month (latest month) by default
-    LaunchedEffect(months) {
-        if (months.isNotEmpty()) {
-            scrollState.scrollTo(scrollState.maxValue)
-        }
-    }
-
-    // Find the true maximum value across all 12 months to scale the chart height dynamically
-    val maxChartVal = remember(months) {
-        val maxSpend = months.maxOfOrNull { it.totalSpent } ?: 0.0
-        val maxSalary = months.maxOfOrNull { it.salary } ?: 0.0
-        maxOf(maxSpend, maxSalary, 1000.0)
-    }
 
     val numberFormat = remember {
         NumberFormat.getNumberInstance(Locale.US).apply {
@@ -869,13 +885,15 @@ fun TwelveMonthStackedBarGraph(
         }
     }
 
-    val currentSalary = remember(months) {
-        months.map { it.salary }.firstOrNull { it > 0.0 } ?: 50000.0
+    fun formatCompactAxis(value: Double, prefix: String): String {
+        val absVal = kotlin.math.abs(value)
+        return when {
+            absVal >= 100000.0 -> "${prefix}${currency}${String.format(Locale.US, "%.1fL", absVal / 100000.0)}"
+            absVal >= 1000.0 -> "${prefix}${currency}${kotlin.math.round(absVal / 1000.0).toInt()}k"
+            absVal > 0.0 -> "${prefix}${currency}${absVal.toInt()}"
+            else -> "${currency}0"
+        }
     }
-    val salaryFraction = remember(currentSalary, maxChartVal) {
-        (currentSalary / maxChartVal).toFloat().coerceIn(0.08f, 0.95f)
-    }
-    val salaryDashPathEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (months.isEmpty()) {
@@ -884,7 +902,7 @@ fun TwelveMonthStackedBarGraph(
                 color = GlassBackground,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 16.dp)
+                    .padding(vertical = 12.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -896,150 +914,286 @@ fun TwelveMonthStackedBarGraph(
                         imageVector = Icons.Default.Insights,
                         contentDescription = null,
                         tint = SavioSlateMuted,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(32.dp)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "No spend data available for this year",
+                        text = "No spend data for this year",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                         color = SavioSlateMuted
                     )
                 }
             }
         } else {
-            // Month columns with dotted salary line
-            Box(
+            val diffs = remember(months) { months.map { it.salary - it.totalSpent } }
+            val hasPos = remember(diffs) { diffs.any { it > 0.0 } }
+            val hasNeg = remember(diffs) { diffs.any { it < 0.0 } }
+            val maxPos = remember(diffs) {
+                (diffs.filter { it > 0.0 }.maxOrNull() ?: 0.0).coerceAtLeast(if (hasPos) 1000.0 else 0.0)
+            }
+            val maxNeg = remember(diffs) {
+                (diffs.filter { it < 0.0 }.maxOfOrNull { kotlin.math.abs(it) } ?: 0.0).coerceAtLeast(if (hasNeg) 1000.0 else 0.0)
+            }
+
+            // Adaptive ₹0 break-even position so surplus-only, mixed, and deficit-only years all scale cleanly
+            val zeroRatio = remember(hasPos, hasNeg, maxPos, maxNeg) {
+                when {
+                    hasPos && hasNeg -> (maxPos / (maxPos + maxNeg)).toFloat().coerceIn(0.26f, 0.78f)
+                    hasPos -> 0.88f
+                    else -> 0.14f
+                }
+            }
+
+            val plotHeightDp = 156.dp
+            val zeroOffsetDp = plotHeightDp * zeroRatio
+            val posZoneDp = zeroOffsetDp
+            val negZoneDp = plotHeightDp - zeroOffsetDp
+            val useCompactColumns = months.size > 6
+
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                contentAlignment = if (months.size <= 5) Alignment.Center else Alignment.CenterStart
+                verticalAlignment = Alignment.Top
             ) {
-                Row(
+                // Left Y-Axis ticks aligned with the diverging plot
+                Box(
                     modifier = Modifier
-                        .then(if (months.size > 5) Modifier.horizontalScroll(scrollState) else Modifier)
-                        .padding(vertical = 8.dp)
-                        .drawWithContent {
-                            drawContent()
-                            // Dotted line across the entire graph representing the monthly salary
-                            val chartHeightPx = 160.dp.toPx()
-                            val labelHeightPx = 8.dp.toPx() + 18.dp.toPx()
-                            val barBottomY = size.height - labelHeightPx
-                            val salaryLineY = barBottomY - (salaryFraction * chartHeightPx)
-
-                            drawLine(
-                                color = SavioEmerald,
-                                start = Offset(0f, salaryLineY),
-                                end = Offset(size.width, salaryLineY),
-                                strokeWidth = 2.dp.toPx(),
-                                pathEffect = salaryDashPathEffect
-                            )
-                        },
-                    horizontalArrangement = if (months.size <= 5) Arrangement.spacedBy(20.dp) else Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Bottom
+                        .width(42.dp)
+                        .height(plotHeightDp)
+                        .padding(end = 6.dp)
                 ) {
-                    months.forEach { monthData ->
-                        val isSelected = monthData.monthKey == selectedMonthKey
+                    if (hasPos) {
+                        Text(
+                            text = formatCompactAxis(maxPos, "+"),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = SavioSavingsGreen,
+                            maxLines = 1,
+                            modifier = Modifier.align(Alignment.TopEnd)
+                        )
+                    }
 
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                    Text(
+                        text = "${currency}0",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = SavioSlateDark,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(y = (zeroOffsetDp - 7.dp).coerceIn(0.dp, plotHeightDp - 14.dp))
+                    )
+
+                    if (hasNeg) {
+                        Text(
+                            text = formatCompactAxis(maxNeg, "-"),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = SavioSpendRose,
+                            maxLines = 1,
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                        )
+                    }
+                }
+
+                // Diverging plot + Month labels
+                Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(plotHeightDp)
+                    ) {
+                        // Subtle top & bottom boundary guides
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = GlassCardBorderSubtle,
+                            modifier = Modifier.align(Alignment.TopCenter)
+                        )
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = GlassCardBorderSubtle,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+
+                        // Crisp ₹0 break-even baseline
+                        Box(
                             modifier = Modifier
-                                .combinedClickable(
-                                    onClick = {
-                                        onSelectMonth(monthData.monthKey)
-                                        onBarSelect(monthData.monthKey)
-                                    },
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        monthPendingDeletion = monthData
-                                    }
-                                )
-                                .testTag("bar_${monthData.monthKey}")
+                                .fillMaxWidth()
+                                .offset(y = zeroOffsetDp)
+                                .height(1.5.dp)
+                                .background(SavioSlateDark.copy(alpha = 0.30f))
+                        )
+
+                        // Diverging Bars Row
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 2.dp),
+                            horizontalArrangement = if (useCompactColumns) {
+                                Arrangement.spacedBy(4.dp)
+                            } else {
+                                Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)
+                            }
                         ) {
-                            val chartHeightDp = 160.dp
-                            val barWidth = if (months.size <= 4) 44.dp else if (isSelected) 32.dp else 26.dp
+                            months.forEachIndexed { index, monthData ->
+                                val diff = diffs[index]
+                                val isPositive = diff >= 0.0
+                                val isSelected = monthData.monthKey == selectedMonthKey
+                                val rawFraction = if (isPositive && maxPos > 0.0) {
+                                    (diff / maxPos).toFloat().coerceIn(0.05f, 1f)
+                                } else if (!isPositive && maxNeg > 0.0) {
+                                    (kotlin.math.abs(diff) / maxNeg).toFloat().coerceIn(0.08f, 1f)
+                                } else {
+                                    0.05f
+                                }
+                                val animatedFraction by animateFloatAsState(
+                                    targetValue = rawFraction,
+                                    animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+                                    label = "div_bar_${monthData.monthKey}"
+                                )
 
-                            // Calculate accurate scaling across the full height
-                            val monthSpend = monthData.totalSpent
-                            val monthSalary = monthData.salary
-                            val monthMax = maxOf(monthSpend, monthSalary)
+                                val barColor = if (isPositive) {
+                                    if (isSelected) SavioForestBg else SavioChartPalette[1]
+                                } else {
+                                    if (isSelected) SavioSpendRose else SavioSpendRose.copy(alpha = 0.68f)
+                                }
+                                val barShape = if (isPositive) {
+                                    RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 1.dp, bottomEnd = 1.dp)
+                                } else {
+                                    RoundedCornerShape(topStart = 1.dp, topEnd = 1.dp, bottomStart = 5.dp, bottomEnd = 5.dp)
+                                }
+                                val barHeightDp = if (isPositive) {
+                                    (posZoneDp - 4.dp).coerceAtLeast(8.dp) * animatedFraction
+                                } else {
+                                    (negZoneDp - 4.dp).coerceAtLeast(8.dp) * animatedFraction
+                                }
+                                val barTopOffset = if (isPositive) {
+                                    (zeroOffsetDp - barHeightDp).coerceAtLeast(0.dp)
+                                } else {
+                                    zeroOffsetDp + 1.5.dp
+                                }
 
-                            // Height fraction of this month's activity relative to max across months (0.12f floor to 1.0f max)
-                            val columnHeightFraction = (monthMax / maxChartVal).toFloat().coerceIn(0.12f, 1.0f)
-
-                            // Proportion of spent vs saved inside this month's column
-                            val spentRatio = if (monthMax > 0) {
-                                (monthSpend / monthMax).toFloat().coerceIn(0.04f, 1.0f)
-                            } else 0.04f
-
-                            val savedRatio = (1.0f - spentRatio).coerceAtLeast(0f)
-
-                            Box(
-                                modifier = Modifier
-                                    .height(chartHeightDp)
-                                    .width(barWidth),
-                                contentAlignment = Alignment.BottomCenter
-                            ) {
-                                // Background track for full height
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxHeight()
-                                        .width(barWidth)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(GlassBackground)
-                                        .border(1.dp, GlassCardBorder, RoundedCornerShape(8.dp))
-                                )
-
-                                // Active Stacked Bar scaling across the height
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxHeight(columnHeightFraction)
-                                        .width(barWidth)
-                                        .clip(RoundedCornerShape(8.dp))
                                         .then(
-                                            if (isSelected) Modifier.border(2.dp, SavioEmerald, RoundedCornerShape(8.dp))
-                                            else Modifier
+                                            if (useCompactColumns) Modifier.weight(1f)
+                                            else Modifier.width(36.dp)
                                         )
+                                        .fillMaxHeight()
+                                        .combinedClickable(
+                                            onClick = {
+                                                onSelectMonth(monthData.monthKey)
+                                                onBarSelect(monthData.monthKey)
+                                            },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                monthPendingDeletion = monthData
+                                            }
+                                        )
+                                        .testTag("bar_${monthData.monthKey}"),
+                                    contentAlignment = Alignment.TopCenter
                                 ) {
-                                    // Upper part: RED for amount spent
                                     Box(
                                         modifier = Modifier
-                                            .weight(spentRatio)
-                                            .fillMaxWidth()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(SavioSpendRose, SavioSpendRose.copy(alpha = 0.85f))
-                                                )
+                                            .offset(y = barTopOffset)
+                                            .width(if (useCompactColumns) 18.dp else 26.dp)
+                                            .height(barHeightDp.coerceAtLeast(4.dp))
+                                            .clip(barShape)
+                                            .background(barColor)
+                                            .then(
+                                                if (isSelected) {
+                                                    Modifier.border(1.5.dp, SavioSlateDark, barShape)
+                                                } else {
+                                                    Modifier
+                                                }
                                             )
                                     )
-
-                                    // Lower part: GREEN for amount saved
-                                    if (savedRatio > 0.01f) {
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(savedRatio)
-                                                .fillMaxWidth()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        listOf(SavioSavingsGreen.copy(alpha = 0.85f), SavioSavingsGreen)
-                                                    )
-                                                )
-                                        )
-                                    }
                                 }
                             }
+                        }
+                    }
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                            // Month Short Label
+                    // Month Labels aligned directly under each bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        horizontalArrangement = if (useCompactColumns) {
+                            Arrangement.spacedBy(4.dp)
+                        } else {
+                            Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)
+                        }
+                    ) {
+                        months.forEach { monthData ->
+                            val isSelected = monthData.monthKey == selectedMonthKey
+                            val label = if (months.size > 8) monthData.shortLabel.take(1) else monthData.shortLabel
                             Text(
-                                text = monthData.shortLabel,
+                                text = label,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (isSelected) FontWeight.Black else FontWeight.Medium,
-                                    fontSize = 11.sp
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    fontSize = if (months.size > 8) 10.sp else 11.sp
                                 ),
-                                color = if (isSelected) SavioEmerald else SavioSlateMuted
+                                color = if (isSelected) SavioEmerald else SavioSlateMuted,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .then(
+                                        if (useCompactColumns) Modifier.weight(1f)
+                                        else Modifier.width(36.dp)
+                                    )
+                                    .clickable {
+                                        onSelectMonth(monthData.monthKey)
+                                        onBarSelect(monthData.monthKey)
+                                    }
                             )
                         }
                     }
                 }
+            }
+
+            // Compact YTD Cash-Flow Footer (no duplicate monthly summary card)
+            val surplusCount = remember(diffs) { diffs.count { it >= 0.0 } }
+            val ytdNet = remember(diffs) { diffs.sum() }
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(thickness = 1.dp, color = GlassCardBorderSubtle)
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$surplusCount/${months.size} surplus months",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.5.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = SavioSlateMuted
+                )
+                Text(
+                    text = if (ytdNet >= 0.0) {
+                        "YTD net +${currency}${numberFormat.format(ytdNet)}"
+                    } else {
+                        "YTD net -${currency}${numberFormat.format(-ytdNet)}"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (ytdNet >= 0.0) SavioSavingsGreen else SavioSpendRose
+                )
             }
         }
 
@@ -1106,7 +1260,7 @@ fun TwelveMonthStackedBarGraph(
                         Text("Cancel", color = SavioSlateDark)
                     }
                 },
-                containerColor = Color.White,
+                containerColor = GlassCardBg,
                 shape = RoundedCornerShape(20.dp)
             )
         }
@@ -1127,6 +1281,7 @@ fun CategoryWiseBarGraph(
     modifier: Modifier = Modifier,
     prevMonthExpenses: List<ExpenseEntity> = emptyList(),
     prevMonthShortLabel: String = "",
+    sortBySpike: Boolean = false,
     isBlacklistedMerchant: ((String) -> Boolean)? = null
 ) {
     val numberFormatter = remember {
@@ -1145,12 +1300,11 @@ fun CategoryWiseBarGraph(
             it.type != ExpenseType.CREDIT_CARD &&
             !it.category.equals("Credit Card Bill", ignoreCase = true)
         }
-        val targetList = nonExcluded
-        targetList.groupBy { it.category.ifBlank { "General Spend" } }
+        nonExcluded.groupBy { it.category.ifBlank { "General Spend" } }
             .mapValues { (_, list) -> list.sumOf { it.effectiveSpendAmount }.coerceAtLeast(0.0) }
     }
 
-    val categoryList = remember(expenses, isBlacklistedMerchant) {
+    val baseCategories = remember(expenses, isBlacklistedMerchant) {
         val nonExcluded = expenses.filter {
             !it.isExcluded &&
             (isBlacklistedMerchant == null || !isBlacklistedMerchant(it.merchantOrRecipient)) &&
@@ -1159,8 +1313,7 @@ fun CategoryWiseBarGraph(
             it.type != ExpenseType.CREDIT_CARD &&
             !it.category.equals("Credit Card Bill", ignoreCase = true)
         }
-        val targetList = nonExcluded
-        targetList.groupBy { it.category.ifBlank { "General Spend" } }
+        nonExcluded.groupBy { it.category.ifBlank { "General Spend" } }
             .map { (cat, list) ->
                 CategorySpendBarItem(
                     category = cat,
@@ -1172,23 +1325,43 @@ fun CategoryWiseBarGraph(
             .sortedByDescending { it.amount }
     }
 
-    val totalMonthSpend = remember(categoryList) {
-        categoryList.sumOf { it.amount }
+    // Assign stable palette colors by spend rank so sorting by Spike preserves each category's color
+    val colorByCategory = remember(baseCategories) {
+        baseCategories.mapIndexed { index, item ->
+            item.category to SavioChartPalette[index % SavioChartPalette.size]
+        }.toMap()
     }
 
-    val maxCategoryAmount = remember(categoryList) {
-        categoryList.maxOfOrNull { it.amount } ?: 1.0
+    val categoryList = remember(baseCategories, prevCategoryTotals, sortBySpike) {
+        if (sortBySpike) {
+            baseCategories.sortedByDescending { it.amount - (prevCategoryTotals[it.category] ?: 0.0) }
+        } else {
+            baseCategories
+        }
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    val totalMonthSpend = remember(baseCategories) {
+        baseCategories.sumOf { it.amount }
+    }
+
+    val maxCategoryAmount = remember(baseCategories) {
+        baseCategories.maxOfOrNull { it.amount } ?: 1.0
+    }
+
+    val currentMonthShort = remember(monthKey) {
+        val parts = monthKey.split("-")
+        val monthIdx = (parts.getOrNull(1)?.toIntOrNull() ?: 1).coerceIn(1, 12) - 1
+        val names = arrayOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+        names[monthIdx]
+    }
+    val hasPrevMonth = prevMonthExpenses.isNotEmpty()
+
+    Column(modifier = modifier.fillMaxWidth()) {
         if (categoryList.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 28.dp),
+                    .padding(vertical = 24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1199,132 +1372,212 @@ fun CategoryWiseBarGraph(
                 )
             }
         } else {
-            categoryList.forEach { item ->
-                val fraction = if (maxCategoryAmount > 0) {
-                    (item.amount / maxCategoryAmount).toFloat().coerceIn(0.06f, 1.0f)
-                } else 0.06f
-                val pct = if (totalMonthSpend > 0) {
+            // Compact 3-Column Financial Statement Header (Category | Month | vs Prev or Share)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "CATEGORY",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = SavioSlateMuted,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = currentMonthShort,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = SavioSlateMuted,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(78.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (hasPrevMonth && prevMonthShortLabel.isNotBlank()) {
+                        "VS ${prevMonthShortLabel.uppercase(Locale.US)}"
+                    } else if (hasPrevMonth) {
+                        "DELTA"
+                    } else {
+                        "SHARE"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = SavioSlateMuted,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(78.dp)
+                )
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = GlassCardBorder)
+
+            categoryList.forEachIndexed { index, item ->
+                val fraction = if (maxCategoryAmount > 0.0) {
+                    (item.amount / maxCategoryAmount).toFloat().coerceIn(0.05f, 1.0f)
+                } else 0.05f
+                val pct = if (totalMonthSpend > 0.0) {
                     ((item.amount / totalMonthSpend) * 100).toInt()
                 } else 0
+                val swatchColor = colorByCategory[item.category] ?: SavioEmerald
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = SavioEmeraldContainer,
-                                modifier = Modifier.size(30.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = getAnalyticsCategoryIcon(item.category),
-                                        contentDescription = item.category,
-                                        tint = SavioEmerald,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
+                        // Col 1: Swatch + Category + Txn count
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .size(8.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(swatchColor)
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = item.category,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = SavioSlateDark
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = SavioSlateDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${item.count} ${if (item.count == 1) "txn" else "txns"}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     color = SavioSlateMuted
                                 )
                             }
                         }
 
-                        Column(horizontalAlignment = Alignment.End) {
+                        // Col 2: Current Month Amount + %
+                        Column(
+                            modifier = Modifier.width(78.dp),
+                            horizontalAlignment = Alignment.End
+                        ) {
                             Text(
                                 text = "$currency${numberFormatter.format(item.amount)}",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = SavioSpendRose
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = SavioSlateDark,
+                                maxLines = 1
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "$pct% of month",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SavioSlateMuted
-                                )
-                                if (prevMonthExpenses.isNotEmpty()) {
-                                    val prevCatSpend = prevCategoryTotals[item.category]
-                                    if (prevCatSpend == null || prevCatSpend == 0.0) {
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "• ★ New",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                                            color = SavioTransferIndigo
-                                        )
-                                    } else {
-                                        val delta = item.amount - prevCatSpend
-                                        val deltaFormatted = "$currency${numberFormatter.format(kotlin.math.abs(delta))}"
-                                        val isDrop = delta < 0
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = if (isDrop) "• ▼ -$deltaFormatted" else "• ▲ +$deltaFormatted",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                                            color = if (isDrop) SavioSavingsGreen else SavioSpendRose
-                                        )
-                                    }
+                            Text(
+                                text = "$pct%",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = SavioSlateMuted
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        // Col 3: MoM Delta Pill (or Share pill if no prev month)
+                        Box(
+                            modifier = Modifier.width(78.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            if (hasPrevMonth) {
+                                val prevCatSpend = prevCategoryTotals[item.category] ?: 0.0
+                                val (pillText, pillBg, pillFg) = when {
+                                    prevCatSpend <= 0.0 -> Triple("New", SavioTransferIndigoBg, SavioTransferIndigo)
+                                    kotlin.math.abs(item.amount - prevCatSpend) < 1.0 -> Triple("Same", GlassBackgroundMesh, SavioSlateMuted)
+                                    item.amount < prevCatSpend -> Triple(
+                                        "▼ -$currency${numberFormatter.format(prevCatSpend - item.amount)}",
+                                        SavioSavingsGreenBg,
+                                        SavioSavingsGreen
+                                    )
+                                    else -> Triple(
+                                        "▲ +$currency${numberFormatter.format(item.amount - prevCatSpend)}",
+                                        SavioSpendRoseBg,
+                                        SavioSpendRose
+                                    )
                                 }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = pillBg
+                                ) {
+                                    Text(
+                                        text = pillText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = pillFg,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "$pct% share",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = swatchColor,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    // Horizontal bar graph
+                    // Subtle 2dp inline proportion strip anchored along the row hairline
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(GlassBackground)
-                            .border(0.5.dp, GlassCardBorder, RoundedCornerShape(5.dp))
+                            .height(2.dp)
                     ) {
+                        if (index < categoryList.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = GlassCardBorderSubtle,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+                        }
                         Box(
                             modifier = Modifier
-                                .fillMaxHeight()
                                 .fillMaxWidth(fraction)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(SavioEmerald, SavioEmerald.copy(alpha = 0.75f))
-                                    )
-                                )
+                                .height(2.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor.copy(alpha = 0.55f))
                         )
                     }
                 }
             }
         }
-    }
-}
-
-private fun getAnalyticsCategoryIcon(category: String): ImageVector {
-    val lower = category.lowercase()
-    return when {
-        lower.contains("food") || lower.contains("dining") || lower.contains("restaurant") -> Icons.Default.Fastfood
-        lower.contains("grocer") -> Icons.Default.ShoppingCart
-        lower.contains("shop") || lower.contains("ecommerce") -> Icons.Default.ShoppingBag
-        lower.contains("travel") || lower.contains("flight") || lower.contains("commute") -> Icons.Default.Flight
-        lower.contains("bill") || lower.contains("utility") -> Icons.Default.Receipt
-        lower.contains("transfer") -> Icons.Default.SwapHoriz
-        lower.contains("credit card") -> Icons.Default.CreditCard
-        lower.contains("self") || lower.contains("invest") || lower.contains("bank") -> Icons.Default.AccountBalance
-        else -> Icons.Default.Insights
     }
 }
 

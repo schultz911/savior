@@ -1,7 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,10 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,10 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,8 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -56,15 +52,24 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.InstrumentRuleEntity
-import com.example.ui.theme.GlassBackground
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
+import com.example.ui.theme.GlassCardBorderSubtle
+import com.example.ui.theme.GlassSurfaceTranslucent
 import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
+import com.example.ui.theme.SavioForestInk
+import com.example.ui.theme.SavioInputShape
+import com.example.ui.theme.SavioOnAccent
+import com.example.ui.theme.SavioSheetShape
 import com.example.ui.theme.SavioSlateBody
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
+import com.example.ui.theme.SavioSpendRose
+import com.example.ui.theme.SavioSpendRoseBg
+import com.example.ui.theme.SavioSpendRoseBorder
+import com.example.ui.theme.savioOutlinedTextFieldColors
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -83,6 +88,8 @@ fun InstrumentEditorSheet(
     val markerList = remember { mutableStateListOf<String>().apply { addAll(initialRule.getMarkerList()) } }
     var newMarkerText by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
 
     fun addCurrentMarker() {
         val trimmed = newMarkerText.trim()
@@ -91,171 +98,185 @@ fun InstrumentEditorSheet(
                 markerList.add(trimmed)
             }
             newMarkerText = ""
+            errorMessage = null
+            focusManager.clearFocus()
         }
     }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = SavioSheetShape,
         containerColor = GlassCardBg,
-        tonalElevation = 8.dp,
-        modifier = Modifier.testTag("instrument_editor_sheet")
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .navigationBarsPadding()
+            .imePadding()
+            .testTag("instrument_editor_sheet")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp)
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            // Header
+            // Action-Sheet Stack Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(SavioEmeraldContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CreditCard,
-                        contentDescription = null,
-                        tint = SavioEmerald,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (initialRule.id != 0L) "Edit Instrument" else "Configure Instrument",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                            letterSpacing = (-0.3).sp
+                        ),
                         color = SavioSlateDark
                     )
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = "Customize bank, card, and regex markers for transactions",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Same last 4 digits auto-club across SMS alerts",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
                         color = SavioSlateMuted
                     )
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = SavioSlateMuted)
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = GlassSurfaceTranslucent,
+                    border = BorderStroke(1.dp, GlassCardBorder),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = SavioSlateBody,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Bank Name
-            OutlinedTextField(
-                value = bankName,
-                onValueChange = { bankName = it; errorMessage = null },
-                label = { Text("Bank / Issuer Name") },
-                placeholder = { Text("e.g. HDFC Bank, SBI, ICICI") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("instrument_bank_input"),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SavioEmerald,
-                    unfocusedBorderColor = GlassCardBorder
-                ),
-                shape = RoundedCornerShape(12.dp)
-            )
+            // Hairline-Grouped Identity Sheet
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = GlassCardBg,
+                border = BorderStroke(1.dp, GlassCardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    ActionSheetInlineFieldRow(
+                        label = "Bank / Issuer",
+                        value = bankName,
+                        placeholder = "e.g. HDFC Bank",
+                        onValueChange = {
+                            bankName = it
+                            errorMessage = null
+                        },
+                        fieldTestTag = "instrument_bank_input"
+                    )
 
-            Spacer(modifier = Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(GlassCardBorderSubtle)
+                    )
 
-            // Card or Account Name
-            OutlinedTextField(
-                value = cardOrAccountName,
-                onValueChange = { cardOrAccountName = it; errorMessage = null },
-                label = { Text("Card / Account Name") },
-                placeholder = { Text("e.g. Millennia Card, Regalia, Salary Account") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("instrument_card_input"),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SavioEmerald,
-                    unfocusedBorderColor = GlassCardBorder
-                ),
-                shape = RoundedCornerShape(12.dp)
-            )
+                    ActionSheetInlineFieldRow(
+                        label = "Card / Account",
+                        value = cardOrAccountName,
+                        placeholder = "e.g. Millennia Card",
+                        onValueChange = {
+                            cardOrAccountName = it
+                            errorMessage = null
+                        },
+                        fieldTestTag = "instrument_card_input"
+                    )
 
-            Spacer(modifier = Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(GlassCardBorderSubtle)
+                    )
 
-            // Last 4 Digits
-            OutlinedTextField(
-                value = last4,
-                onValueChange = {
-                    if (it.length <= 6) {
-                        last4 = it.uppercase(Locale.US)
-                        errorMessage = null
-                    }
-                },
-                label = { Text("Last 4 Digits / Suffix") },
-                placeholder = { Text("e.g. 4821 or XXXX") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("instrument_last4_input"),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SavioEmerald,
-                    unfocusedBorderColor = GlassCardBorder
-                ),
-                shape = RoundedCornerShape(12.dp),
-                supportingText = {
-                    Text(
-                        text = "ℹ️ Instruments with the same last 4 digits are automatically clubbed together.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = SavioSlateMuted
+                    ActionSheetInlineFieldRow(
+                        label = "Last 4 Digits",
+                        value = last4,
+                        placeholder = "4821",
+                        onValueChange = {
+                            if (it.length <= 6) {
+                                last4 = it.uppercase(Locale.US)
+                                errorMessage = null
+                            }
+                        },
+                        fieldTestTag = "instrument_last4_input",
+                        isMonospace = true
                     )
                 }
-            )
+            }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Markers Section Header
-            Text(
-                text = "Regex Markers (Matching Rules)",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = SavioSlateDark
-            )
-            Text(
-                text = "Specify regex patterns or unique text found in SMSs from this card/account (e.g. (?i)millennia, VM-HDFCBK, ending\\s+4821).",
-                style = MaterialTheme.typography.bodySmall,
-                color = SavioSlateMuted
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Markers Chip List
-            if (markerList.isEmpty()) {
+            // SMS Regex Markers Section
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "SMS REGEX MARKERS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = SavioSlateMuted
+                )
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = GlassBackground,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(7.dp),
+                    color = GlassSurfaceTranslucent,
+                    border = BorderStroke(1.dp, GlassCardBorder)
                 ) {
                     Text(
-                        text = "No custom regex markers added yet. Add one below.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        color = SavioSlateMuted,
-                        modifier = Modifier.padding(12.dp)
+                        text = "${markerList.size} active",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = SavioSlateBody,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (markerList.isEmpty()) {
+                Text(
+                    text = "No custom SMS markers yet. Add a sender ID or regex below.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = SavioSlateMuted
+                )
             } else {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     markerList.forEachIndexed { index, marker ->
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = SavioEmeraldContainer.copy(alpha = 0.5f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, SavioEmeraldBorder)
+                            color = SavioEmeraldContainer,
+                            border = BorderStroke(1.dp, SavioEmeraldBorder)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -265,8 +286,8 @@ fun InstrumentEditorSheet(
                                     text = marker,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp
                                     ),
                                     color = SavioEmerald
                                 )
@@ -279,7 +300,7 @@ fun InstrumentEditorSheet(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Remove marker",
                                         tint = SavioEmerald,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(13.dp)
                                     )
                                 }
                             }
@@ -288,111 +309,198 @@ fun InstrumentEditorSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Add Marker Input Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedTextField(
                     value = newMarkerText,
                     onValueChange = { newMarkerText = it },
-                    placeholder = { Text("New regex marker (e.g. (?i)hdfc.*millennia)") },
+                    placeholder = {
+                        Text(
+                            text = "e.g. (?i)hdfc.*4821",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp
+                            )
+                        )
+                    },
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SavioSlateDark
+                    ),
                     singleLine = true,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("instrument_new_marker_input"),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SavioEmerald,
-                        unfocusedBorderColor = GlassCardBorder
-                    ),
-                    shape = RoundedCornerShape(12.dp),
+                    colors = savioOutlinedTextFieldColors(),
+                    shape = SavioInputShape,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { addCurrentMarker() })
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
+                OutlinedButton(
                     onClick = { addCurrentMarker() },
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = SavioEmerald),
-                    modifier = Modifier.testTag("instrument_add_marker_button")
+                    border = BorderStroke(1.dp, GlassCardBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = GlassSurfaceTranslucent,
+                        contentColor = SavioSlateDark
+                    ),
+                    modifier = Modifier
+                        .height(52.dp)
+                        .testTag("instrument_add_marker_button")
                 ) {
-                    Icon(imageVector = Icons.Default.Add, contentDescription = "Add")
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add")
+                    Text(
+                        text = "+ Add",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp
+                    )
                 }
             }
 
             if (errorMessage != null) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = errorMessage ?: "",
-                    color = Color(0xFFDC2626),
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
-                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = SavioSpendRoseBg,
+                    border = BorderStroke(1.dp, SavioSpendRoseBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = errorMessage ?: "",
+                        color = SavioSpendRose,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Action Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (initialRule.id != 0L && onDelete != null) {
+            // Footer with 2-Step Inline Delete Confirmation
+            if (confirmDelete && initialRule.id != 0L && onDelete != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedButton(
+                        onClick = { confirmDelete = false },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GlassCardBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            color = SavioSlateBody,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Button(
                         onClick = {
+                            confirmDelete = false
                             onDelete(initialRule.id)
                             onDismiss()
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SavioSpendRose,
+                            contentColor = SavioForestInk
+                        ),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("instrument_delete_button")
+                            .height(46.dp)
+                            .testTag("instrument_confirm_delete_button")
                     ) {
-                        Icon(imageVector = Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Delete")
+                        Text(
+                            text = "Confirm Delete",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
                     }
                 }
-
-                Button(
-                    onClick = {
-                        val cleanBank = bankName.trim()
-                        val cleanCard = cardOrAccountName.trim()
-                        val cleanLast4 = last4.trim().uppercase(Locale.US)
-
-                        if (cleanBank.isBlank() && cleanCard.isBlank() && cleanLast4.isBlank() && markerList.isEmpty()) {
-                            errorMessage = "Please provide at least a bank name, card name, last 4 digits, or marker."
-                            return@Button
-                        }
-
-                        // Auto-add any typed text in the new marker field before saving
-                        if (newMarkerText.trim().isNotBlank()) {
-                            markerList.add(newMarkerText.trim())
-                        }
-
-                        val updatedRule = initialRule.copy(
-                            bankName = cleanBank,
-                            cardOrAccountName = cleanCard,
-                            last4 = cleanLast4,
-                            markers = InstrumentRuleEntity.markersToString(markerList)
-                        )
-                        onSave(updatedRule)
-                        onDismiss()
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = SavioEmerald),
-                    modifier = Modifier
-                        .weight(1.5f)
-                        .testTag("instrument_save_button")
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = if (initialRule.id != 0L) "Update Instrument" else "Save Instrument",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                    )
+                    if (initialRule.id != 0L && onDelete != null) {
+                        OutlinedButton(
+                            onClick = { confirmDelete = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, SavioSpendRoseBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = SavioSpendRoseBg,
+                                contentColor = SavioSpendRose
+                            ),
+                            modifier = Modifier
+                                .height(46.dp)
+                                .testTag("instrument_delete_button")
+                        ) {
+                            Text(
+                                text = "Delete",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            val cleanBank = bankName.trim()
+                            val cleanCard = cardOrAccountName.trim()
+                            val cleanLast4 = last4.trim().uppercase(Locale.US)
+
+                            if (cleanBank.isBlank() && cleanCard.isBlank() && cleanLast4.isBlank() && markerList.isEmpty()) {
+                                errorMessage = "Provide at least a bank name, card name, last 4 digits, or marker."
+                                return@Button
+                            }
+
+                            if (newMarkerText.trim().isNotBlank()) {
+                                val trimmed = newMarkerText.trim()
+                                if (!markerList.any { it.equals(trimmed, ignoreCase = true) }) {
+                                    markerList.add(trimmed)
+                                }
+                            }
+
+                            val updatedRule = initialRule.copy(
+                                bankName = cleanBank,
+                                cardOrAccountName = cleanCard,
+                                last4 = cleanLast4,
+                                markers = InstrumentRuleEntity.markersToString(markerList)
+                            )
+                            onSave(updatedRule)
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(13.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SavioEmerald,
+                            contentColor = SavioOnAccent
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .testTag("instrument_save_button")
+                    ) {
+                        Text(
+                            text = if (initialRule.id != 0L) "Update Instrument" else "Save Instrument",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp
+                            )
+                        )
+                    }
                 }
             }
         }

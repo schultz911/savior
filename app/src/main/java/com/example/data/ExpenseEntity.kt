@@ -60,6 +60,16 @@ data class ExpenseEntity(
     val effectiveSpendAmount: Double
         get() = if (isRefundOrReversal) -amount else (amount - refundedAmount).coerceAtLeast(0.0)
 
+    val isSelfTransfer: Boolean
+        get() = type == ExpenseType.SELF || category.equals("Self", ignoreCase = true)
+
+    val isCreditCardBill: Boolean
+        get() = type == ExpenseType.CREDIT_CARD || category.equals("Credit Card Bill", ignoreCase = true)
+
+    /** True when this transaction counts toward net monthly spending (not excluded, refund, self, or credit card bill). */
+    val isCountableSpend: Boolean
+        get() = !isExcluded && !isRefundOrReversal && !isSelfTransfer && !isCreditCardBill
+
     companion object {
         fun formatMonthKey(epochMillis: Long): String {
             val sdf = SimpleDateFormat("yyyy-MM", Locale.US)

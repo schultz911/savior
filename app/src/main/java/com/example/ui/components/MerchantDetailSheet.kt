@@ -1,9 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,27 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.EventRepeat
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -47,7 +36,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -61,20 +49,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ExpenseEntity
-import com.example.ui.theme.GlassBackground
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
-import com.example.ui.theme.SavioBlacklistBg
+import com.example.ui.theme.GlassCardBorderSubtle
+import com.example.ui.theme.GlassSurfaceTranslucent
 import com.example.ui.theme.SavioBlacklistMuted
-import com.example.ui.theme.SavioBlacklistRed
 import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
+import com.example.ui.theme.SavioSheetShape
+import com.example.ui.theme.SavioSlateBody
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
 import com.example.ui.theme.SavioSpendRose
 import com.example.ui.theme.SavioSpendRoseBg
+import com.example.ui.theme.SavioSpendRoseBorder
 import com.example.ui.theme.SavioTransferIndigo
+import com.example.ui.theme.SavioTransferIndigoBg
+import com.example.ui.theme.SavioTransferIndigoBorder
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -137,194 +129,231 @@ fun MerchantDetailSheet(
         }
         list
     }
+    val peakMonthSpend = remember(sparklinePoints) { sparklinePoints.maxOfOrNull { it.total } ?: 0.0 }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = GlassBackground,
-        dragHandle = null,
+        shape = SavioSheetShape,
+        containerColor = GlassCardBg,
+        tonalElevation = 0.dp,
         modifier = modifier.testTag("merchant_detail_sheet")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 18.dp)
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 22.dp)
         ) {
-            // Header Bar
+            // Action-Sheet Stack Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isBlacklisted) SavioBlacklistBg else SavioEmeraldContainer
-                            ),
-                        contentAlignment = Alignment.Center
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = merchantName,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                            letterSpacing = (-0.3).sp,
+                            textDecoration = if (isBlacklisted) TextDecoration.LineThrough else TextDecoration.None
+                        ),
+                        color = if (isBlacklisted) SavioBlacklistMuted else SavioSlateDark,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(5.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isBlacklisted) Icons.Default.Block else Icons.Default.Storefront,
-                            contentDescription = "Merchant Icon",
-                            tint = if (isBlacklisted) SavioBlacklistRed else SavioEmerald,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column {
-                        Text(
-                            text = merchantName,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 19.sp,
-                                textDecoration = if (isBlacklisted) TextDecoration.LineThrough else TextDecoration.None
-                            ),
-                            color = if (isBlacklisted) SavioBlacklistMuted else SavioSlateDark,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = SavioEmeraldContainer,
+                            border = BorderStroke(1.dp, SavioEmeraldBorder)
                         ) {
+                            Text(
+                                text = primaryCategory,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = SavioEmerald
+                            )
+                        }
+
+                        if (isAnyRecurring) {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = SavioEmeraldContainer
+                                shape = RoundedCornerShape(7.dp),
+                                color = SavioTransferIndigoBg,
+                                border = BorderStroke(1.dp, SavioTransferIndigoBorder)
                             ) {
                                 Text(
-                                    text = primaryCategory,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = SavioEmerald
+                                    text = "Recurring",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = SavioTransferIndigo
                                 )
                             }
+                        }
 
-                            if (isAnyRecurring) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xFFEFF6FF)
-                                ) {
-                                    Text(
-                                        text = "Recurring",
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF2563EB)
-                                    )
-                                }
+                        if (isBlacklisted) {
+                            Surface(
+                                shape = RoundedCornerShape(7.dp),
+                                color = SavioSpendRoseBg,
+                                border = BorderStroke(1.dp, SavioSpendRoseBorder)
+                            ) {
+                                Text(
+                                    text = "Blacklisted",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = SavioSpendRose
+                                )
                             }
                         }
                     }
                 }
 
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.8f))
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    shape = CircleShape,
+                    color = GlassSurfaceTranslucent,
+                    border = BorderStroke(1.dp, GlassCardBorder),
+                    modifier = Modifier.size(32.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = SavioSlateDark,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = SavioSlateBody,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Metrics Summary Grid (Lifetime, Order count, Avg Ticket)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricPill(
-                    label = "Lifetime Spend",
-                    value = "$currency${numberFormatter.format(totalLifetimeSpend)}",
-                    accentColor = SavioSlateDark,
-                    modifier = Modifier.weight(1f)
+            // Hairline 3-Column KPI Strip (zero nested cards)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(GlassCardBorderSubtle)
                 )
-
-                MetricPill(
-                    label = "Transactions",
-                    value = "$orderCount",
-                    accentColor = SavioEmerald,
-                    modifier = Modifier.weight(0.7f)
-                )
-
-                MetricPill(
-                    label = "Avg Ticket",
-                    value = "$currency${numberFormatter.format(averageTicketSize)}",
-                    accentColor = SavioTransferIndigo,
-                    modifier = Modifier.weight(1f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MerchantKpiCell(
+                        label = "Lifetime",
+                        value = "$currency${numberFormatter.format(totalLifetimeSpend)}",
+                        valueColor = SavioSlateDark,
+                        modifier = Modifier.weight(1.1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(30.dp)
+                            .background(GlassCardBorderSubtle)
+                    )
+                    MerchantKpiCell(
+                        label = "Orders",
+                        value = "$orderCount",
+                        valueColor = SavioEmerald,
+                        modifier = Modifier
+                            .weight(0.65f)
+                            .padding(start = 12.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(30.dp)
+                            .background(GlassCardBorderSubtle)
+                    )
+                    MerchantKpiCell(
+                        label = "Avg Ticket",
+                        value = "$currency${numberFormatter.format(averageTicketSize)}",
+                        valueColor = SavioSlateDark,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(GlassCardBorderSubtle)
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // 6-Month Spend Trend Micro-Sparkline
+            // Subtle Warm-Stone 6-Month Velocity Sparkline Well
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = GlassCardBg,
-                border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
+                shape = RoundedCornerShape(14.dp),
+                color = GlassSurfaceTranslucent,
+                border = BorderStroke(1.dp, GlassCardBorderSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.TrendingUp,
-                                contentDescription = null,
-                                tint = SavioEmerald,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "6-Month Spend Velocity",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = SavioSlateDark
-                            )
-                        }
-
                         Text(
-                            text = "Peak: $currency${numberFormatter.format(sparklinePoints.maxOfOrNull { it.total } ?: 0.0)}",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "6-Month Velocity",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = SavioSlateDark
+                        )
+                        Text(
+                            text = "Peak $currency${numberFormatter.format(peakMonthSpend)}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = SavioSlateMuted
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     MerchantSparkline(
                         points = sparklinePoints,
                         lineColor = SavioEmerald,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(72.dp)
+                            .height(64.dp)
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                    // Month Labels
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -333,7 +362,7 @@ fun MerchantDetailSheet(
                             Text(
                                 text = pt.label,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = SavioSlateMuted
@@ -343,9 +372,9 @@ fun MerchantDetailSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Vendor Control Quick Actions (Recurring Toggle & Blacklist Toggle)
+            // 2-Up Vendor Rule Actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -356,23 +385,25 @@ fun MerchantDetailSheet(
                     },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = if (isAnyRecurring) Color(0xFF2563EB) else SavioSlateDark
+                        containerColor = if (isAnyRecurring) SavioTransferIndigoBg else GlassCardBg,
+                        contentColor = if (isAnyRecurring) SavioTransferIndigo else SavioSlateBody
                     ),
-                    border = androidx.compose.foundation.BorderStroke(
+                    border = BorderStroke(
                         1.dp,
-                        if (isAnyRecurring) Color(0xFF93C5FD) else GlassCardBorder
+                        if (isAnyRecurring) SavioTransferIndigoBorder else GlassCardBorder
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("merchant_recurring_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.EventRepeat,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (isAnyRecurring) "Recurring" else "Mark Recurring",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
                     )
                 }
 
@@ -380,59 +411,59 @@ fun MerchantDetailSheet(
                     onClick = { onToggleBlacklist(merchantName) },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = if (isBlacklisted) SavioBlacklistRed else SavioSlateDark
+                        containerColor = if (isBlacklisted) SavioEmeraldContainer else SavioSpendRoseBg,
+                        contentColor = if (isBlacklisted) SavioEmerald else SavioSpendRose
                     ),
-                    border = androidx.compose.foundation.BorderStroke(
+                    border = BorderStroke(
                         1.dp,
-                        if (isBlacklisted) SavioBlacklistRed.copy(alpha = 0.4f) else GlassCardBorder
+                        if (isBlacklisted) SavioEmeraldBorder else SavioSpendRoseBorder
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("merchant_blacklist_button")
                 ) {
-                    Icon(
-                        imageVector = if (isBlacklisted) Icons.Default.Check else Icons.Default.Block,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (isBlacklisted) "Unblacklist" else "Blacklist",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Order History Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
-                    contentDescription = null,
-                    tint = SavioSlateDark,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Transaction History (${expenses.size})",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = SavioSlateDark
-                )
-            }
+            // Hairline-Divided Transaction History Ledger
+            Text(
+                text = "TRANSACTIONS (${expenses.size})",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
+                ),
+                color = SavioSlateMuted
+            )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Scrollable Recent History List
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 8.dp)
+                    .heightIn(max = 210.dp),
+                contentPadding = PaddingValues(bottom = 6.dp)
             ) {
-                items(expenses, key = { it.id }) { item ->
+                itemsIndexed(expenses, key = { _, item -> item.id }) { index, item ->
+                    if (index > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(GlassCardBorderSubtle)
+                        )
+                    }
                     MerchantHistoryRow(
                         item = item,
                         currency = currency,
@@ -445,39 +476,33 @@ fun MerchantDetailSheet(
 }
 
 @Composable
-private fun MetricPill(
+private fun MerchantKpiCell(
     label: String,
     value: String,
-    accentColor: Color,
+    valueColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = GlassCardBg,
-        border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            horizontalAlignment = Alignment.Start
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = SavioSlateMuted
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Black,
-                    fontSize = 13.sp
-                ),
-                color = accentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = SavioSlateMuted
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.5.sp,
+                fontFeatureSettings = "tnum"
+            ),
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -493,16 +518,17 @@ private fun MerchantSparkline(
         val maxVal = points.maxOfOrNull { it.total }?.coerceAtLeast(1.0) ?: 1.0
         val width = size.width
         val height = size.height
-        val stepX = if (points.size > 1) width / (points.size - 1) else width
+        val padX = 6.dp.toPx()
+        val usableW = (width - padX * 2f).coerceAtLeast(1f)
+        val stepX = if (points.size > 1) usableW / (points.size - 1) else usableW
 
         val coordinates = points.mapIndexed { index, pt ->
-            val x = index * stepX
+            val x = padX + index * stepX
             val normalizedY = (pt.total / maxVal).toFloat()
             val y = height - (normalizedY * (height - 16f)) - 8f
             Offset(x, y)
         }
 
-        // Draw smooth line
         val linePath = Path()
         val fillPath = Path()
 
@@ -521,28 +547,25 @@ private fun MerchantSparkline(
         fillPath.lineTo(coordinates.last().x, height)
         fillPath.close()
 
-        // Fill gradient under curve
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    lineColor.copy(alpha = 0.25f),
-                    lineColor.copy(alpha = 0.02f)
+                    lineColor.copy(alpha = 0.22f),
+                    lineColor.copy(alpha = 0.0f)
                 )
             )
         )
 
-        // Stroke line
         drawPath(
             path = linePath,
             color = lineColor,
-            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
         )
 
-        // Point dots
         coordinates.forEach { pt ->
             drawCircle(
-                color = Color.White,
+                color = GlassCardBg,
                 radius = 4.dp.toPx(),
                 center = pt
             )
@@ -562,51 +585,60 @@ private fun MerchantHistoryRow(
     numberFormatter: NumberFormat
 ) {
     val dateStr = remember(item.timestamp) {
-        SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(item.timestamp))
+        SimpleDateFormat("dd MMM yyyy · hh:mm a", Locale.US).format(Date(item.timestamp))
     }
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color.White.copy(alpha = 0.8f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = item.category,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = SavioEmerald
-                    )
-                    if (item.isRecurring) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "• Recurring",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = Color(0xFF2563EB)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(2.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    text = dateStr,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = SavioSlateMuted
+                    text = item.accountInfo.ifBlank { item.category },
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = SavioSlateDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                if (item.isRecurring) {
+                    Text(
+                        text = "· Recurring",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = SavioTransferIndigo
+                    )
+                }
             }
-
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "-$currency${numberFormatter.format(item.amount)}",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = SavioSlateDark
+                text = dateStr,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                color = SavioSlateMuted
             )
         }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Text(
+            text = "-$currency${numberFormatter.format(item.amount)}",
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = SavioSlateDark
+        )
     }
 }

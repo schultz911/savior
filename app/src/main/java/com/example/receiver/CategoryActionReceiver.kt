@@ -80,9 +80,10 @@ class CategoryActionReceiver : BroadcastReceiver() {
                 if (notifId > 0) {
                     val feedbackNotification = NotificationCompat.Builder(context, SpendAlertManager.CHANNEL_ALERTS)
                         .setSmallIcon(R.drawable.ic_stat_rupee)
-                        .setColor(0xFF059669.toInt())
-                        .setContentTitle("Spend Categorized")
-                        .setContentText("Tagged '$merchant' as $category ✓")
+                        .setColor(SpendAlertManager.COLOR_FOREST)
+                        .setSubText("Rule Saved")
+                        .setContentTitle("$merchant → $category")
+                        .setContentText("Future SMS auto-tagged")
                         .setPriority(NotificationCompat.PRIORITY_LOW)
                         .setAutoCancel(true)
                         .setTimeoutAfter(3000)

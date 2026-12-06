@@ -45,7 +45,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,11 +89,14 @@ fun RecurringCommitmentsSheet(
     reservedAmount: Double = 0.0,
     prevMonthBillsCount: Int = 0,
     isBasedOnPreviousMonth: Boolean = false,
+    currentMonthExpenses: List<com.example.data.ExpenseEntity> = emptyList(),
     onToggleRecurring: ((merchant: String, isRecurring: Boolean) -> Unit)? = null,
     onRemoveRecurringBill: ((merchant: String) -> Unit)? = null,
+    onReconcileBill: ((bill: PredictedRecurringBill, expense: com.example.data.ExpenseEntity, saveAliasRule: Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var reconcilingBill by remember { androidx.compose.runtime.mutableStateOf<PredictedRecurringBill?>(null) }
     val numberFormatter = remember {
         NumberFormat.getNumberInstance(Locale.US).apply {
             minimumFractionDigits = 2
@@ -112,8 +117,9 @@ fun RecurringCommitmentsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = GlassBackground,
+        shape = com.example.ui.theme.SavioSheetShape,
+        containerColor = GlassCardBg,
+        tonalElevation = 0.dp,
         modifier = modifier
             .navigationBarsPadding()
             .testTag("recurring_commitments_sheet")
@@ -168,7 +174,7 @@ fun RecurringCommitmentsSheet(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
+                            .background(GlassCardBg)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -205,7 +211,8 @@ fun RecurringCommitmentsSheet(
                                 text = "$currency${numberFormatter.format(displayReserved)}",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Black,
-                                    color = if (displayReserved > 0) Color(0xFFD97706) else SavioSlateDark
+                                    fontFeatureSettings = "tnum",
+                                    color = if (displayReserved > 0) com.example.ui.theme.SavioGoldNotes else SavioSlateDark
                                 )
                             )
                             Text(
@@ -251,7 +258,8 @@ fun RecurringCommitmentsSheet(
                                 text = "$currency${numberFormatter.format(upcomingTotal)}",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Black,
-                                    color = if (upcomingTotal > 0) Color(0xFFD97706) else SavioSlateDark
+                                    fontFeatureSettings = "tnum",
+                                    color = if (upcomingTotal > 0) com.example.ui.theme.SavioGoldNotes else SavioSlateDark
                                 )
                             )
                             Text(
@@ -329,12 +337,12 @@ fun RecurringCommitmentsSheet(
                     }
                     val dueBadgeColor = when {
                         diff <= 0 -> SavioSpendRose
-                        diff in 1..3 -> Color(0xFFD97706)
+                        diff in 1..3 -> com.example.ui.theme.SavioGoldNotes
                         else -> SavioTransferIndigo
                     }
                     val dueBadgeBg = when {
                         diff <= 0 -> SavioSpendRoseBg
-                        diff in 1..3 -> Color(0xFFFEF3C7)
+                        diff in 1..3 -> com.example.ui.theme.SavioGoldNotesBg
                         else -> SavioTransferIndigoBg
                     }
 
@@ -347,7 +355,8 @@ fun RecurringCommitmentsSheet(
                         badgeBg = dueBadgeBg,
                         isPaid = false,
                         onToggleRecurring = onToggleRecurring,
-                        onRemoveRecurringBill = onRemoveRecurringBill
+                        onRemoveRecurringBill = onRemoveRecurringBill,
+                        onReconcileClick = if (onReconcileBill != null) { { reconcilingBill = bill } } else null
                     )
                 }
             }
@@ -382,6 +391,123 @@ fun RecurringCommitmentsSheet(
             }
         }
     }
+
+    // Reconcile upcoming recurring bill with an unmatched transaction from this month
+    reconcilingBill?.let { targetBill ->
+        val candidates = remember(currentMonthExpenses, targetBill) {
+            currentMonthExpenses
+                .filter {
+                    !it.isRecurring &&
+                    !it.isExcluded &&
+                    !it.isRefundOrReversal &&
+                    it.type != com.example.data.ExpenseType.SELF &&
+                    it.type != com.example.data.ExpenseType.CREDIT_CARD
+                }
+                .sortedBy { kotlin.math.abs(it.netAmount - targetBill.expectedAmount) }
+        }
+        var saveAliasRule by remember(targetBill.id) { androidx.compose.runtime.mutableStateOf(true) }
+        val txDateFmt = remember { SimpleDateFormat("dd MMM", Locale.US) }
+
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { reconcilingBill = null },
+            title = {
+                Text(
+                    text = "Reconcile '${targetBill.merchant}'",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Pick a transaction from this month to match this recurring bill ($currency${numberFormatter.format(targetBill.expectedAmount)}):",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SavioSlateMuted
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { saveAliasRule = !saveAliasRule }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        androidx.compose.material3.Checkbox(
+                            checked = saveAliasRule,
+                            onCheckedChange = { saveAliasRule = it }
+                        )
+                        Text(
+                            text = "Save alias rule for future months",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SavioSlateDark
+                        )
+                    }
+                    if (candidates.isEmpty()) {
+                        Text(
+                            text = "No unmatched transactions found for this month.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SavioSlateMuted,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(260.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(candidates, key = { it.id }) { tx ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = GlassCardBg,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onReconcileBill?.invoke(targetBill, tx, saveAliasRule)
+                                            reconcilingBill = null
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = tx.merchantOrRecipient,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = SavioSlateDark,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${txDateFmt.format(Date(tx.timestamp))} • ${tx.category}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = SavioSlateMuted
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "$currency${numberFormatter.format(tx.netAmount)}",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
+                                            color = SavioSlateDark
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { reconcilingBill = null }) {
+                    Text("Cancel", color = SavioSlateMuted)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -394,11 +520,12 @@ private fun RecurringBillItemCard(
     badgeBg: Color,
     isPaid: Boolean,
     onToggleRecurring: ((merchant: String, isRecurring: Boolean) -> Unit)?,
-    onRemoveRecurringBill: ((merchant: String) -> Unit)? = null
+    onRemoveRecurringBill: ((merchant: String) -> Unit)? = null,
+    onReconcileClick: (() -> Unit)? = null
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color.White.copy(alpha = 0.9f),
+        color = GlassCardBg,
         border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -420,7 +547,7 @@ private fun RecurringBillItemCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (isPaid) Icons.Default.Check else getCategoryIcon(bill.category),
+                            imageVector = if (isPaid) Icons.Default.Check else CategoryIcons.forCategory(bill.category),
                             contentDescription = bill.category,
                             tint = if (isPaid) SavioSavingsGreen else badgeColor,
                             modifier = Modifier.size(20.dp)
@@ -446,6 +573,26 @@ private fun RecurringBillItemCard(
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = SavioSlateMuted
                     )
+
+                    if (!isPaid && onReconcileClick != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = SavioEmeraldContainer,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SavioEmeraldBorder),
+                            modifier = Modifier.clickable { onReconcileClick() }
+                        ) {
+                            Text(
+                                text = "Reconcile",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = SavioEmerald,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -495,18 +642,5 @@ private fun RecurringBillItemCard(
                 }
             }
         }
-    }
-}
-
-private fun getCategoryIcon(category: String): ImageVector {
-    val norm = category.lowercase(Locale.US)
-    return when {
-        norm.contains("food") || norm.contains("dining") -> Icons.Default.Fastfood
-        norm.contains("grocery") || norm.contains("supermarket") -> Icons.Default.ShoppingBag
-        norm.contains("shopping") -> Icons.Default.Storefront
-        norm.contains("travel") || norm.contains("flight") -> Icons.Default.Flight
-        norm.contains("bill") || norm.contains("utility") || norm.contains("electric") -> Icons.AutoMirrored.Filled.ReceiptLong
-        norm.contains("transfer") -> Icons.Default.SwapHoriz
-        else -> Icons.Default.Receipt
     }
 }

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="256dp"
+    android:height="256dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <!-- Banknote Dual-Tone Brand Mark (transparent watermark without circular disc) -->
+    <path
+        android:pathData="M 186.35,74.01 A 84,84 0 1,0 113.22,211.54"
+        android:strokeColor="#FFFAF8F0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="15.5" />
+    <path
+        android:pathData="M 82,80 H 150"
+        android:strokeColor="#FFFAF8F0"
+        android:strokeLineCap="round"
+        android:strokeWidth="15.5" />
+    <path
+        android:pathData="M 82,108 H 146"
+        android:strokeColor="#FFFAF8F0"
+        android:strokeLineCap="round"
+        android:strokeWidth="15.5" />
+    <path
+        android:pathData="M 100,80 C 122,80 132,92 132,109 C 132,128 117,140 86,140 L 132,186 C 143,197 154,202 164.0,200.75 A 84,84 0 0,0 202.75,151.15"
+        android:strokeColor="#FFFAF8F0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="15.5" />
+    <path
+        android:pathData="M 142,152 L 162,132 L 176,146 L 214,108"
+        android:strokeColor="#FF86EFAC"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="15.5" />
+    <path
+        android:fillColor="#FF86EFAC"
+        android:pathData="M 228,94 L 198,99 L 223,124 Z" />
+</vector>

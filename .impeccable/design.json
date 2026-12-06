@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06T00:46:00+05:30",
+  "title": "Design System: Savior (Savio₹)",
+  "extensions": {
+    "colorMeta": {
+      "forest-bg": {
+        "role": "primary",
+        "displayName": "Deep Banknote Forest",
+        "canonical": "#0D3B2E",
+        "tonalRamp": ["#07241C", "#0D3B2E", "#164A3B", "#2B7A62", "#BBDDC9", "#E8F4EE"]
+      },
+      "pistachio": {
+        "role": "primary-accent",
+        "displayName": "Signature Pistachio",
+        "canonical": "#86EFAC",
+        "tonalRamp": ["#15803D", "#4ADE80", "#86EFAC", "#DCFCE7"]
+      },
+      "ivory-canvas": {
+        "role": "neutral",
+        "displayName": "Warm Ivory Canvas",
+        "canonical": "#FAF9F5",
+        "tonalRamp": ["#FFFFFF", "#FAF9F5", "#F3F1EA", "#EAE7DF", "#6B7770", "#14231C"]
+      },
+      "debit-crimson": {
+        "role": "tertiary",
+        "displayName": "Crimson Terracotta",
+        "canonical": "#B91C1C",
+        "tonalRamp": ["#991B1B", "#B91C1C", "#FECACA", "#FEF2F2"]
+      },
+      "transfer-cobalt": {
+        "role": "secondary",
+        "displayName": "Royal Cobalt",
+        "canonical": "#1D4ED8",
+        "tonalRamp": ["#1E40AF", "#1D4ED8", "#BFDBFE", "#EFF6FF"]
+      },
+      "amber-saffron": {
+        "role": "secondary-warning",
+        "displayName": "Ochre Saffron",
+        "canonical": "#B45309",
+        "tonalRamp": ["#92400E", "#B45309", "#FDE68A", "#FFFBEB"]
+      },
+      "credit-violet": {
+        "role": "tertiary-nonspend",
+        "displayName": "Royal Violet",
+        "canonical": "#6D28D9",
+        "tonalRamp": ["#5B21B6", "#6D28D9", "#DDD6FE", "#F5F3FF"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display (Host Grotesk ExtraBold)",
+        "purpose": "Hero net monthly spend figure and brand wordmark (Savio₹)."
+      },
+      "headline": {
+        "displayName": "Headline (Host Grotesk Bold)",
+        "purpose": "Transaction detail amounts, biometric vault title, and summary callouts."
+      },
+      "title": {
+        "displayName": "Title (Host Grotesk Bold / SemiBold)",
+        "purpose": "Card headers, section headers, sheet titles, and ledger merchant/amount rows."
+      },
+      "body": {
+        "displayName": "Body (Host Grotesk Regular)",
+        "purpose": "Descriptions, timestamps, inputs, and bank SMS copy."
+      },
+      "label": {
+        "displayName": "Label (Host Grotesk SemiBold / Medium)",
+        "purpose": "Buttons, filter pills, KPI captions, and percentages with tnum."
+      }
+    },
+    "shadows": [
+      {
+        "name": "none-flat-hairline",
+        "value": "none",
+        "purpose": "Flat-by-default system; depth is conveyed by 1dp #EAE7DF Warm Sand borders and #FFFFFF/#FAF9F5 contrast."
+      }
+    ],
+    "motion": [
+      {
+        "name": "chart-reveal",
+        "value": "tween(800ms)",
+        "purpose": "Smooth arc and burndown curve sweep on data load."
+      },
+      {
+        "name": "sheet-visibility",
+        "value": "Material3 standard fade/expand",
+        "purpose": "Filter drawer expansion and biometric lock veil transitions."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-android",
+        "value": "360dp-599dp"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action CTA on Warm Ivory and Alabaster surfaces.",
+      "html": "<button class=\"ds-btn-primary\">Save Transaction</button>",
+      "css": ".ds-btn-primary { background: #0D3B2E; color: #FAF8F0; border: none; border-radius: 14px; height: 48px; padding: 0 20px; font-weight: 700; font-size: 14px; cursor: pointer; }"
+    },
+    {
+      "name": "Alabaster Card",
+      "kind": "card",
+      "refersTo": "card-surface",
+      "description": "Flat alabaster container with 1dp Warm Sand hairline border.",
+      "html": "<div class=\"ds-card\"><strong>Spend Breakup</strong><span>₹17,040.00</span></div>",
+      "css": ".ds-card { background: #FFFFFF; color: #14231C; border: 1px solid #EAE7DF; border-radius: 20px; padding: 18px; display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Savio Input Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Warm Ivory unfocused well transitioning to Alabaster with Deep Forest focus ring.",
+      "html": "<input class=\"ds-input\" placeholder=\"e.g. Spent Rs.450.00 on HDFC Card XX4821...\" />",
+      "css": ".ds-input { background: #FAF9F5; color: #14231C; border: 1px solid #EAE7DF; border-radius: 14px; padding: 12px 14px; font-size: 14px; width: 100%; outline: none; } .ds-input:focus { background: #FFFFFF; border-color: #0D3B2E; }"
+    },
+    {
+      "name": "Filter Pill",
+      "kind": "chip",
+      "refersTo": "chip-selected",
+      "description": "Rounded 20dp filter chip with Deep Forest active state.",
+      "html": "<span class=\"ds-chip-active\">All</span> <span class=\"ds-chip\">Spends</span>",
+      "css": ".ds-chip-active { background: #0D3B2E; color: #FAF8F0; border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 600; } .ds-chip { background: #FFFFFF; color: #334139; border: 1px solid #EAE7DF; border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 500; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Banknote Ledger",
+    "overview": "Savior (Savio₹) pairs the tactile authority of an Indian ₹500 banknote with the calm scannability of a private ledger. A full-bleed Deep Banknote Forest (#0D3B2E) top bar and open net-spend hero flow through a 28dp rising curve into a Warm Ivory (#FAF9F5) ledger sheet below.",
+    "keyCharacteristics": [
+      "Split-Canvas Authority: #0D3B2E forest top half + #FAF9F5 warm ivory ledger with tab-synced status bar icons",
+      "Self-hosted offline Host Grotesk (270 KB) with native ₹ (U+20B9) and tnum tabular figures",
+      "Flat hairline depth via 1dp #EAE7DF Warm Sand borders with zero ghost shadows",
+      "Zero pill soup on ledger rows; unregistered instruments surfaced cleanly in hero Action tile and detail sheet"
+    ],
+    "rules": [
+      {
+        "name": "The Zero-Hex Rule",
+        "body": "All UI components consume semantic tokens from Color.kt; raw Color(0xFF...) literals are prohibited outside Color.kt.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Rupee Rule",
+        "body": "Every changing or column-aligned currency figure, percentage, and KPI uses fontFeatureSettings = \"tnum\".",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Declare depth once via 1dp Warm Sand border and alabaster/ivory surface contrast; never stack drop shadows under bordered cards.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use semantic tokens from Color.kt, Type.kt, and Theme.kt (savioOutlinedTextFieldColors, SavioSheetShape, SavioCardShape, SavioInputShape, SavioPillShape).",
+      "Do apply fontFeatureSettings = \"tnum\" on every currency amount, percentage, and KPI metric.",
+      "Do keep transaction cards calm with zero pill soup.",
+      "Do sync isAppearanceLightStatusBars when switching between Forest and Ivory top surfaces."
+    ],
+    "donts": [
+      "Don't introduce raw Color(0xFF...) hex literals in component files.",
+      "Don't nest rounded cards inside cards; use HorizontalDivider with GlassCardBorderSubtle.",
+      "Don't add noisy status pills to every ledger row.",
+      "Don't use unicode emoji as UI status icons."
+    ]
+  }
+}

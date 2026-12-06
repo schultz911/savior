@@ -1,32 +1,35 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -37,11 +40,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ExpenseType
+import com.example.sms.ParsedSms
 import com.example.sms.SampleSmsData
+import com.example.sms.SmsParser
+import com.example.ui.theme.GlassBackground
+import com.example.ui.theme.GlassCardBg
+import com.example.ui.theme.GlassCardBorder
+import com.example.ui.theme.GlassCardBorderSubtle
+import com.example.ui.theme.GlassSurfaceTranslucent
+import com.example.ui.theme.SavioCreditViolet
+import com.example.ui.theme.SavioEmerald
+import com.example.ui.theme.SavioEmeraldBorder
+import com.example.ui.theme.SavioEmeraldContainer
+import com.example.ui.theme.SavioForestBg
+import com.example.ui.theme.SavioForestInk
+import com.example.ui.theme.SavioGoldNotes
+import com.example.ui.theme.SavioGoldNotesBg
+import com.example.ui.theme.SavioGoldNotesBorder
+import com.example.ui.theme.SavioInputShape
+import com.example.ui.theme.SavioSheetShape
+import com.example.ui.theme.SavioSlateBody
+import com.example.ui.theme.SavioSlateDark
+import com.example.ui.theme.SavioSlateMuted
+import com.example.ui.theme.SavioSlateSubtle
+import com.example.ui.theme.SavioSpendRose
+import com.example.ui.theme.SavioTransferIndigo
+import java.text.NumberFormat
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,169 +86,511 @@ fun TestSmsBottomSheet(
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var customSmsBody by remember { mutableStateOf("") }
-    var customSender by remember { mutableStateOf("BankAlert") }
+    val initialSample = SampleSmsData.SAMPLE_LIST.firstOrNull()
+    var selectedSample by remember { mutableStateOf(initialSample) }
+    var customSender by remember { mutableStateOf(initialSample?.sender ?: "HDFCBK") }
+    var customSmsBody by remember { mutableStateOf(initialSample?.body ?: "") }
+
+    val parsedPreview = remember(customSmsBody, customSender) {
+        if (customSmsBody.isBlank()) null
+        else SmsParser.parse(customSmsBody.trim(), customSender.trim())
+    }
+
+    val amountFormatter = remember {
+        NumberFormat.getNumberInstance(Locale.US).apply {
+            minimumFractionDigits = 2
+            maximumFractionDigits = 2
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        modifier = modifier.testTag("test_sms_bottom_sheet")
+        shape = SavioSheetShape,
+        containerColor = GlassCardBg,
+        tonalElevation = 0.dp,
+        modifier = modifier
+            .navigationBarsPadding()
+            .imePadding()
+            .testTag("test_sms_bottom_sheet")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
+            // Header (icon-free, crisp close button)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SMS Simulator & Parser",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        text = "SMS Parser & Simulator",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                            letterSpacing = (-0.3).sp
+                        ),
+                        color = SavioSlateDark
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Paste a bank alert or load a preset to preview live",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = SavioSlateMuted
                     )
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
-                }
-            }
 
-            Text(
-                text = "Paste any bank SMS or tap a pre-built sample below. The app will parse it live, record the debit/spend, and update the status bar notification instantly.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                Spacer(modifier = Modifier.width(10.dp))
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Custom SMS input
-            OutlinedTextField(
-                value = customSmsBody,
-                onValueChange = { customSmsBody = it },
-                label = { Text("Paste or type SMS message") },
-                placeholder = { Text("e.g. Your card was charged $42.50 at Trader Joe's...") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("custom_sms_input"),
-                maxLines = 3,
-                shape = RoundedCornerShape(12.dp)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Button(
-                    onClick = {
-                        if (customSmsBody.isNotBlank()) {
-                            onParseAndAdd(customSmsBody.trim(), customSender.trim())
-                            customSmsBody = ""
-                            onDismiss()
-                        }
-                    },
-                    enabled = customSmsBody.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("parse_custom_sms_button")
+                Surface(
+                    shape = CircleShape,
+                    color = GlassBackground,
+                    border = BorderStroke(1.dp, GlassCardBorder),
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable { onDismiss() }
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Parse & Add Live")
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = SavioSlateMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Text(
-                text = "Tap a Sample to Simulate Live SMS:",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(280.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(SampleSmsData.SAMPLE_LIST) { sample ->
-                    SampleSmsItem(
-                        sample = sample,
-                        onClick = {
-                            onSimulateSample(sample)
-                            onDismiss()
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SampleSmsItem(
-    sample: SampleSmsData.SampleSms,
-    onClick: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .testTag("sample_sms_${sample.expectedType.name}"),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp)
-        ) {
+            // Quick Bank Presets Horizontal Strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = sample.description,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Quick bank presets",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp
+                    ),
+                    color = SavioSlateMuted
                 )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = sample.sender,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                Text(
+                    text = "Tap to load & edit",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = SavioSlateMuted
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SampleSmsData.SAMPLE_LIST.forEachIndexed { idx, sample ->
+                    val isSelected = selectedSample == sample
+                    val shortLabel = remember(sample.description) {
+                        sample.description.substringBefore(" (").trim()
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) SavioForestBg else GlassSurfaceTranslucent,
+                        border = BorderStroke(1.dp, if (isSelected) SavioForestBg else GlassCardBorder),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                selectedSample = sample
+                                customSender = sample.sender
+                                customSmsBody = sample.body
+                            }
+                            .testTag("sample_sms_preset_$idx")
+                    ) {
+                        Text(
+                            text = shortLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (isSelected) SavioForestInk else SavioSlateDark,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Unified Workbench Composer (Inline Sender Bar + Multi-Line SMS Body)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = GlassBackground,
+                border = BorderStroke(1.dp, GlassCardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(GlassSurfaceTranslucent)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "FROM",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.6.sp
+                                ),
+                                color = SavioSlateMuted
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            BasicTextField(
+                                value = customSender,
+                                onValueChange = {
+                                    customSender = it
+                                    selectedSample = null
+                                },
+                                singleLine = true,
+                                cursorBrush = SolidColor(SavioEmerald),
+                                textStyle = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SavioEmerald
+                                ),
+                                decorationBox = { innerTextField ->
+                                    Box {
+                                        if (customSender.isEmpty()) {
+                                            Text(
+                                                text = "HDFCBK",
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 12.5.sp
+                                                ),
+                                                color = SavioSlateSubtle
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("custom_sms_sender_input")
+                            )
+                        }
+
+                        if (customSmsBody.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = SavioSlateMuted,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        customSmsBody = ""
+                                        selectedSample = null
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(thickness = 1.dp, color = GlassCardBorderSubtle)
+
+                    BasicTextField(
+                        value = customSmsBody,
+                        onValueChange = {
+                            customSmsBody = it
+                            selectedSample = null
+                        },
+                        minLines = 3,
+                        maxLines = 5,
+                        cursorBrush = SolidColor(SavioEmerald),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = SavioSlateDark
+                        ),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp)
+                            ) {
+                                if (customSmsBody.isEmpty()) {
+                                    Text(
+                                        text = "Paste or edit any bank debit, card, or UPI SMS alert here…",
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 13.sp,
+                                            lineHeight = 19.sp
+                                        ),
+                                        color = SavioSlateSubtle
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_sms_input")
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = sample.body,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Live Split-Ticket Parse Preview powered by production SmsParser
+            LiveParsedPreviewBlock(
+                parsed = parsedPreview,
+                rawBodyBlank = customSmsBody.isBlank(),
+                sender = customSender.trim().ifBlank { "BankAlert" },
+                amountFormatter = amountFormatter
             )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Primary Action CTA
+            Button(
+                onClick = {
+                    val trimmedBody = customSmsBody.trim()
+                    if (trimmedBody.isNotBlank()) {
+                        val activeSample = selectedSample
+                        if (activeSample != null &&
+                            activeSample.body == trimmedBody &&
+                            activeSample.sender == customSender.trim()
+                        ) {
+                            onSimulateSample(activeSample)
+                        } else {
+                            onParseAndAdd(
+                                trimmedBody,
+                                customSender.trim().ifBlank { "BankAlert" }
+                            )
+                        }
+                        onDismiss()
+                    }
+                },
+                enabled = customSmsBody.isNotBlank(),
+                shape = SavioInputShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SavioForestBg,
+                    contentColor = SavioForestInk,
+                    disabledContainerColor = SavioForestBg.copy(alpha = 0.35f),
+                    disabledContentColor = SavioForestInk.copy(alpha = 0.7f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("parse_custom_sms_button")
+            ) {
+                Text(
+                    text = "Log to Ledger",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveParsedPreviewBlock(
+    parsed: ParsedSms?,
+    rawBodyBlank: Boolean,
+    sender: String,
+    amountFormatter: NumberFormat
+) {
+    when {
+        rawBodyBlank -> {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = GlassBackground,
+                border = BorderStroke(1.dp, GlassCardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Paste a bank SMS or tap a preset above to preview extracted amount, merchant, and account.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                    color = SavioSlateMuted,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        }
+        parsed == null -> {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SavioGoldNotesBg,
+                border = BorderStroke(1.dp, SavioGoldNotesBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sms_live_preview_unmatched")
+            ) {
+                Text(
+                    text = "No standard debit pattern matched yet — tapping Log to Ledger will still attempt AI fallback if enabled.",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = SavioGoldNotes,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+        else -> {
+            val typeLabel = when {
+                parsed.isRefund -> "Refund / Reversal"
+                parsed.type == ExpenseType.P2P -> "P2P Transfer"
+                parsed.type == ExpenseType.SELF -> "Self Transfer"
+                parsed.type == ExpenseType.CREDIT_CARD -> "Credit Card Bill"
+                else -> "Merchant Spend"
+            }
+            val amountColor = when {
+                parsed.isRefund -> SavioEmerald
+                parsed.type == ExpenseType.P2P -> SavioTransferIndigo
+                parsed.type == ExpenseType.SELF -> SavioEmerald
+                parsed.type == ExpenseType.CREDIT_CARD -> SavioCreditViolet
+                else -> SavioSpendRose
+            }
+            val sign = if (parsed.isRefund) "+" else "-"
+            val sym = parsed.currency.ifBlank { "₹" }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = GlassCardBg,
+                border = BorderStroke(1.dp, SavioEmeraldBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sms_live_preview_card")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SavioEmeraldContainer)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Live Parse Preview",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = SavioEmerald
+                        )
+                        Text(
+                            text = typeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = SavioEmerald
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = parsed.title.ifBlank { "Parsed Merchant" },
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = SavioSlateDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "From $sender",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                color = SavioSlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Text(
+                            text = "$sign$sym${amountFormatter.format(parsed.amount)}",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.3).sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = amountColor,
+                            maxLines = 1
+                        )
+                    }
+
+                    HorizontalDivider(thickness = 1.dp, color = GlassCardBorderSubtle)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(GlassSurfaceTranslucent)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = parsed.accountInfo.ifBlank { "Account detected on save" },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = SavioSlateBody,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = parsed.category.ifBlank { "Auto-Categorized" },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = SavioSlateMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }
