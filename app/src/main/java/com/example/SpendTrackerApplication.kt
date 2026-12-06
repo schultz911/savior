@@ -28,7 +28,6 @@ class SpendTrackerApplication : Application(), androidx.work.Configuration.Provi
 
     override fun onCreate() {
         super.onCreate()
-        instance = this
 
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -63,10 +62,5 @@ class SpendTrackerApplication : Application(), androidx.work.Configuration.Provi
                 }
             }
         }
-    }
-
-    companion object {
-        lateinit var instance: SpendTrackerApplication
-            private set
     }
 }
