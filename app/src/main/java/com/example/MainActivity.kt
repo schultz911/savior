@@ -419,7 +419,10 @@ fun SpendTrackerScreen(
                             }
                             snackbarHostState.showSnackbar("Restored ${res.getOrNull()} transactions from vault.")
                         } else {
-                            snackbarHostState.showSnackbar("Could not unlock vault. Check your passphrase and file, then try again.")
+                            val message = if (res.exceptionOrNull() is DatabaseBackupHelper.VaultSaveException) {
+                                "Could not save restored data. Check device storage and try again."
+                            } else "Could not unlock vault. Check your passphrase and file, then try again."
+                            snackbarHostState.showSnackbar(message)
                         }
                     }
                 } catch (_: Exception) {

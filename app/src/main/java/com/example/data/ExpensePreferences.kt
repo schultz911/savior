@@ -8,6 +8,29 @@ class ExpensePreferences(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("spend_tracker_prefs", Context.MODE_PRIVATE)
 
+    internal fun restoreVaultSettings(
+        currency: String?,
+        salary: Double?,
+        budget: Double?,
+        savingsGoal: Double?,
+        blacklistedMerchants: List<String>,
+        categoryLimits: Map<String, Double>
+    ) {
+        val editor = prefs.edit()
+        currency?.let { editor.putString(KEY_CURRENCY, it) }
+        salary?.let { editor.putLong(KEY_MONTHLY_SALARY, it.toBits()) }
+        budget?.let { editor.putLong(KEY_MONTHLY_BUDGET, it.toBits()) }
+        savingsGoal?.let { editor.putLong(KEY_SAVINGS_GOAL, it.toBits()) }
+        if (blacklistedMerchants.isNotEmpty()) {
+            editor.putStringSet(KEY_BLACKLISTED_MERCHANTS, getBlacklistedMerchants() +
+                blacklistedMerchants.map(String::trim).filter(String::isNotBlank))
+        }
+        categoryLimits.forEach { (category, limit) ->
+            editor.putLong(KEY_CATEGORY_LIMIT_PREFIX + category, limit.toBits())
+        }
+        editor.apply()
+    }
+
     var currency: String
         get() = prefs.getString(KEY_CURRENCY, "₹") ?: "₹"
         set(value) = prefs.edit().putString(KEY_CURRENCY, value).apply()

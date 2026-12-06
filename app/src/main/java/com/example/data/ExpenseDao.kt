@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ExpenseDao {
 
+    @androidx.room.Transaction
+    suspend fun restoreVaultRows(writeRows: suspend () -> List<Long>): List<Long> = writeRows()
+
     @Query("SELECT * FROM expenses ORDER BY timestamp DESC")
     fun getAllExpenses(): Flow<List<ExpenseEntity>>
 

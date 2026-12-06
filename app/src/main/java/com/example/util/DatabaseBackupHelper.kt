@@ -34,6 +34,8 @@ import javax.crypto.spec.SecretKeySpec
 
 object DatabaseBackupHelper {
 
+    class VaultSaveException(cause: Exception) : Exception("Could not save the restored vault.", cause)
+
     private const val ALGORITHM = "AES/GCM/NoPadding"
     private const val TAG_LENGTH_BITS = 128
     private const val IV_LENGTH_BYTES = 12
@@ -282,41 +284,45 @@ object DatabaseBackupHelper {
                 )
             }
 
-            // Write Room tables first so a bad payload never mutates SharedPreferences.
-            if (rulesToInsert.isNotEmpty() && ruleDao != null) {
-                ruleDao.insertRules(rulesToInsert)
-            }
-            if (parsedInstruments.isNotEmpty() && instrumentRuleDao != null) {
-                val existingInstruments = instrumentRuleDao.getAllInstrumentsSync()
-                val existingLast4s = existingInstruments.map { it.last4.trim().uppercase(Locale.US) }.filter { it.isNotBlank() }.toMutableSet()
-                val existingCanonicals = existingInstruments.map { it.canonicalName.trim().lowercase(Locale.US) }.filter { it.isNotBlank() }.toMutableSet()
-                val instToInsert = mutableListOf<InstrumentRuleEntity>()
-                for (candidate in parsedInstruments) {
-                    val cleanLast4 = candidate.last4.trim().uppercase(Locale.US)
-                    val cleanCanon = candidate.canonicalName.trim().lowercase(Locale.US)
-                    val alreadyExists = (cleanLast4.isNotBlank() && cleanLast4 in existingLast4s) ||
-                        (cleanCanon.isNotBlank() && cleanCanon in existingCanonicals)
-                    if (!alreadyExists) {
-                        instToInsert.add(candidate)
-                        if (cleanLast4.isNotBlank()) existingLast4s.add(cleanLast4)
-                        if (cleanCanon.isNotBlank()) existingCanonicals.add(cleanCanon)
+            val insertedIds = try {
+                dao.restoreVaultRows {
+                    if (rulesToInsert.isNotEmpty() && ruleDao != null) {
+                        ruleDao.insertRules(rulesToInsert)
                     }
-                }
-                if (instToInsert.isNotEmpty()) {
-                    instrumentRuleDao.insertInstruments(instToInsert)
-                }
-            }
+                    if (parsedInstruments.isNotEmpty() && instrumentRuleDao != null) {
+                        val existingInstruments = instrumentRuleDao.getAllInstrumentsSync()
+                        val existingLast4s = existingInstruments.map { it.last4.trim().uppercase(Locale.US) }.filter { it.isNotBlank() }.toMutableSet()
+                        val existingCanonicals = existingInstruments.map { it.canonicalName.trim().lowercase(Locale.US) }.filter { it.isNotBlank() }.toMutableSet()
+                        val instToInsert = mutableListOf<InstrumentRuleEntity>()
+                        for (candidate in parsedInstruments) {
+                            val cleanLast4 = candidate.last4.trim().uppercase(Locale.US)
+                            val cleanCanon = candidate.canonicalName.trim().lowercase(Locale.US)
+                            val alreadyExists = (cleanLast4.isNotBlank() && cleanLast4 in existingLast4s) ||
+                                (cleanCanon.isNotBlank() && cleanCanon in existingCanonicals)
+                            if (!alreadyExists) {
+                                instToInsert.add(candidate)
+                                if (cleanLast4.isNotBlank()) existingLast4s.add(cleanLast4)
+                                if (cleanCanon.isNotBlank()) existingCanonicals.add(cleanCanon)
+                            }
+                        }
+                        if (instToInsert.isNotEmpty()) {
+                            instrumentRuleDao.insertInstruments(instToInsert)
+                        }
+                    }
 
-            val insertedIds = dao.insertExpenses(entitiesToInsert)
+                    dao.insertExpenses(entitiesToInsert)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw VaultSaveException(e)
+            }
             val successfulInserts = insertedIds.count { it != -1L }
 
             // Commit SharedPreferences only after all DB inserts succeed.
-            parsedCurrency?.let { preferences.currency = it }
-            parsedSalary?.let { preferences.monthlySalary = it }
-            parsedBudget?.let { preferences.monthlyBudget = it }
-            parsedSavingsGoal?.let { preferences.savingsGoal = it }
-            parsedBlacklisted.forEach { preferences.blacklistMerchant(it) }
-            parsedCategoryLimits.forEach { (cat, limit) -> preferences.setCategoryLimit(cat, limit) }
+            preferences.restoreVaultSettings(
+                parsedCurrency, parsedSalary, parsedBudget, parsedSavingsGoal, parsedBlacklisted, parsedCategoryLimits
+            )
 
             Result.success(successfulInserts)
         } catch (e: javax.crypto.AEADBadTagException) {
