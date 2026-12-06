@@ -149,7 +149,7 @@ fun RecurringCommitmentsSheet(
                                 Icon(
                                     imageVector = Icons.Default.EventRepeat,
                                     contentDescription = null,
-                                    tint = SavioEmerald,
+                                    tint = com.example.ui.theme.SavioAccentText,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -172,7 +172,7 @@ fun RecurringCommitmentsSheet(
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(GlassCardBg)
                     ) {
@@ -304,7 +304,7 @@ fun RecurringCommitmentsSheet(
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = SavioEmerald,
+                                tint = com.example.ui.theme.SavioAccentText,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -588,7 +588,7 @@ private fun RecurringBillItemCard(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = SavioEmerald,
+                                color = com.example.ui.theme.SavioAccentText,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -630,7 +630,7 @@ private fun RecurringBillItemCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     IconButton(
                         onClick = { onRemoveRecurringBill(bill.merchant) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,

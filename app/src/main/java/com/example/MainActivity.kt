@@ -32,6 +32,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -151,15 +158,22 @@ class MainActivity : FragmentActivity() {
         handleIntent(intent)
 
         setContent {
-            MyApplicationTheme {
-                val viewModel: ExpenseViewModel = viewModel(
-                    factory = ExpenseViewModel.Factory(
-                        application = app,
-                        repository = app.repository,
-                        preferences = app.preferences
-                    )
+            val viewModel: ExpenseViewModel = viewModel(
+                factory = ExpenseViewModel.Factory(
+                    application = app,
+                    repository = app.repository,
+                    preferences = app.preferences
                 )
+            )
+            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val isDarkTheme = when (themeMode) {
+                com.example.ui.theme.SavioThemeMode.SYSTEM -> systemDark
+                com.example.ui.theme.SavioThemeMode.DARK -> true
+                com.example.ui.theme.SavioThemeMode.LIGHT -> false
+            }
 
+            MyApplicationTheme(darkTheme = isDarkTheme) {
                 SpendTrackerScreen(
                     viewModel = viewModel,
                     manualAddTrigger = manualAddTrigger,
@@ -355,13 +369,13 @@ fun SpendTrackerScreen(
                             instrumentRuleDao = app.database.instrumentRuleDao()
                         )
                         if (res.isSuccess) {
-                            snackbarHostState.showSnackbar("Vault backup saved! (${res.getOrNull()} transactions encrypted)")
+                            snackbarHostState.showSnackbar("Vault backup saved (${res.getOrNull()} transactions encrypted).")
                         } else {
-                            snackbarHostState.showSnackbar("Backup failed: ${res.exceptionOrNull()?.message}")
+                            snackbarHostState.showSnackbar("Could not create vault backup. Check storage space and try again.")
                         }
                     }
-                } catch (e: Exception) {
-                    snackbarHostState.showSnackbar("Error exporting backup: ${e.localizedMessage}")
+                } catch (_: Exception) {
+                    snackbarHostState.showSnackbar("Could not save backup file. Choose another folder and try again.")
                 } finally {
                     pendingBackupPassphrase = ""
                 }
@@ -391,13 +405,13 @@ fun SpendTrackerScreen(
                         )
                         if (res.isSuccess) {
                             viewModel.refreshPreferencesFromStore()
-                            snackbarHostState.showSnackbar("Successfully restored ${res.getOrNull()} expenditures!")
+                            snackbarHostState.showSnackbar("Restored ${res.getOrNull()} transactions from vault.")
                         } else {
-                            snackbarHostState.showSnackbar("Restore failed: ${res.exceptionOrNull()?.message}")
+                            snackbarHostState.showSnackbar("Could not unlock vault. Check your passphrase and file, then try again.")
                         }
                     }
-                } catch (e: Exception) {
-                    snackbarHostState.showSnackbar("Error reading file: ${e.localizedMessage}")
+                } catch (_: Exception) {
+                    snackbarHostState.showSnackbar("Could not read backup file. Pick a valid .savior vault and try again.")
                 } finally {
                     pendingRestorePassphrase = ""
                 }
@@ -572,7 +586,7 @@ fun SpendTrackerScreen(
         } catch (e: Exception) {
             AppSecurityManager.onActivityResultCompleted()
             coroutineScope.launch {
-                snackbarHostState.showSnackbar("Could not request permissions: ${e.localizedMessage}")
+                snackbarHostState.showSnackbar("Could not open permission prompt. Grant SMS access in Android Settings.")
             }
         }
     }
@@ -592,18 +606,40 @@ fun SpendTrackerScreen(
     // dark Banknote Forest on Splash, Privacy Unlock, Dashboard, and Settings -> light (white) status icons; Warm Ivory elsewhere -> dark status icons.
     val localView = androidx.compose.ui.platform.LocalView.current
     val isDarkTopSurface = currentTab == SavioScreenTab.DASHBOARD || currentTab == SavioScreenTab.SETTINGS
+    val isDarkSystem = androidx.compose.foundation.isSystemInDarkTheme()
+    val currentThemeModeForBars by viewModel.themeMode.collectAsStateWithLifecycle()
+    val isAppDark = when (currentThemeModeForBars) {
+        com.example.ui.theme.SavioThemeMode.SYSTEM -> isDarkSystem
+        com.example.ui.theme.SavioThemeMode.DARK -> true
+        com.example.ui.theme.SavioThemeMode.LIGHT -> false
+    }
     androidx.compose.runtime.SideEffect {
         val window = (context as? android.app.Activity)?.window
         if (window != null && !localView.isInEditMode) {
             androidx.core.view.WindowCompat.getInsetsController(window, localView).isAppearanceLightStatusBars =
-                !showLaunchSplash && !isBiometricOverlayVisible && !isDarkTopSurface
+                !isAppDark && !showLaunchSplash && !isBiometricOverlayVisible && !isDarkTopSurface
         }
     }
 
     // Shared TransactionItemCard callbacks across Dashboard and Analytics so neither tab drifts
-    val sharedCardActions = remember(viewModel) {
+    val sharedCardActions = remember(viewModel, coroutineScope, snackbarHostState) {
         TransactionCardActions(
-            onDelete = { viewModel.deleteExpense(it) },
+            onDelete = { expenseId ->
+                viewModel.getExpensesByIds(listOf(expenseId)) { deletedItems ->
+                    viewModel.deleteExpense(expenseId)
+                    if (deletedItems.isNotEmpty()) {
+                        coroutineScope.launch {
+                            val result = snackbarHostState.showSnackbar(
+                                message = "Transaction deleted",
+                                actionLabel = "Undo"
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.restoreExpenses(deletedItems)
+                            }
+                        }
+                    }
+                }
+            },
             onAssignCategory = { target -> assignCategoryTargetExpense = target },
             onToggleBlacklist = { merchant -> viewModel.toggleBlacklistMerchant(merchant) },
             onToggleExclude = { id, isEx -> viewModel.toggleExcludeExpense(id, isEx) },
@@ -623,19 +659,35 @@ fun SpendTrackerScreen(
         viewModel.setTab(SavioScreenTab.DASHBOARD)
     }
 
+    val isExpandedWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .background(GlassBackground),
+            .background(MaterialTheme.colorScheme.background)
+            .displayCutoutPadding(),
         contentWindowInsets = WindowInsets(0.dp),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            val barContainerColor = if (isDarkTopSurface) com.example.ui.theme.SavioForestBg else GlassBackground
-            val barTextColor = if (isDarkTopSurface) com.example.ui.theme.SavioForestInk else SavioSlateDark
-            val barAccentColor = if (isDarkTopSurface) com.example.ui.theme.SavioPistachio else SavioEmerald
+            val barContainerColor = if (isDarkTopSurface) com.example.ui.theme.SavioForestBg else MaterialTheme.colorScheme.background
+            val barTextColor = if (isDarkTopSurface) com.example.ui.theme.SavioForestInk else MaterialTheme.colorScheme.onBackground
+            val barAccentColor = if (isDarkTopSurface) com.example.ui.theme.SavioPistachio else MaterialTheme.colorScheme.primary
 
             CenterAlignedTopAppBar(
-                navigationIcon = {},
+                navigationIcon = {
+                    if (currentTab == SavioScreenTab.SETTINGS) {
+                        IconButton(
+                            onClick = { viewModel.setTab(SavioScreenTab.DASHBOARD) },
+                            modifier = Modifier.testTag("settings_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = barTextColor
+                            )
+                        }
+                    }
+                },
                 title = {
                     Text(
                         text = buildAnnotatedString {
@@ -682,26 +734,18 @@ fun SpendTrackerScreen(
                         )
                     }
 
-                    // Settings Button ONLY in header (toggles back when on settings)
-                    IconButton(
-                        onClick = {
-                            if (currentTab == SavioScreenTab.SETTINGS) {
-                                viewModel.setTab(SavioScreenTab.DASHBOARD)
-                            } else {
-                                viewModel.setTab(SavioScreenTab.SETTINGS)
-                            }
-                        },
-                        modifier = Modifier.testTag("open_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = if (currentTab == SavioScreenTab.SETTINGS) {
-                                Icons.AutoMirrored.Filled.ArrowBack
-                            } else {
-                                Icons.Default.Settings
-                            },
-                            contentDescription = "Settings",
-                            tint = barTextColor
-                        )
+                    // Settings Button in header (hidden when already on Settings; Back lives in navigationIcon)
+                    if (currentTab != SavioScreenTab.SETTINGS) {
+                        IconButton(
+                            onClick = { viewModel.setTab(SavioScreenTab.SETTINGS) },
+                            modifier = Modifier.testTag("open_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = "Settings",
+                                tint = barTextColor
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -710,13 +754,60 @@ fun SpendTrackerScreen(
             )
         },
         bottomBar = {
-            SavioFloatingBottomBar(
-                currentTab = currentTab,
-                onSelectTab = { viewModel.setTab(it) },
-                onAddTransaction = { showManualAddDialog = true }
-            )
+            if (!isExpandedWidth) {
+                SavioFloatingBottomBar(
+                    currentTab = currentTab,
+                    onSelectTab = { viewModel.setTab(it) },
+                    onAddTransaction = { showManualAddDialog = true }
+                )
+            }
         }
     ) { innerPadding ->
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (isExpandedWidth) {
+                androidx.compose.material3.NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.padding(top = innerPadding.calculateTopPadding()),
+                    header = {
+                        androidx.compose.material3.FloatingActionButton(
+                            onClick = { showManualAddDialog = true },
+                            containerColor = SavioEmerald,
+                            contentColor = com.example.ui.theme.SavioOnAccent,
+                            modifier = Modifier.testTag("open_manual_add_fab")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add Cash Expense")
+                        }
+                    }
+                ) {
+                    androidx.compose.material3.NavigationRailItem(
+                        selected = currentTab == SavioScreenTab.DASHBOARD,
+                        onClick = { viewModel.setTab(SavioScreenTab.DASHBOARD) },
+                        icon = { Icon(Icons.Default.Dashboard, contentDescription = "Ledger") },
+                        label = { Text("Ledger") }
+                    )
+                    androidx.compose.material3.NavigationRailItem(
+                        selected = currentTab == SavioScreenTab.ANALYTICS,
+                        onClick = { viewModel.setTab(SavioScreenTab.ANALYTICS) },
+                        icon = { Icon(Icons.Default.Insights, contentDescription = "Analytics") },
+                        label = { Text("Analytics") }
+                    )
+                    androidx.compose.material3.NavigationRailItem(
+                        selected = currentTab == SavioScreenTab.SETTINGS,
+                        onClick = { viewModel.setTab(SavioScreenTab.SETTINGS) },
+                        icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                        label = { Text("Settings") }
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                val maxContentWidth = if (currentTab == SavioScreenTab.ANALYTICS) 960.dp else 720.dp
+                val contentWidthMod = if (isExpandedWidth) Modifier.widthIn(max = maxContentWidth) else Modifier.fillMaxWidth()
+                Box(modifier = contentWidthMod.fillMaxHeight()) {
         // Main view content switched by tab - cleanly below top app bar without overlap!
         when (currentTab) {
             SavioScreenTab.SETTINGS -> {
@@ -732,6 +823,7 @@ fun SpendTrackerScreen(
                 val isWeeklyDigestEnabled by viewModel.isWeeklyDigestEnabled.collectAsStateWithLifecycle()
                 val trailingMedianSpend by viewModel.trailingMedianSpend.collectAsStateWithLifecycle()
                 val instrumentRules by viewModel.allInstrumentRules.collectAsStateWithLifecycle()
+                val currentThemeMode by viewModel.themeMode.collectAsStateWithLifecycle()
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -739,6 +831,8 @@ fun SpendTrackerScreen(
                 ) {
                     SettingsScreen(
                         currentCurrency = currency,
+                        currentThemeMode = currentThemeMode,
+                        onUpdateThemeMode = { viewModel.setThemeMode(it) },
                         bottomContentPadding = innerPadding.calculateBottomPadding() + 20.dp,
                         currentSalary = monthlySalary,
                         currentSavingsGoal = savingsGoal,
@@ -790,7 +884,7 @@ fun SpendTrackerScreen(
                                 AppSecurityManager.onActivityResultCompleted()
                                 pendingBackupPassphrase = ""
                                 coroutineScope.launch {
-                                    snackbarHostState.showSnackbar("Could not open file picker: ${e.localizedMessage}")
+                                    snackbarHostState.showSnackbar("Could not open file picker. Check device file manager and try again.")
                                 }
                             }
                         },
@@ -803,7 +897,7 @@ fun SpendTrackerScreen(
                                 AppSecurityManager.onActivityResultCompleted()
                                 pendingRestorePassphrase = ""
                                 coroutineScope.launch {
-                                    snackbarHostState.showSnackbar("Could not open file picker: ${e.localizedMessage}")
+                                    snackbarHostState.showSnackbar("Could not open file picker. Check device file manager and try again.")
                                 }
                             }
                         },
@@ -818,9 +912,9 @@ fun SpendTrackerScreen(
                                     instrumentRuleDao = app.database.instrumentRuleDao()
                                 )
                                 if (res.isSuccess) {
-                                    snackbarHostState.showSnackbar("Local vault snapshot created! (${res.getOrNull()?.name})")
+                                    snackbarHostState.showSnackbar("Local snapshot saved.")
                                 } else {
-                                    snackbarHostState.showSnackbar("Snapshot failed: ${res.exceptionOrNull()?.message}")
+                                    snackbarHostState.showSnackbar("Could not create local snapshot. Check storage space and try again.")
                                 }
                             }
                         },
@@ -835,9 +929,9 @@ fun SpendTrackerScreen(
                                     instrumentRuleDao = app.database.instrumentRuleDao()
                                 )
                                 if (res.isSuccess) {
-                                    snackbarHostState.showSnackbar("Successfully restored ${res.getOrNull()} expenditures from latest snapshot!")
+                                    snackbarHostState.showSnackbar("Restored ${res.getOrNull()} transactions from latest snapshot.")
                                 } else {
-                                    snackbarHostState.showSnackbar("Restore snapshot failed: ${res.exceptionOrNull()?.message}")
+                                    snackbarHostState.showSnackbar("Could not restore local snapshot. Exported .savior vaults can still be restored.")
                                 }
                             }
                         }
@@ -1292,6 +1386,9 @@ fun SpendTrackerScreen(
                 }
             }
         }
+            }
+            }
+        }
     }
 
     // Test SMS Simulator Bottom Sheet
@@ -1431,7 +1528,20 @@ fun SpendTrackerScreen(
                         showBulkDeleteConfirmDialog = false
                         isSelectionMode = false
                         selectedExpenseIds = emptySet()
-                        viewModel.deleteExpenses(ids)
+                        viewModel.getExpensesByIds(ids) { deletedItems ->
+                            viewModel.deleteExpenses(ids)
+                            if (deletedItems.isNotEmpty()) {
+                                coroutineScope.launch {
+                                    val result = snackbarHostState.showSnackbar(
+                                        message = "Deleted ${deletedItems.size} transaction${if (deletedItems.size == 1) "" else "s"}",
+                                        actionLabel = "Undo"
+                                    )
+                                    if (result == SnackbarResult.ActionPerformed) {
+                                        viewModel.restoreExpenses(deletedItems)
+                                    }
+                                }
+                            }
+                        }
                     },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = SavioSpendRose)
                 ) {

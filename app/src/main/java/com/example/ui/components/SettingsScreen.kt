@@ -65,6 +65,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -127,7 +129,8 @@ private enum class SettingsSheetType {
     BLACKLIST,
     GUARDRAILS,
     AI,
-    VAULT
+    VAULT,
+    HELP
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -179,6 +182,8 @@ fun SettingsScreen(
     isWeeklyDigestEnabled: Boolean = true,
     onToggleWeeklyDigest: (Boolean) -> Unit = {},
     trailingMedianSpend: Double = 500.0,
+    currentThemeMode: com.example.ui.theme.SavioThemeMode = com.example.ui.theme.SavioThemeMode.SYSTEM,
+    onUpdateThemeMode: (com.example.ui.theme.SavioThemeMode) -> Unit = {},
     bottomContentPadding: Dp = 24.dp,
     modifier: Modifier = Modifier
 ) {
@@ -271,7 +276,7 @@ fun SettingsScreen(
                     ) {
                         SettingsCockpitTile(
                             label = "SMS Capture",
-                            value = if (isIgnoringBattery) "● Doze Protected" else "▲ Needs Doze Fix",
+                            value = if (isIgnoringBattery) "● Background Active" else "▲ Battery Fix Needed",
                             valueColor = if (isIgnoringBattery) SavioPistachio else SavioForestAmberValue,
                             onClick = { launchDozeSettings(context) },
                             modifier = Modifier
@@ -358,7 +363,7 @@ fun SettingsScreen(
                 SettingsHairline()
                 SettingsNavRow(
                     title = "Merchant Rules & Aliases",
-                    subtitle = "100% offline deterministic tagging",
+                    subtitle = "100% offline local tagging rules",
                     trailingText = "${merchantRules.size} ${if (merchantRules.size == 1) "rule" else "rules"}",
                     onClick = { activeSheet = SettingsSheetType.RULES },
                     modifier = Modifier.testTag("merchant_rules_card")
@@ -374,7 +379,7 @@ fun SettingsScreen(
                 SettingsHairline()
                 SettingsNavRow(
                     title = "AI Transaction Intelligence",
-                    subtitle = "Cloud Claude → Gemini Nano → Offline Regex",
+                    subtitle = "Cloud AI → On-device AI → Local rules",
                     trailingBadge = aiShortLabel,
                     trailingBadgePositive = aiEngineTier != AiEngineTier.LOCAL_RULES,
                     onClick = { activeSheet = SettingsSheetType.AI },
@@ -390,16 +395,16 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp)
             ) {
                 SettingsSwitchRow(
-                    title = "Live Status Bar HUD",
+                    title = "Live Status Bar",
                     subtitle = "Ongoing monthly spend & budget pacing",
                     checked = isNotificationActive,
                     onCheckedChange = onToggleNotification
                 )
                 SettingsHairline()
                 SettingsNavRow(
-                    title = "SMS Doze Protection",
-                    subtitle = if (isIgnoringBattery) "Unrestricted background SMS capture" else "Prevent OEM sleep from delaying alerts",
-                    trailingBadge = if (isIgnoringBattery) "Protected" else "Fix",
+                    title = "Background SMS Capture",
+                    subtitle = if (isIgnoringBattery) "Unrestricted background SMS capture" else "Prevent battery saver from delaying bank SMS alerts",
+                    trailingBadge = if (isIgnoringBattery) "Active" else "Fix",
                     trailingBadgePositive = isIgnoringBattery,
                     trailingBadgeWarning = !isIgnoringBattery,
                     showChevron = !isIgnoringBattery,
@@ -467,6 +472,46 @@ fun SettingsScreen(
                     checked = isPrivacyShieldEnabled,
                     onCheckedChange = onTogglePrivacyShield
                 )
+                SettingsHairline()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Appearance",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = SavioSlateDark
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.example.ui.theme.SavioThemeMode.entries.forEach { mode ->
+                            val selected = currentThemeMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = if (selected) SavioEmerald else GlassSurfaceTranslucent,
+                                border = BorderStroke(1.dp, if (selected) SavioEmerald else GlassCardBorder),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .clickable { onUpdateThemeMode(mode) }
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (selected) SavioOnAccent else SavioSlateDark,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -482,6 +527,14 @@ fun SettingsScreen(
                     trailingText = if (isExcelExporting) "Exporting…" else "",
                     onClick = { activeSheet = SettingsSheetType.VAULT },
                     modifier = Modifier.testTag("settings_row_vault")
+                )
+                SettingsHairline()
+                SettingsNavRow(
+                    title = "Help & FAQ",
+                    subtitle = "How local SMS capture, refunds & vaults work",
+                    trailingText = "Guide",
+                    onClick = { activeSheet = SettingsSheetType.HELP },
+                    modifier = Modifier.testTag("settings_row_help")
                 )
                 SettingsHairline()
                 if (confirmClearAll) {
@@ -507,7 +560,7 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, GlassCardBorder),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.height(34.dp)
+                                modifier = Modifier.height(48.dp)
                             ) {
                                 Text("Cancel", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SavioSlateBody)
                             }
@@ -523,7 +576,7 @@ fun SettingsScreen(
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier
-                                    .height(34.dp)
+                                    .height(48.dp)
                                     .testTag("settings_confirm_clear_all")
                             ) {
                                 Text("Erase", fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -706,6 +759,50 @@ fun SettingsScreen(
             )
         }
 
+        SettingsSheetType.HELP -> {
+            SettingsActionSheetScaffold(
+                title = "Help & FAQ",
+                subtitle = "Local-first personal finance, explained",
+                sheetTestTag = "settings_sheet_help",
+                onDismiss = { activeSheet = null }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "How automatic SMS capture works",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = SavioSlateDark
+                    )
+                    Text(
+                        text = "Savior reads bank, UPI, and card SMS messages directly on your phone. Nothing leaves your device unless you opt into an external AI key.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SavioSlateBody
+                    )
+                    SettingsHairline()
+                    Text(
+                        text = "How refunds and reversals are paired",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = SavioSlateDark
+                    )
+                    Text(
+                        text = "Credit SMS messages from merchants are matched to recent debits and deducted from net monthly spend. You can also settle or adjust any refund from a transaction's detail sheet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SavioSlateBody
+                    )
+                    SettingsHairline()
+                    Text(
+                        text = "Encrypted .savior vaults",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = SavioSlateDark
+                    )
+                    Text(
+                        text = "Backups are encrypted with AES-256-GCM using your passphrase (minimum 8 characters). Keep your passphrase safe—Savior cannot recover lost passphrases.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SavioSlateBody
+                    )
+                }
+            }
+        }
+
         null -> Unit
     }
 }
@@ -830,7 +927,9 @@ private fun SettingsGroupBlock(
                 letterSpacing = 0.6.sp
             ),
             color = SavioSlateMuted,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+            modifier = Modifier
+                .padding(start = 4.dp, bottom = 6.dp)
+                .semantics { heading() }
         )
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -1064,7 +1163,7 @@ private fun SettingsActionSheetScaffold(
                     shape = CircleShape,
                     color = GlassSurfaceTranslucent,
                     border = BorderStroke(1.dp, GlassCardBorder),
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     IconButton(onClick = onDismiss) {
                         Icon(
@@ -1116,7 +1215,7 @@ private fun SettingsNumericInlineRow(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 ),
-                color = SavioEmerald
+                color = com.example.ui.theme.SavioAccentText
             )
             Spacer(modifier = Modifier.width(3.dp))
             Box(contentAlignment = Alignment.CenterEnd) {
@@ -1347,7 +1446,7 @@ private fun InlineConfirmDeleteControl(
         IconButton(
             onClick = onRequestDelete,
             modifier = Modifier
-                .size(32.dp)
+                .size(48.dp)
                 .testTag(deleteTag)
         ) {
             Icon(
@@ -1372,10 +1471,15 @@ private fun InstrumentRulesActionSheet(
 
     SettingsActionSheetScaffold(
         title = "Payment Instruments",
-        subtitle = "Tap any card or account to edit last 4 & SMS regex markers",
+        subtitle = "Tap any card or account to edit last 4 digits & SMS markers",
         onDismiss = onDismiss,
         sheetTestTag = "settings_sheet_instruments"
     ) {
+        Text(
+            text = "Tip: Match card SMS by last 4 digits (e.g. 4242) or bank phrase (e.g. HDFC Regalia).",
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+            color = SavioSlateMuted
+        )
         if (instrumentRules.isEmpty()) {
             Text(
                 text = "No custom instruments configured yet. Add one below or tap any unidentified instrument badge.",
@@ -1472,10 +1576,15 @@ private fun MerchantRulesActionSheet(
 
     SettingsActionSheetScaffold(
         title = "Merchant Rules & Aliases",
-        subtitle = "100% offline deterministic SMS auto-categorization",
+        subtitle = "100% offline local SMS auto-categorization",
         onDismiss = onDismiss,
         sheetTestTag = "settings_sheet_rules"
     ) {
+        Text(
+            text = "Tip: Enter a keyword from the bank SMS (e.g. SWIGGY or UBER) to tag and rename future matches.",
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+            color = SavioSlateMuted
+        )
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = GlassCardBg,
@@ -1591,7 +1700,7 @@ private fun MerchantRulesActionSheet(
                                 Text(
                                     text = rule.assignedCategory,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                                    color = SavioEmerald
+                                    color = com.example.ui.theme.SavioAccentText
                                 )
                             }
                             InlineConfirmDeleteControl(
@@ -1690,7 +1799,7 @@ private fun BlacklistActionSheet(
                                 color = SavioSlateDark
                             )
                             TextButton(onClick = { onRemove(merchant) }) {
-                                Text("Remove", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SavioEmerald)
+                                Text("Remove", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.SavioAccentText)
                             }
                         }
                     }
@@ -1831,7 +1940,7 @@ private fun AiEngineActionSheet(
             visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
                 TextButton(onClick = { showKey = !showKey }) {
-                    Text(if (showKey) "Hide" else "Show", fontSize = 12.sp, color = SavioEmerald)
+                    Text(if (showKey) "Hide" else "Show", fontSize = 12.sp, color = com.example.ui.theme.SavioAccentText)
                 }
             },
             singleLine = true,
@@ -1846,7 +1955,7 @@ private fun AiEngineActionSheet(
             Column {
                 Text(text = msg, style = MaterialTheme.typography.bodySmall, color = SavioSlateMuted)
                 TextButton(onClick = { com.example.ai.CloudRetryControl.retry() }) {
-                    Text("Retry Cloud AI on next SMS", color = SavioEmerald, fontWeight = FontWeight.Bold)
+                    Text("Retry Cloud AI on next SMS", color = com.example.ui.theme.SavioAccentText, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1905,7 +2014,7 @@ private fun VaultDataActionSheet(
                 visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     TextButton(onClick = { showPassphrase = !showPassphrase }) {
-                        Text(if (showPassphrase) "Hide" else "Show", fontSize = 12.sp, color = SavioEmerald)
+                        Text(if (showPassphrase) "Hide" else "Show", fontSize = 12.sp, color = com.example.ui.theme.SavioAccentText)
                     }
                 },
                 singleLine = true,
@@ -2033,7 +2142,7 @@ private fun VaultDataActionSheet(
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                         modifier = Modifier.height(34.dp)
                                     ) {
-                                        Text("Restore", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = SavioEmerald)
+                                        Text("Restore", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.SavioAccentText)
                                     }
                                 }
                             }

@@ -71,17 +71,7 @@ fun SavioFloatingBottomBar(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val isReducedMotion = remember(context) {
-        try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) == 0f
-        } catch (_: Exception) {
-            false
-        }
-    }
+    val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
 
     // Track last active primary tab so indicator fades cleanly in place when visiting Settings
     var lastPrimaryIndex by remember { mutableIntStateOf(if (currentTab == SavioScreenTab.ANALYTICS) 1 else 0) }
@@ -174,7 +164,7 @@ fun SavioFloatingBottomBar(
                         FloatingNavTabItem(
                             icon = Icons.Default.Dashboard,
                             label = "Ledger",
-                            contentDescription = "Dashboard",
+                            contentDescription = "Ledger",
                             isSelected = currentTab == SavioScreenTab.DASHBOARD,
                             isReducedMotion = isReducedMotion,
                             onClick = { onSelectTab(SavioScreenTab.DASHBOARD) },
@@ -201,7 +191,7 @@ fun SavioFloatingBottomBar(
             // Detached Deep Banknote Forest Satellite Add FAB
             Surface(
                 shape = CircleShape,
-                color = SavioEmerald,
+                color = com.example.ui.theme.SavioAccentText,
                 shadowElevation = 8.dp,
                 tonalElevation = 0.dp,
                 modifier = Modifier

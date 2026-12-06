@@ -61,6 +61,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -177,11 +179,12 @@ fun SpendBreakupPieChartCard(
     val categoriesTotal = remember(grouped) { grouped.sumOf { it.second.first } }
     val sliceBaseTotal = if (categoriesTotal > 0.0) categoriesTotal else totalSpent
 
-    val slices = remember(grouped, sliceBaseTotal, categoryLimits) {
+    val uncategorizedSliceColor = SavioSlateSubtle
+    val slices = remember(grouped, sliceBaseTotal, categoryLimits, uncategorizedSliceColor) {
         grouped.mapIndexed { index, (cat, pair) ->
             val (amt, count) = pair
             val color = if (cat.equals("Uncategorized", ignoreCase = true)) {
-                SavioSlateSubtle
+                uncategorizedSliceColor
             } else {
                 PiePalette[index % PiePalette.size]
             }
@@ -234,14 +237,19 @@ fun SpendBreakupPieChartCard(
     val activeBounds = selectedBounds ?: arcBounds.firstOrNull()
     val hasExplicitSelection = selectedBounds != null
 
+    val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
     // Initial circular draw-in animation
-    val chartSweepProgress = remember { Animatable(0f) }
-    LaunchedEffect(validExpenses) {
-        chartSweepProgress.snapTo(0f)
-        chartSweepProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 760, easing = FastOutSlowInEasing)
-        )
+    val chartSweepProgress = remember { Animatable(if (isReducedMotion) 1f else 0f) }
+    LaunchedEffect(validExpenses, isReducedMotion) {
+        if (isReducedMotion) {
+            chartSweepProgress.snapTo(1f)
+        } else {
+            chartSweepProgress.snapTo(0f)
+            chartSweepProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 760, easing = FastOutSlowInEasing)
+            )
+        }
     }
 
     // Smooth circular selector arc that glides along the shortest angular path around the ring
@@ -257,6 +265,13 @@ fun SpendBreakupPieChartCard(
         if (delta > 180f) delta -= 360f
         if (delta < -180f) delta += 360f
         val destinationStart = selectorStartAngle.value + delta
+
+        if (isReducedMotion) {
+            selectorStartAngle.snapTo(destinationStart)
+            selectorSweepAngle.snapTo(target.drawSweepAngle)
+            selectorElevationAlpha.snapTo(if (hasExplicitSelection) 1f else 0f)
+            return@LaunchedEffect
+        }
 
         launch {
             selectorStartAngle.animateTo(
@@ -399,7 +414,7 @@ fun SpendBreakupPieChartCard(
                                     fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = SavioEmerald,
+                                color = com.example.ui.theme.SavioAccentText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -437,10 +452,18 @@ fun SpendBreakupPieChartCard(
                     .height(202.dp),
                 contentAlignment = Alignment.Center
             ) {
+                val pieSummary = remember(slices, totalSpent, currency) {
+                    val top = slices.take(3).joinToString(", ") {
+                        "${it.category} ${it.percentage.toInt()}%"
+                    }
+                    "Spend breakup chart, total $currency${numberFormatter.format(totalSpent)}. Top categories: $top"
+                }
+                val baseRingColor = GlassBackgroundMesh
                 Canvas(
                     modifier = Modifier
                         .size(194.dp)
                         .testTag("pie_chart_canvas")
+                        .semantics { contentDescription = pieSummary }
                         .pointerInput(arcBounds) {
                             detectTapGestures { tapOffset ->
                                 val cx = size.width / 2f
@@ -477,7 +500,7 @@ fun SpendBreakupPieChartCard(
 
                     // Subtle warm-stone base ring
                     drawArc(
-                        color = GlassBackgroundMesh,
+                        color = baseRingColor,
                         startAngle = 0f,
                         sweepAngle = 360f,
                         useCenter = false,

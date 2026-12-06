@@ -233,6 +233,10 @@ class ExpensePreferences(context: Context) {
         get() = prefs.getInt(KEY_LOCK_TIMEOUT, 0)
         set(value) = prefs.edit().putInt(KEY_LOCK_TIMEOUT, value).apply()
 
+    var themeMode: String
+        get() = prefs.getString("savio_theme_mode", "system") ?: "system"
+        set(value) = prefs.edit().putString("savio_theme_mode", value).apply()
+
     private fun normalizeMerchantKey(merchant: String): String {
         return merchant.trim().lowercase()
     }

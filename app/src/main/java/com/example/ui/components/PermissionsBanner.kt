@@ -74,6 +74,7 @@ fun ScanInboxButton(
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
     val progress = remember { Animatable(0f) }
     var isHolding by remember { mutableStateOf(false) }
 
@@ -95,10 +96,15 @@ fun ScanInboxButton(
                     var completed = false
                     val animJob = scope.launch {
                         progress.snapTo(0f)
-                        progress.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(durationMillis = 1500, easing = LinearEasing)
-                        )
+                        if (isReducedMotion) {
+                            kotlinx.coroutines.delay(1500)
+                            progress.snapTo(1f)
+                        } else {
+                            progress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 1500, easing = LinearEasing)
+                            )
+                        }
                         completed = true
                     }
                     val up = waitForUpOrCancellation()

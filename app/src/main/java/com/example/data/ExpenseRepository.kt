@@ -174,6 +174,14 @@ class ExpenseRepository(
         }
     }
 
+    suspend fun insertExpenses(expenses: List<ExpenseEntity>) = withContext(Dispatchers.IO) {
+        if (expenses.isEmpty()) return@withContext
+        expenseDao.insertExpenses(expenses)
+        if (preferences.isPersistentNotificationEnabled) {
+            LiveExpenditureNotificationService.updateLiveExpenditure(context)
+        }
+    }
+
     suspend fun resolveUnknownTransfer(
         expenseId: Long,
         isSelf: Boolean,

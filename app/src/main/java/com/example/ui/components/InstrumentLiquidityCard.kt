@@ -143,7 +143,7 @@ fun InstrumentLiquidityCard(
                             Icon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = "Add Rule",
-                                tint = SavioEmerald,
+                                tint = com.example.ui.theme.SavioAccentText,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
@@ -153,7 +153,7 @@ fun InstrumentLiquidityCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp
                                 ),
-                                color = SavioEmerald
+                                color = com.example.ui.theme.SavioAccentText
                             )
                         }
                     }
@@ -193,7 +193,7 @@ fun InstrumentLiquidityCard(
                                     fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = SavioEmerald,
+                                color = com.example.ui.theme.SavioAccentText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)

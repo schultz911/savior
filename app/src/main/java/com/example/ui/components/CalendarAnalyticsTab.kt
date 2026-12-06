@@ -64,6 +64,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -379,12 +381,12 @@ fun CalendarAnalyticsTab(
                                             fontWeight = FontWeight.Bold,
                                             fontFeatureSettings = "tnum"
                                         ),
-                                        color = SavioEmerald
+                                        color = com.example.ui.theme.SavioAccentText
                                     )
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
                                         contentDescription = "Select year",
-                                        tint = SavioEmerald,
+                                        tint = com.example.ui.theme.SavioAccentText,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -426,7 +428,7 @@ fun CalendarAnalyticsTab(
                                                 Icon(
                                                     imageVector = Icons.Default.Check,
                                                     contentDescription = "Selected",
-                                                    tint = SavioEmerald,
+                                                    tint = com.example.ui.theme.SavioAccentText,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                             }
@@ -646,30 +648,21 @@ fun CalendarAnalyticsTab(
             }
         }
 
-        // 3. Intra-Month Daily Spending Velocity & Burn-Down Curve
-        if (burnDownData != null) {
-            item {
-                DailyBurnDownChart(
-                    burnDownData = burnDownData,
-                    currency = currency
-                )
-            }
-        }
-
-        // 4. Category-Wise Spends Card (Delta Table)
+        // 3 & 4. Daily Burn-Down Curve + Category-Wise Spends (2-column Row on >=768dp tablets, stacked on phones)
         item {
+            val isTabletWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 768
             var sortBySpike by remember { mutableStateOf(false) }
             val hasPrevMonthData = prevMonthExpenses.isNotEmpty()
 
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = GlassCardBg),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, GlassCardBorder, RoundedCornerShape(24.dp))
-                    .testTag("category_wise_spends_card")
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
+            val categoryCard: @Composable (Modifier) -> Unit = { cardModifier ->
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = GlassCardBg),
+                    modifier = cardModifier
+                        .border(1.dp, GlassCardBorder, RoundedCornerShape(24.dp))
+                        .testTag("category_wise_spends_card")
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -678,6 +671,7 @@ fun CalendarAnalyticsTab(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Category-Wise Spends",
+                                modifier = Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp
@@ -731,6 +725,35 @@ fun CalendarAnalyticsTab(
                         sortBySpike = sortBySpike,
                         isBlacklistedMerchant = isBlacklistedMerchant
                     )
+                }
+            }
+            }
+
+            if (isTabletWidth && burnDownData != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    DailyBurnDownChart(
+                        burnDownData = burnDownData,
+                        currency = currency,
+                        modifier = Modifier.weight(1f)
+                    )
+                    categoryCard(Modifier.weight(1f))
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    if (burnDownData != null) {
+                        DailyBurnDownChart(
+                            burnDownData = burnDownData,
+                            currency = currency
+                        )
+                    }
+                    categoryCard(Modifier.fillMaxWidth())
                 }
             }
         }
@@ -820,9 +843,12 @@ fun CalendarAnalyticsTab(
                     colors = CardDefaults.cardColors(containerColor = GlassCardBg),
                     border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder)
                 ) {
-                    Box(
-                        modifier = Modifier.padding(24.dp),
-                        contentAlignment = Alignment.Center
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
                             text = "No expenditures found for ${analyticsFilter.label} in ${ExpenseEntity.formatMonthDisplay(selectedMonthKey)}.",
@@ -830,6 +856,15 @@ fun CalendarAnalyticsTab(
                             color = SavioSlateMuted,
                             textAlign = TextAlign.Center
                         )
+                        if (analyticsFilter != ExpenseFilter.ALL) {
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = { analyticsFilter = ExpenseFilter.ALL },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Reset filter", fontWeight = FontWeight.Bold, color = com.example.ui.theme.SavioAccentText)
+                            }
+                        }
                     }
                 }
             }
@@ -1054,9 +1089,14 @@ fun TwelveMonthStackedBarGraph(
                                 } else {
                                     0.05f
                                 }
+                                val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
                                 val animatedFraction by animateFloatAsState(
                                     targetValue = rawFraction,
-                                    animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+                                    animationSpec = if (isReducedMotion) {
+                                        androidx.compose.animation.core.snap()
+                                    } else {
+                                        tween(durationMillis = 380, easing = FastOutSlowInEasing)
+                                    },
                                     label = "div_bar_${monthData.monthKey}"
                                 )
 
@@ -1085,7 +1125,7 @@ fun TwelveMonthStackedBarGraph(
                                     modifier = Modifier
                                         .then(
                                             if (useCompactColumns) Modifier.weight(1f)
-                                            else Modifier.width(36.dp)
+                                            else Modifier.width(48.dp)
                                         )
                                         .fillMaxHeight()
                                         .combinedClickable(

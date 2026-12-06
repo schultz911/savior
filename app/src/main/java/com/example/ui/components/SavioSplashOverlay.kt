@@ -82,56 +82,62 @@ internal fun SplitCanvasLaunchShell(
     val density = LocalDensity.current
     val slideDistancePx = with(density) { 44.dp.toPx() }
 
-    val watermarkScale = remember { Animatable(0.32f) }
-    val watermarkAlpha = remember { Animatable(0f) }
-    val pillProgress = remember { Animatable(0f) }
-    val wordmarkProgress = remember { Animatable(0f) }
-    val subtitleProgress = remember { Animatable(0f) }
-    val sheetProgress = remember { Animatable(0f) }
+    val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
+    val watermarkScale = remember { Animatable(if (isReducedMotion) 1f else 0.32f) }
+    val watermarkAlpha = remember { Animatable(if (isReducedMotion) 0.13f else 0f) }
+    val pillProgress = remember { Animatable(if (isReducedMotion) 1f else 0f) }
+    val wordmarkProgress = remember { Animatable(if (isReducedMotion) 1f else 0f) }
+    val subtitleProgress = remember { Animatable(if (isReducedMotion) 1f else 0f) }
+    val sheetProgress = remember { Animatable(if (isReducedMotion) 1f else 0f) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isReducedMotion) {
+        if (isReducedMotion) {
+            watermarkScale.snapTo(1f)
+            watermarkAlpha.snapTo(0.13f)
+            pillProgress.snapTo(1f)
+            wordmarkProgress.snapTo(1f)
+            subtitleProgress.snapTo(1f)
+            sheetProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
         launch {
             watermarkScale.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 780, easing = WatermarkOvershootEasing)
+                animationSpec = tween(durationMillis = 380, easing = WatermarkOvershootEasing)
             )
         }
         launch {
-            watermarkAlpha.animateTo(
-                targetValue = 0.14f,
-                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
-            )
             watermarkAlpha.animateTo(
                 targetValue = 0.13f,
-                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
             )
         }
         launch {
-            delay(180)
+            delay(80)
             pillProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 480, easing = CrispDecelEasing)
+                animationSpec = tween(durationMillis = 260, easing = CrispDecelEasing)
             )
         }
         launch {
-            delay(180)
+            delay(80)
             sheetProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 580, easing = CrispDecelEasing)
+                animationSpec = tween(durationMillis = 300, easing = CrispDecelEasing)
             )
         }
         launch {
-            delay(200)
+            delay(100)
             wordmarkProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 520, easing = CrispDecelEasing)
+                animationSpec = tween(durationMillis = 280, easing = CrispDecelEasing)
             )
         }
         launch {
-            delay(290)
+            delay(140)
             subtitleProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 520, easing = CrispDecelEasing)
+                animationSpec = tween(durationMillis = 260, easing = CrispDecelEasing)
             )
         }
     }

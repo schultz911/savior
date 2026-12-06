@@ -149,7 +149,7 @@ fun InstrumentEditorSheet(
                     shape = CircleShape,
                     color = GlassSurfaceTranslucent,
                     border = BorderStroke(1.dp, GlassCardBorder),
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     IconButton(onClick = onDismiss) {
                         Icon(
@@ -289,17 +289,17 @@ fun InstrumentEditorSheet(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.5.sp
                                     ),
-                                    color = SavioEmerald
+                                    color = com.example.ui.theme.SavioAccentText
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 IconButton(
                                     onClick = { markerList.removeAt(index) },
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Remove marker",
-                                        tint = SavioEmerald,
+                                        tint = com.example.ui.theme.SavioAccentText,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -398,7 +398,7 @@ fun InstrumentEditorSheet(
                         border = BorderStroke(1.dp, GlassCardBorder),
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .height(48.dp)
                     ) {
                         Text(
                             text = "Cancel",
@@ -420,7 +420,7 @@ fun InstrumentEditorSheet(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .height(48.dp)
                             .testTag("instrument_confirm_delete_button")
                     ) {
                         Text(
@@ -445,7 +445,7 @@ fun InstrumentEditorSheet(
                                 contentColor = SavioSpendRose
                             ),
                             modifier = Modifier
-                                .height(46.dp)
+                                .height(48.dp)
                                 .testTag("instrument_delete_button")
                         ) {
                             Text(
@@ -490,7 +490,7 @@ fun InstrumentEditorSheet(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .height(48.dp)
                             .testTag("instrument_save_button")
                     ) {
                         Text(

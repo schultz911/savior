@@ -236,6 +236,9 @@ class ExpenseViewModel(
     private val _lockTimeoutSeconds = MutableStateFlow(preferences.lockTimeoutSeconds)
     val lockTimeoutSeconds: StateFlow<Int> = _lockTimeoutSeconds.asStateFlow()
 
+    private val _themeMode = MutableStateFlow(com.example.ui.theme.SavioThemeMode.fromPref(preferences.themeMode))
+    val themeMode: StateFlow<com.example.ui.theme.SavioThemeMode> = _themeMode.asStateFlow()
+
     fun isSelf(item: ExpenseEntity): Boolean =
         item.type == ExpenseType.SELF || item.category.equals("Self", ignoreCase = true)
 
@@ -1172,6 +1175,14 @@ class ExpenseViewModel(
         }
     }
 
+    fun restoreExpenses(expenses: List<ExpenseEntity>) {
+        if (expenses.isEmpty()) return
+        viewModelScope.launch {
+            repository.insertExpenses(expenses)
+            _syncFeedback.value = "Restored ${expenses.size} transaction${if (expenses.size == 1) "" else "s"}"
+        }
+    }
+
     fun getExpensesByIds(ids: List<Long>, onResult: (List<ExpenseEntity>) -> Unit) {
         viewModelScope.launch {
             onResult(repository.getExpensesByIds(ids))
@@ -1252,6 +1263,12 @@ class ExpenseViewModel(
             else -> "$seconds seconds"
         }
         _syncFeedback.value = "Lock timeout: $desc"
+    }
+
+    fun setThemeMode(mode: com.example.ui.theme.SavioThemeMode) {
+        preferences.themeMode = mode.prefValue
+        _themeMode.value = mode
+        _syncFeedback.value = "Appearance set to ${mode.label}"
     }
 
     fun setCategoryFilter(category: String?) {

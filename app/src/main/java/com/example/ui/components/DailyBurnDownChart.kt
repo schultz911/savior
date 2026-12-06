@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -108,13 +110,18 @@ fun DailyBurnDownChart(
         ceil(rawMax / step) * step
     }
 
-    val progressAnim = remember { Animatable(0f) }
-    LaunchedEffect(burnDownData) {
-        progressAnim.snapTo(0f)
-        progressAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
-        )
+    val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
+    val progressAnim = remember { Animatable(if (isReducedMotion) 1f else 0f) }
+    LaunchedEffect(burnDownData, isReducedMotion) {
+        if (isReducedMotion) {
+            progressAnim.snapTo(1f)
+        } else {
+            progressAnim.snapTo(0f)
+            progressAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
+            )
+        }
     }
 
     val dashProjection = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
@@ -243,10 +250,21 @@ fun DailyBurnDownChart(
                             .fillMaxWidth()
                             .height(plotHeightDp)
                     ) {
+                        val chartSummary = if (budget > 0.0) {
+                            val pace = if (isOverPaced) "over-paced" else "on track"
+                            "Daily spend trajectory chart, day $currentDay of $daysInMonth, $pace against $currency${numberFormatter.format(budget)} budget"
+                        } else {
+                            "Daily spend trajectory chart, day $currentDay of $daysInMonth"
+                        }
+                        val chartBorderSubtle = GlassCardBorderSubtle
+                        val chartBorder = GlassCardBorder
+                        val chartSubtleInk = SavioSlateSubtle
+                        val chartCardBg = GlassCardBg
                         Canvas(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 4.dp, vertical = 6.dp)
+                                .semantics { contentDescription = chartSummary }
                         ) {
                             val w = size.width
                             val h = size.height
@@ -261,13 +279,13 @@ fun DailyBurnDownChart(
 
                             // Baseline & subtle top guide
                             drawLine(
-                                color = GlassCardBorderSubtle,
+                                color = chartBorderSubtle,
                                 start = Offset(0f, 0f),
                                 end = Offset(w, 0f),
                                 strokeWidth = 1.dp.toPx()
                             )
                             drawLine(
-                                color = GlassCardBorder,
+                                color = chartBorder,
                                 start = Offset(0f, h),
                                 end = Offset(w, h),
                                 strokeWidth = 1.dp.toPx()
@@ -277,14 +295,14 @@ fun DailyBurnDownChart(
                             if (budget > 0.0) {
                                 val budgetY = yOf(budget)
                                 drawLine(
-                                    color = GlassCardBorder,
+                                    color = chartBorder,
                                     start = Offset(0f, budgetY),
                                     end = Offset(w, budgetY),
                                     strokeWidth = 1.2.dp.toPx(),
                                     pathEffect = dashBudget
                                 )
                                 drawLine(
-                                    color = SavioSlateSubtle.copy(alpha = 0.65f),
+                                    color = chartSubtleInk.copy(alpha = 0.65f),
                                     start = Offset(xOf(1), h),
                                     end = Offset(xOf(daysInMonth), budgetY),
                                     strokeWidth = 1.3.dp.toPx(),
@@ -336,7 +354,7 @@ fun DailyBurnDownChart(
                                         pathEffect = dashProjection
                                     )
                                     drawCircle(
-                                        color = GlassCardBg,
+                                        color = chartCardBg,
                                         radius = 4.dp.toPx(),
                                         center = Offset(projX, projY)
                                     )
@@ -379,7 +397,7 @@ fun DailyBurnDownChart(
 
                                 // Ringed active day marker
                                 drawCircle(
-                                    color = GlassCardBg,
+                                    color = chartCardBg,
                                     radius = 5.5.dp.toPx(),
                                     center = Offset(lastX, lastY)
                                 )

@@ -148,7 +148,7 @@ fun SearchFilterBar(
                 if (searchQuery.isNotEmpty()) {
                     IconButton(
                         onClick = { onSearchQueryChange("") },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -165,7 +165,7 @@ fun SearchFilterBar(
                     IconButton(
                         onClick = { onToggleSearchExpanded(!isSearchExpanded) },
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(
                                 if (isSearchExpanded || hasActiveFilters) SavioEmeraldContainer else Color.Transparent
@@ -244,7 +244,17 @@ fun SearchFilterBar(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Amount Brackets & Recurring Filter Row
+                // Row 1: Scope & Type
+                Text(
+                    text = "SCOPE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = SavioSlateMuted
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -252,41 +262,55 @@ fun SearchFilterBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // All-Time Search Scope Pill
                     FilterChip(
                         label = "All-time",
                         isSelected = isGlobalSearch,
                         onClick = { onToggleGlobalSearch(!isGlobalSearch) },
                         icon = Icons.Default.Public
                     )
-
-                    // Recurring Only Pill
                     FilterChip(
                         label = "Recurring Only",
                         isSelected = onlyRecurring,
                         onClick = { onToggleOnlyRecurring(!onlyRecurring) },
                         icon = Icons.Default.EventRepeat
                     )
+                }
 
-                    // Amount Brackets
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Row 2: Amount Brackets
+                Text(
+                    text = "AMOUNT",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = SavioSlateMuted
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     FilterChip(
                         label = "All Amounts",
                         isSelected = selectedAmountRange == AmountRange.ALL,
                         onClick = { onSelectAmountRange(AmountRange.ALL) }
                     )
-
                     FilterChip(
                         label = "< $currency" + "500",
                         isSelected = selectedAmountRange == AmountRange.UNDER_500,
                         onClick = { onSelectAmountRange(AmountRange.UNDER_500) }
                     )
-
                     FilterChip(
                         label = "$currency" + "500 - $currency" + "2K",
                         isSelected = selectedAmountRange == AmountRange.MID_500_2000,
                         onClick = { onSelectAmountRange(AmountRange.MID_500_2000) }
                     )
-
                     FilterChip(
                         label = "> $currency" + "2K",
                         isSelected = selectedAmountRange == AmountRange.OVER_2000,
@@ -296,7 +320,17 @@ fun SearchFilterBar(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Categories Row
+                // Row 3: Categories
+                Text(
+                    text = "CATEGORY",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = SavioSlateMuted
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

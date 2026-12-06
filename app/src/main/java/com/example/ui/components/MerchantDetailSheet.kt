@@ -184,7 +184,7 @@ fun MerchantDetailSheet(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = SavioEmerald
+                                color = com.example.ui.theme.SavioAccentText
                             )
                         }
 
@@ -232,7 +232,7 @@ fun MerchantDetailSheet(
                     shape = CircleShape,
                     color = GlassSurfaceTranslucent,
                     border = BorderStroke(1.dp, GlassCardBorder),
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     IconButton(onClick = onDismiss) {
                         Icon(
@@ -512,6 +512,7 @@ private fun MerchantSparkline(
     lineColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val dotFillColor = GlassCardBg
     Canvas(modifier = modifier) {
         if (points.isEmpty()) return@Canvas
 
@@ -565,7 +566,7 @@ private fun MerchantSparkline(
 
         coordinates.forEach { pt ->
             drawCircle(
-                color = GlassCardBg,
+                color = dotFillColor,
                 radius = 4.dp.toPx(),
                 center = pt
             )

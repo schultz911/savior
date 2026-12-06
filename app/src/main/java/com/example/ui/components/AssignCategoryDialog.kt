@@ -158,7 +158,7 @@ fun AssignCategoryDialog(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = SavioEmerald,
+                                color = com.example.ui.theme.SavioAccentText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -171,7 +171,7 @@ fun AssignCategoryDialog(
                     shape = CircleShape,
                     color = GlassSurfaceTranslucent,
                     border = BorderStroke(1.dp, GlassCardBorder),
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     IconButton(onClick = onDismiss) {
                         Icon(

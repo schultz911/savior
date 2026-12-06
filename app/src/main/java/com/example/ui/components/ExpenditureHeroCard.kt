@@ -79,16 +79,21 @@ fun ExpenditureHeroCard(
         "-${Formatters.formatCurrency(-monthlySavings, currency, 0)}"
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseAlpha"
-    )
+    val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
+    val pulseAlpha = if (isReducedMotion) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseAlpha"
+        ).value
+    }
 
     Column(
         modifier = modifier
@@ -129,20 +134,20 @@ fun ExpenditureHeroCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "HUD Live",
+                            text = "Live bar",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = SavioForestInk
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.NotificationsOff,
-                            contentDescription = "Notification Off",
+                            contentDescription = "Live status bar off",
                             tint = com.example.ui.theme.SavioForestDanger,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "HUD Off",
+                            text = "Bar off",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = com.example.ui.theme.SavioForestDanger
                         )

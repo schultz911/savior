@@ -143,7 +143,7 @@ fun ManualAddExpenseDialog(
                     shape = CircleShape,
                     color = GlassSurfaceTranslucent,
                     border = BorderStroke(1.dp, GlassCardBorder),
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     IconButton(onClick = onDismiss) {
                         Icon(

@@ -7,15 +7,15 @@ import androidx.compose.ui.graphics.Color
 // Deep Indian ₹500 Forest (#0D3B2E) + Warm Ivory Ledger (#FAF9F5)
 // ==========================================
 
-// Core Warm Ivory Canvas & Elevated White Surfaces
-val GlassBackground = Color(0xFFFAF9F5)           // Warm crisp ivory ledger canvas
-val GlassBackgroundMesh = Color(0xFFF3F1EA)       // Soft warm stone deck
-val GlassSurface = Color(0xFFFFFFFF)              // Pure alabaster card
-val GlassSurfaceTranslucent = Color(0xFFF5F3EC)   // Subtle tinted ivory well
-val GlassCardBg = Color(0xFFFFFFFF)               // Primary card surface
-val GlassCardBorder = Color(0xFFEAE7DF)           // Warm sand hairline border
-val GlassCardBorderSubtle = Color(0xFFF0EDE6)     // Ultra-subtle divider
-val GlassPillBg = Color(0xFFE6F3EC)               // Soft botanical pill tint
+// Core Warm Ivory Light Palette Constants
+internal val LightGlassBackground = Color(0xFFFAF9F5)           // Warm crisp ivory ledger canvas
+internal val LightGlassBackgroundMesh = Color(0xFFF3F1EA)       // Soft warm stone deck
+internal val LightGlassSurface = Color(0xFFFFFFFF)              // Pure alabaster card
+internal val LightGlassSurfaceTranslucent = Color(0xFFF5F3EC)   // Subtle tinted ivory well
+internal val LightGlassCardBg = Color(0xFFFFFFFF)               // Primary card surface
+internal val LightGlassCardBorder = Color(0xFFEAE7DF)           // Warm sand hairline border
+internal val LightGlassCardBorderSubtle = Color(0xFFF0EDE6)     // Ultra-subtle divider
+val GlassPillBg = Color(0xFFE6F3EC)                             // Soft botanical pill tint
 
 // Split-Canvas Deep Banknote Forest Top Tokens
 val SavioForestBg = Color(0xFF0D3B2E)             // Deep banknote forest canvas (top half)
@@ -24,26 +24,26 @@ val SavioForestInk = Color(0xFFFAF8F0)            // Warm cream ink on forest
 val SavioForestMuted = Color(0xFFA7D7C5)          // Soft sage label on forest
 val SavioPistachio = Color(0xFF86EFAC)            // Signature pistachio ₹ & positive savings on forest
 
-// Typography & Text Tokens (WCAG AAA on #FAF9F5 / #FFFFFF)
-val SavioSlateDark = Color(0xFF14231C)            // Deep forest-ink headings & titles
-val SavioSlateBody = Color(0xFF334139)            // High-contrast readable body
-val SavioSlateMuted = Color(0xFF6B7770)           // Secondary labels & timestamps
-val SavioSlateSubtle = Color(0xFF949F98)          // Placeholders & subtle captions
+// Typography & Text Light Constants (WCAG AA/AAA on #FAF9F5 / #FFFFFF)
+internal val LightSavioSlateDark = Color(0xFF14231C)            // Deep forest-ink headings & titles
+internal val LightSavioSlateBody = Color(0xFF334139)            // High-contrast readable body
+internal val LightSavioSlateMuted = Color(0xFF59655E)           // Secondary labels & timestamps (5.7:1 on Ivory)
+internal val LightSavioSlateSubtle = Color(0xFF626E67)          // Placeholders & subtle captions (4.8:1 on Ivory)
 val SavioOnAccent = Color(0xFFFAF8F0)             // Warm cream ink on Deep Forest (#0D3B2E)
 
 // Primary Brand & Savings Accent: Deep Banknote Forest
-val SavioEmerald = Color(0xFF0D3B2E)              // Primary brand & active CTA
+val SavioEmerald = Color(0xFF0D3B2E)              // Primary brand & filled CTA background
 val SavioEmeraldLight = Color(0xFF166534)         // Mid botanical green
-val SavioEmeraldContainer = Color(0xFFE8F4EE)     // Soft sage-mint container
+internal val LightSavioEmeraldContainer = Color(0xFFE8F4EE) // Soft sage-mint container
 val SavioEmeraldBorder = Color(0xFFBBDDC9)        // Refined sage border
 
-// Financial Transaction Semantics (Restrained, High Contrast on Ivory)
-val SavioSpendRose = Color(0xFFB91C1C)            // Refined crimson-terracotta for debits
-val SavioSpendRoseBg = Color(0xFFFEF2F2)          // Soft rose-tinted well
+// Financial Transaction Semantics (Light Constants)
+internal val LightSavioSpendRose = Color(0xFFB91C1C)            // Refined crimson-terracotta for debits
+internal val LightSavioSpendRoseBg = Color(0xFFFEF2F2)          // Soft rose-tinted well
 val SavioSpendRoseBorder = Color(0xFFFECACA)      // Hairline rose border
 
-val SavioTransferIndigo = Color(0xFF1D4ED8)       // Crisp royal cobalt for P2P transfers
-val SavioTransferIndigoBg = Color(0xFFEFF6FF)     // Soft cobalt well
+internal val LightSavioTransferIndigo = Color(0xFF1D4ED8)       // Crisp royal cobalt for P2P transfers
+internal val LightSavioTransferIndigoBg = Color(0xFFEFF6FF)     // Soft cobalt well
 val SavioTransferIndigoBorder = Color(0xFFBFDBFE) // Hairline cobalt border
 
 val SavioGoldNotes = Color(0xFFB45309)            // Warm saffron-amber for bills & actions
@@ -78,46 +78,146 @@ val SavioChartPalette = listOf(
 // Blacklisted / Excluded Merchant States
 val SavioBlacklistRed = Color(0xFFB91C1C)
 val SavioBlacklistBg = Color(0xFFFEF2F2)
-val SavioBlacklistMuted = Color(0xFF78827C)
+val SavioBlacklistMuted = Color(0xFF5D6861)       // 5.3:1 on Ivory
 
 // Status & Positive Savings
-val StatusActiveGreen = Color(0xFF15803D)         // Positive savings on ivory
+val StatusActiveGreen = Color(0xFF146C32)         // Positive savings on ivory & emerald container (5.6:1)
+
+// Deep Forest-Charcoal Dark Theme Tokens (preserves #0D3B2E Banknote Forest identity)
+val SavioDarkBackground = Color(0xFF0A1410)       // Deep pine-charcoal ledger canvas
+val SavioDarkSurface = Color(0xFF12211B)          // Elevated forest-charcoal card
+val SavioDarkSurfaceVariant = Color(0xFF192D25)   // Subtle recessed dark well
+val SavioDarkBorder = Color(0xFF253E34)           // Forest hairline border
+val SavioDarkBorderSubtle = Color(0xFF1D3229)     // Ultra-subtle dark divider
+val SavioDarkInk = Color(0xFFF3F7F4)              // Primary crisp off-white ink
+val SavioDarkBody = Color(0xFFC9D8D0)             // High-contrast dark body ink
+val SavioDarkMuted = Color(0xFF94AEA0)            // Secondary labels on dark (>=5.4:1)
+val SavioDarkEmeraldContainer = Color(0xFF143C2E) // Active pill / highlight container on dark
+val SavioDarkSpendRose = Color(0xFFFCA5A5)        // Accessible debit coral on dark
+val SavioDarkSpendRoseBg = Color(0xFF3B1517)      // Recessed debit well on dark
+val SavioDarkTransferCobalt = Color(0xFF93C5FD)   // Accessible transfer blue on dark
+val SavioDarkTransferCobaltBg = Color(0xFF152946) // Recessed transfer well on dark
+
+// ==========================================
+// Theme-Aware Dynamic Surface & Ink Tokens
+// Automatically switch between Warm Ivory Light and Deep Forest-Charcoal Dark
+// ==========================================
+@androidx.compose.runtime.Immutable
+data class SavioColors(
+    val background: Color,
+    val backgroundMesh: Color,
+    val surface: Color,
+    val surfaceTranslucent: Color,
+    val cardBg: Color,
+    val cardBorder: Color,
+    val cardBorderSubtle: Color,
+    val slateDark: Color,
+    val slateBody: Color,
+    val slateMuted: Color,
+    val slateSubtle: Color,
+    val accentText: Color,
+    val emeraldContainer: Color,
+    val spendRose: Color,
+    val spendRoseBg: Color,
+    val transferIndigo: Color,
+    val transferIndigoBg: Color
+)
+
+val LightSavioColors = SavioColors(
+    background = LightGlassBackground,
+    backgroundMesh = LightGlassBackgroundMesh,
+    surface = LightGlassSurface,
+    surfaceTranslucent = LightGlassSurfaceTranslucent,
+    cardBg = LightGlassCardBg,
+    cardBorder = LightGlassCardBorder,
+    cardBorderSubtle = LightGlassCardBorderSubtle,
+    slateDark = LightSavioSlateDark,
+    slateBody = LightSavioSlateBody,
+    slateMuted = LightSavioSlateMuted,
+    slateSubtle = LightSavioSlateSubtle,
+    accentText = SavioEmerald,
+    emeraldContainer = LightSavioEmeraldContainer,
+    spendRose = LightSavioSpendRose,
+    spendRoseBg = LightSavioSpendRoseBg,
+    transferIndigo = LightSavioTransferIndigo,
+    transferIndigoBg = LightSavioTransferIndigoBg
+)
+
+val DarkSavioColors = SavioColors(
+    background = SavioDarkBackground,
+    backgroundMesh = SavioDarkSurface,
+    surface = SavioDarkSurface,
+    surfaceTranslucent = SavioDarkSurfaceVariant,
+    cardBg = SavioDarkSurface,
+    cardBorder = SavioDarkBorder,
+    cardBorderSubtle = SavioDarkBorderSubtle,
+    slateDark = SavioDarkInk,
+    slateBody = SavioDarkBody,
+    slateMuted = SavioDarkMuted,
+    slateSubtle = SavioDarkMuted,
+    accentText = SavioPistachio,
+    emeraldContainer = SavioDarkEmeraldContainer,
+    spendRose = SavioDarkSpendRose,
+    spendRoseBg = SavioDarkSpendRoseBg,
+    transferIndigo = SavioDarkTransferCobalt,
+    transferIndigoBg = SavioDarkTransferCobaltBg
+)
+
+val LocalSavioColors = androidx.compose.runtime.staticCompositionLocalOf { LightSavioColors }
+
+val GlassBackground: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.background
+val GlassBackgroundMesh: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.backgroundMesh
+val GlassSurface: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.surface
+val GlassSurfaceTranslucent: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.surfaceTranslucent
+val GlassCardBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.cardBg
+val GlassCardBorder: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.cardBorder
+val GlassCardBorderSubtle: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.cardBorderSubtle
+val SavioSlateDark: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.slateDark
+val SavioSlateBody: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.slateBody
+val SavioSlateMuted: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.slateMuted
+val SavioSlateSubtle: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.slateSubtle
+val SavioAccentText: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.accentText
+val SavioEmeraldContainer: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.emeraldContainer
+val SavioSpendRose: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.spendRose
+val SavioSpendRoseBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.spendRoseBg
+val SavioTransferIndigo: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.transferIndigo
+val SavioTransferIndigoBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.transferIndigoBg
 
 // ==========================================
 // Aliases for Smooth Compatibility
 // ==========================================
 val BentoPurplePrimary = SavioEmerald
-val BentoPurpleDark = SavioSlateDark
-val BentoLavenderCard = GlassCardBg
-val BentoLavenderContainer = SavioEmeraldContainer
-val BentoLavenderLight = GlassBackgroundMesh
-val BentoCardBg = GlassCardBg
-val BentoCardBorder = GlassCardBorder
-val BentoBorderLight = GlassCardBorderSubtle
+val BentoPurpleDark: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioSlateDark
+val BentoLavenderCard: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = GlassCardBg
+val BentoLavenderContainer: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioEmeraldContainer
+val BentoLavenderLight: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = GlassBackgroundMesh
+val BentoCardBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = GlassCardBg
+val BentoCardBorder: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = GlassCardBorder
+val BentoBorderLight: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = GlassCardBorderSubtle
 val BentoDarkTile = SavioForestBg
 
-val BentoDebitRed = SavioSpendRose
-val BentoDebitRedBg = SavioSpendRoseBg
-val BentoTransferPurple = SavioTransferIndigo
-val BentoTransferPurpleBg = SavioTransferIndigoBg
-val BentoSpendPlum = SavioSpendRose
-val BentoSpendPlumBg = SavioSpendRoseBg
+val BentoDebitRed: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioSpendRose
+val BentoDebitRedBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioSpendRoseBg
+val BentoTransferPurple: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioTransferIndigo
+val BentoTransferPurpleBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioTransferIndigoBg
+val BentoSpendPlum: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioSpendRose
+val BentoSpendPlumBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioSpendRoseBg
 
-val BentoBackgroundLight = GlassBackground
-val BentoSurfaceLight = GlassSurface
-val BentoTextPrimary = SavioSlateDark
-val BentoTextSecondary = SavioSlateBody
-val BentoTextTertiary = SavioSlateMuted
+val BentoBackgroundLight: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = GlassBackground
+val BentoSurfaceLight: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = GlassSurface
+val BentoTextPrimary: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioSlateDark
+val BentoTextSecondary: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioSlateBody
+val BentoTextTertiary: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioSlateMuted
 val BentoPillDark = SavioEmerald
 
-val BentoBackgroundDark = GlassBackground
-val BentoSurfaceDark = GlassSurface
-val BentoSurfaceVariantDark = GlassCardBg
-val BentoTextDarkPrimary = SavioSlateDark
-val BentoTextDarkSecondary = SavioSlateBody
+val BentoBackgroundDark = SavioDarkBackground
+val BentoSurfaceDark = SavioDarkSurface
+val BentoSurfaceVariantDark = SavioDarkSurfaceVariant
+val BentoTextDarkPrimary = SavioDarkInk
+val BentoTextDarkSecondary = SavioDarkBody
 
 val SavioLogoAccent = SavioEmerald
 val SavioSavingsGreen = StatusActiveGreen
-val SavioSavingsGreenBg = SavioEmeraldContainer
-val SavioSpendRed = SavioSpendRose
-val SavioSpendRedBg = SavioSpendRoseBg
+val SavioSavingsGreenBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioEmeraldContainer
+val SavioSpendRed: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioSpendRose
+val SavioSpendRedBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = SavioSpendRoseBg

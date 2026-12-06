@@ -436,7 +436,7 @@ fun TransactionItemCard(
                             bgColor = SavioEmeraldContainer,
                             icon = Icons.Default.CheckCircle,
                             text = "Include in Spend",
-                            tint = SavioEmerald
+                            tint = com.example.ui.theme.SavioAccentText
                         )
                     } else {
                         SwipeActionStyle(
@@ -659,7 +659,7 @@ fun TransactionItemCard(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 10.sp
                                         ),
-                                        color = SavioEmerald,
+                                        color = com.example.ui.theme.SavioAccentText,
                                         maxLines = 1,
                                         softWrap = false,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -718,7 +718,7 @@ fun TransactionItemCard(
                                     fontSize = 10.5.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = SavioEmerald,
+                                color = com.example.ui.theme.SavioAccentText,
                                 modifier = Modifier.clickable { showRefundSettlementDialog = true }
                             )
                         } else if (expense.isPartiallyRefunded) {
@@ -740,7 +740,7 @@ fun TransactionItemCard(
                                     fontSize = 10.5.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = SavioEmerald,
+                                color = com.example.ui.theme.SavioAccentText,
                                 modifier = Modifier.clickable { showRefundSettlementDialog = true }
                             )
                         } else {
@@ -1127,7 +1127,7 @@ private fun TransactionDetailBottomSheet(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp
                                 ),
-                                color = SavioEmerald,
+                                color = com.example.ui.theme.SavioAccentText,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -1180,7 +1180,7 @@ private fun TransactionDetailBottomSheet(
                                 fontSize = 11.5.sp,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = SavioEmerald
+                            color = com.example.ui.theme.SavioAccentText
                         )
                     }
                 }
@@ -1192,7 +1192,7 @@ private fun TransactionDetailBottomSheet(
                     color = GlassBackground,
                     border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable { onDismiss() }
                 ) {
@@ -1366,7 +1366,7 @@ private fun TransactionDetailBottomSheet(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold
                                         ),
-                                        color = SavioEmerald,
+                                        color = com.example.ui.theme.SavioAccentText,
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                     )
                                 }
@@ -1493,7 +1493,7 @@ private fun TransactionDetailBottomSheet(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = SavioEmerald,
+                                    color = com.example.ui.theme.SavioAccentText,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
@@ -1526,7 +1526,7 @@ private fun TransactionDetailBottomSheet(
                         onClick = { confirmDelete = false },
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp),
+                            .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder)
                     ) {
@@ -1544,7 +1544,7 @@ private fun TransactionDetailBottomSheet(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                             .testTag("detail_confirm_delete_button"),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -1568,7 +1568,7 @@ private fun TransactionDetailBottomSheet(
                         onClick = onToggleBlacklist,
                         modifier = Modifier
                             .weight(1.35f)
-                            .height(44.dp),
+                            .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
@@ -1591,7 +1591,7 @@ private fun TransactionDetailBottomSheet(
                         onClick = { confirmDelete = true },
                         modifier = Modifier
                             .weight(0.85f)
-                            .height(44.dp)
+                            .height(48.dp)
                             .testTag("detail_delete_button"),
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, SavioSpendRoseBorder),
@@ -1672,7 +1672,7 @@ private fun TransactionDetailBottomSheet(
                                     editedMerchantName = originalParsedMerchant!!
                                 }
                             ) {
-                                Text("Reset to Original", color = SavioEmerald)
+                                Text("Reset to Original", color = com.example.ui.theme.SavioAccentText)
                             }
                         }
                         TextButton(onClick = { showEditMerchantDialog = false }) {
@@ -1821,7 +1821,7 @@ fun RefundSettlementDialog(
                     shape = CircleShape,
                     color = GlassSurfaceTranslucent,
                     border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     IconButton(onClick = onDismiss) {
                         Icon(
@@ -1861,7 +1861,7 @@ fun RefundSettlementDialog(
                         text = "$effectiveCurrency ",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            color = SavioEmerald
+                            color = com.example.ui.theme.SavioAccentText
                         )
                     )
                 },
@@ -2004,7 +2004,7 @@ fun RefundSettlementDialog(
                                 fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = SavioEmerald
+                            color = com.example.ui.theme.SavioAccentText
                         )
                     }
 
@@ -2064,7 +2064,7 @@ fun RefundSettlementDialog(
                             contentColor = SavioSpendRose
                         ),
                         modifier = Modifier
-                            .height(46.dp)
+                            .height(48.dp)
                             .testTag("refund_clear_button")
                     ) {
                         Text(
@@ -2087,7 +2087,7 @@ fun RefundSettlementDialog(
                     shape = RoundedCornerShape(13.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .height(48.dp)
                         .testTag("refund_apply_button")
                 ) {
                     Text(

@@ -152,7 +152,7 @@ fun TestSmsBottomSheet(
                     color = GlassBackground,
                     border = BorderStroke(1.dp, GlassCardBorder),
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable { onDismiss() }
                 ) {
@@ -275,7 +275,7 @@ fun TestSmsBottomSheet(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SavioEmerald
+                                    color = com.example.ui.theme.SavioAccentText
                                 ),
                                 decorationBox = { innerTextField ->
                                     Box {
@@ -502,7 +502,7 @@ private fun LiveParsedPreviewBlock(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = SavioEmerald
+                            color = com.example.ui.theme.SavioAccentText
                         )
                         Text(
                             text = typeLabel,
@@ -510,7 +510,7 @@ private fun LiveParsedPreviewBlock(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            color = SavioEmerald
+                            color = com.example.ui.theme.SavioAccentText
                         )
                     }
 
