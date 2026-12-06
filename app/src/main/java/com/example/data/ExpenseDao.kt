@@ -58,8 +58,8 @@ interface ExpenseDao {
         SELECT * FROM expenses 
         WHERE timestamp >= :minTimestamp 
         AND timestamp <= :maxTimestamp 
-        AND isReversal = 0 
-        AND LOWER(category) != 'refund'
+        AND isReversal = 0 AND isExcluded = 0 AND amount - refundedAmount >= :amount 
+        AND LOWER(category) NOT IN ('refund', 'reimbursement', 'self', 'credit card bill')
         AND type != 'SELF'
         AND type != 'CREDIT_CARD'
         AND (LENGTH(:merchantKeyword) >= 2 AND (
@@ -82,8 +82,8 @@ interface ExpenseDao {
         SELECT * FROM expenses 
         WHERE timestamp >= :minTimestamp 
           AND timestamp <= :maxTimestamp 
-          AND isReversal = 0 
-          AND LOWER(category) != 'refund'
+          AND isReversal = 0 AND isExcluded = 0 AND amount - refundedAmount >= :amount 
+          AND LOWER(category) NOT IN ('refund', 'reimbursement', 'self', 'credit card bill')
           AND type != 'SELF'
           AND type != 'CREDIT_CARD'
           AND ABS(amount - :amount) < 0.01
@@ -101,8 +101,9 @@ interface ExpenseDao {
         WHERE isReversal = 1 
           AND ABS(amount - :amount) < 0.01 
           AND (
-            (rawBody = :rawBody AND LENGTH(:rawBody) > 5)
-            OR (timestamp >= :minTimestamp AND timestamp <= :maxTimestamp AND (sender = :sender OR LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:merchant))))
+            rawBody = :rawBody AND LENGTH(:rawBody) > 5
+            AND timestamp BETWEEN :minTimestamp AND :maxTimestamp
+            AND (sender = :sender OR LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:merchant)))
           )
     """)
     suspend fun existsRefundDuplicate(

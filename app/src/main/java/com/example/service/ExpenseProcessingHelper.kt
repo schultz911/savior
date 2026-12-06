@@ -1,6 +1,7 @@
 package com.example.service
 
 import android.content.Context
+import androidx.room.withTransaction
 import android.util.Log
 import com.example.SpendTrackerApplication
 import com.example.ai.AiCoreCategorizer
@@ -240,112 +241,107 @@ object ExpenseProcessingHelper {
         val dao = app.database.expenseDao()
         val prefs = app.preferences
 
-        // 1. Fast-path smsId deduplication — skip if this SMS ID was already ingested
-        if (smsId > 0L && dao.existsBySmsId(smsId)) {
-            Log.d(TAG, "Fast-path smsId dedup in handleRefund: smsId=$smsId already stored, skipping.")
-            return@withContext null
-        }
+        val resultExpense = app.database.withTransaction {
+            // 1. Fast-path smsId deduplication — skip if this SMS ID was already ingested
+            if (smsId > 0L && dao.existsBySmsId(smsId)) {
+                Log.d(TAG, "Fast-path smsId dedup in handleRefund: smsId=$smsId already stored, skipping.")
+                return@withTransaction null
+            }
 
-        // 2. Exact content deduplication
-        val existsExact = dao.existsByContent(sender, timestamp, parsed.amount)
-        if (existsExact) {
-            Log.d(TAG, "Duplicate refund SMS detected by exact content, skipping: sender=$sender, time=$timestamp, amount=${parsed.amount}")
-            return@withContext null
-        }
-
-        // 3. Robust duplicate refund check within a 24-hour window
-        val isDuplicate = dao.existsRefundDuplicate(
-            amount = parsed.amount,
-            rawBody = parsed.rawText,
-            sender = sender,
-            merchant = parsed.title,
-            minTimestamp = timestamp - 86400000L,
-            maxTimestamp = timestamp + 86400000L
-        )
-        if (isDuplicate) {
-            Log.d(TAG, "Duplicate refund detected within 24h window, skipping: amount=${parsed.amount}, merchant=${parsed.title}")
-            return@withContext null
-        }
-
-        // Look back up to 30 days for a matching debit transaction
-        val lookbackMillis = 30L * 24 * 60 * 60 * 1000
-        val minTimestamp = timestamp - lookbackMillis
-        val maxTimestamp = timestamp + 3600000L
-
-        val hasSpecificMerchant = SmsParser.isSpecificMerchant(parsed.title)
-
-        val matching: ExpenseEntity? = if (hasSpecificMerchant) {
-            dao.findMatchingDebitByMerchant(
-                merchantKeyword = parsed.title.trim(),
+            // 3. Robust duplicate refund check within a 24-hour window
+            val isDuplicate = dao.existsRefundDuplicate(
                 amount = parsed.amount,
-                minTimestamp = minTimestamp,
-                maxTimestamp = maxTimestamp
+                rawBody = parsed.rawText,
+                sender = sender,
+                merchant = parsed.title,
+                minTimestamp = timestamp - 86400000L,
+                maxTimestamp = timestamp + 86400000L
             )
-        } else {
-            dao.findMatchingDebitByAmount(
-                amount = parsed.amount,
-                minTimestamp = minTimestamp,
-                maxTimestamp = maxTimestamp
-            )
-        }
+            if (isDuplicate) {
+                Log.d(TAG, "Duplicate refund detected within 24h window, skipping: amount=${parsed.amount}, merchant=${parsed.title}")
+                return@withTransaction null
+            }
 
-        val preferredCurrency = prefs.currency.ifEmpty { parsed.currency }
-        val effectiveMerchant = when {
-            hasSpecificMerchant -> parsed.title.trim()
-            matching != null && SmsParser.isSpecificMerchant(matching.merchantOrRecipient) -> matching.merchantOrRecipient.trim()
-            else -> {
-                val extracted = SmsParser.extractRefundMerchant(parsed.rawText)
-                if (SmsParser.isSpecificMerchant(extracted)) {
-                    extracted
-                } else {
-                    "Refund / Reversal"
+            // Look back up to 30 days for a matching debit transaction
+            val lookbackMillis = 30L * 24 * 60 * 60 * 1000
+            val minTimestamp = timestamp - lookbackMillis
+            val maxTimestamp = timestamp + 3600000L
+
+            val hasSpecificMerchant = SmsParser.isSpecificMerchant(parsed.title)
+
+            val matching: ExpenseEntity? = if (hasSpecificMerchant) {
+                dao.findMatchingDebitByMerchant(
+                    merchantKeyword = parsed.title.trim(),
+                    amount = parsed.amount,
+                    minTimestamp = minTimestamp,
+                    maxTimestamp = maxTimestamp
+                )
+            } else {
+                dao.findMatchingDebitByAmount(
+                    amount = parsed.amount,
+                    minTimestamp = minTimestamp,
+                    maxTimestamp = maxTimestamp
+                )
+            }
+
+            val preferredCurrency = prefs.currency.ifEmpty { parsed.currency }
+            val effectiveMerchant = when {
+                hasSpecificMerchant -> parsed.title.trim()
+                matching != null && SmsParser.isSpecificMerchant(matching.merchantOrRecipient) -> matching.merchantOrRecipient.trim()
+                else -> {
+                    val extracted = SmsParser.extractRefundMerchant(parsed.rawText)
+                    if (SmsParser.isSpecificMerchant(extracted)) {
+                        extracted
+                    } else {
+                        "Refund / Reversal"
+                    }
                 }
             }
-        }
-        val effectiveType = matching?.type ?: com.example.data.ExpenseType.MERCHANT
+            val effectiveType = matching?.type ?: com.example.data.ExpenseType.MERCHANT
 
-        val refundOriginal = when {
-            hasSpecificMerchant -> parsed.title.trim()
-            effectiveMerchant.isNotBlank() -> effectiveMerchant.trim()
-            else -> "Refund / Reversal"
-        }
+            val refundOriginal = when {
+                hasSpecificMerchant -> parsed.title.trim()
+                effectiveMerchant.isNotBlank() -> effectiveMerchant.trim()
+                else -> "Refund / Reversal"
+            }
 
-        val effectiveCategory = if (matching != null && matching.category.isNotBlank() && !matching.category.equals("Refund", ignoreCase = true)) {
-            matching.category
-        } else {
-            "Refund"
-        }
+            val effectiveCategory = if (matching != null && matching.category.isNotBlank() && !matching.category.equals("Refund", ignoreCase = true)) {
+                matching.category
+            } else {
+                "Refund"
+            }
 
-        Log.d(TAG, "Recording refund transaction of ${parsed.amount} from '$effectiveMerchant'")
-        // When a matching debit is found, its refundedAmount is already reduced via applyRefund(),
-        // so mark the settled refund trail row excluded to avoid subtracting the refund twice.
-        val refundEntity = ExpenseEntity(
-            smsId = smsId,
-            amount = parsed.amount,
-            currency = preferredCurrency,
-            type = effectiveType,
-            merchantOrRecipient = effectiveMerchant,
-            originalMerchant = refundOriginal,
-            accountInfo = parsed.accountInfo,
-            category = effectiveCategory,
-            rawBody = parsed.rawText,
-            sender = sender,
-            timestamp = timestamp,
-            refundedAmount = 0.0,
-            isReversal = true,
-            isExcluded = (matching != null)
-        )
-        val id = dao.insertExpense(refundEntity)
-        if (id <= 0L) {
-            Log.d(TAG, "Duplicate refund ignored by Room unique index, skipping applyRefund.")
-            return@withContext null
-        }
-        val resultExpense = refundEntity.copy(id = id)
+            Log.d(TAG, "Recording refund transaction of ${parsed.amount} from '$effectiveMerchant'")
+            // When a matching debit is found, its refundedAmount is already reduced via applyRefund(),
+            // so mark the settled refund trail row excluded to avoid subtracting the refund twice.
+            val refundEntity = ExpenseEntity(
+                smsId = smsId,
+                amount = parsed.amount,
+                currency = preferredCurrency,
+                type = effectiveType,
+                merchantOrRecipient = effectiveMerchant,
+                originalMerchant = refundOriginal,
+                accountInfo = parsed.accountInfo,
+                category = effectiveCategory,
+                rawBody = parsed.rawText,
+                sender = sender,
+                timestamp = timestamp,
+                refundedAmount = 0.0,
+                isReversal = true,
+                isExcluded = (matching != null)
+            )
+            val id = dao.insertExpense(refundEntity)
+            if (id <= 0L) {
+                Log.d(TAG, "Duplicate refund ignored by Room unique index, skipping applyRefund.")
+                return@withTransaction null
+            }
 
-        // If a matching debit was identified, update its refunded amount
-        if (matching != null) {
-            dao.applyRefund(matching.id, parsed.amount)
-        }
+            // If a matching debit was identified, update its refunded amount
+            if (matching != null) {
+                dao.applyRefund(matching.id, parsed.amount)
+            }
+            refundEntity.copy(id = id)
+        } ?: return@withContext null
 
         if (!isBatchSync && prefs.isPersistentNotificationEnabled) {
             LiveExpenditureNotificationService.updateLiveExpenditure(context)
