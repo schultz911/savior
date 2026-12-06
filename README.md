@@ -287,7 +287,8 @@ Android requires a fresh installation because v3 uses a new signing certificate.
 
 1. In v2.5, open Settings and export a portable encrypted vault. Save it in Downloads or another folder outside Savior, and keep the passphrase. Verify the file is present before uninstalling. A device-bound snapshot will be lost when you uninstall.
 2. Uninstall v2.5 and install the signed v3 APK.
-3. Open Settings in v3 and restore the vault before scanning the SMS inbox. Check that your ledger and rules are present. Keep the vault until you have verified the migration.
+3. On the fresh v3 installation, open Settings before scanning the SMS inbox. If the ledger contains only the starter examples, remove them with **Clear All Expenditures**. Skip this step if you have already added real transactions to v3.
+4. Open **Encrypted Vault & Excel Export**, choose **Restore from Vault**, and select the saved file. Confirm your transactions and rules are present before deleting the vault.
 
 Install a downloaded release APK via ADB:
 
