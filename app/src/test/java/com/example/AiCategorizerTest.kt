@@ -308,15 +308,15 @@ class AiCategorizerTest {
   }
 
   @Test
-  fun `test real on-device categorization without test provider`() = runBlocking {
+  fun `local rules work without claiming system inference`() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     try {
       AiCoreCategorizer.testAvailabilityOverride = true
-      AiCoreCategorizer.testInferenceProvider = null // Ensure real production on-device engine executes!
+      AiCoreCategorizer.testInferenceProvider = null
 
       val result = AiCoreCategorizer.categorizeSms(context, "Paid at Blinkit Rs 320", "Blinkit")
       assertEquals("Groceries", result.category)
-      assertTrue(result.isAiClassified)
+      assertFalse(result.isAiClassified)
     } finally {
       AiCoreCategorizer.testAvailabilityOverride = null
       AiCoreCategorizer.testInferenceProvider = null

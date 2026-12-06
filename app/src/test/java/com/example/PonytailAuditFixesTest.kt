@@ -56,6 +56,17 @@ class PonytailAuditFixesTest {
 
     // Finding #1 & #13: Matched refund must NOT be double-deducted from monthly spend
     @Test
+    fun categoryTotalsExcludeBlacklistedPurchasesAndNetUnmatchedRefunds() {
+        val expenses = listOf(
+            ExpenseEntity(amount = 900.0, category = "Shopping", merchantOrRecipient = "Ignored"),
+            ExpenseEntity(amount = 500.0, category = "Shopping", merchantOrRecipient = "Store"),
+            ExpenseEntity(amount = 50.0, category = "Refund", merchantOrRecipient = "Store")
+        )
+        val categories = SpendLedger.categoryBreakdown(expenses, setOf("ignored"))
+        assertEquals(450.0, categories.getValue("Shopping").first, 0.001)
+    }
+
+    @Test
     fun `matched refund is deducted once not twice in SpendLedger`() = runBlocking {
         val dao = app.database.expenseDao()
         val now = System.currentTimeMillis()
