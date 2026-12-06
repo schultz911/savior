@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.example.service.LiveExpenditureNotificationService
 import com.example.sms.SampleSmsData
 import com.example.sms.SmsReader
@@ -384,117 +385,62 @@ class ExpenseRepository(
             inserted != null
         }
 
-    suspend fun syncInbox(onProgress: ((current: Int, total: Int) -> Unit)? = null): Int = withContext(Dispatchers.IO + com.example.ai.CloudRequestSession()) {
-        if (!SmsReader.hasReadSmsPermission(context)) {
-            return@withContext 0
-        }
+    suspend fun syncInbox(onProgress: ((current: Int, total: Int) -> Unit)? = null): Int =
+        scanInbox(replaceCurrentMonth = false, onProgress)
 
-        // Guard against concurrent re-entrant syncs (app relaunch + pull-to-refresh + SmsCatchUpWorker
-        // firing simultaneously all read the same stale lastSyncTimestamp before any writes commit).
+    suspend fun rescanAllInbox(onProgress: ((current: Int, total: Int) -> Unit)? = null): Int =
+        scanInbox(replaceCurrentMonth = true, onProgress)
+
+    private suspend fun scanInbox(
+        replaceCurrentMonth: Boolean,
+        onProgress: ((current: Int, total: Int) -> Unit)?
+    ): Int = withContext(Dispatchers.IO + com.example.ai.CloudRequestSession()) {
+        check(SmsReader.hasReadSmsPermission(context)) { "SMS read permission is required." }
         if (!syncMutex.tryLock()) {
-            return@withContext 0
-        }
-
-        try {
-            val lastSync = preferences.lastSyncTimestamp
-            val isFirstScan = lastSync == 0L
-            val sinceTimestamp = if (isFirstScan) {
-                val cal = java.util.Calendar.getInstance().apply {
-                    set(java.util.Calendar.DAY_OF_MONTH, 1)
-                    set(java.util.Calendar.HOUR_OF_DAY, 0)
-                    set(java.util.Calendar.MINUTE, 0)
-                    set(java.util.Calendar.SECOND, 0)
-                    set(java.util.Calendar.MILLISECOND, 0)
-                }
-                cal.timeInMillis
-            } else {
-                lastSync
-            }
-            val candidateMessages = SmsReader.readCandidateSmsMessages(
-                context = context,
-                sinceTimestamp = sinceTimestamp,
-                limit = Int.MAX_VALUE
-            )
-            var insertedCount = 0
-            val preloadedRules = merchantRuleDao?.getAllRulesSync()
-            val preloadedInstrumentRules = instrumentRuleDao?.getAllInstrumentsSync()
-
-            for ((index, msg) in candidateMessages.withIndex()) {
-                onProgress?.invoke(index + 1, candidateMessages.size)
-
-                // Validate with AI (anthropic/claude-haiku-5.5) to confirm if actually spend/transfer and intelligently enhance
-                val inserted = com.example.service.ExpenseProcessingHelper.processRawSms(
-                    context = context,
-                    rawText = msg.body,
-                    sender = msg.sender,
-                    timestamp = msg.timestamp,
-                    smsId = msg.smsId,
-                    isBatchSync = true,
-                    preloadedRules = preloadedRules,
-                    preloadedInstrumentRules = preloadedInstrumentRules
-                )
-                if (inserted != null) {
-                    insertedCount++
-                }
-            }
-
-            preferences.lastSyncTimestamp = System.currentTimeMillis()
-            if (insertedCount > 0 && preferences.isPersistentNotificationEnabled) {
-                LiveExpenditureNotificationService.updateLiveExpenditure(context)
-            }
-            insertedCount
-        } finally {
-            syncMutex.unlock()
-        }
-    }
-
-    suspend fun rescanAllInbox(onProgress: ((current: Int, total: Int) -> Unit)? = null): Int = withContext(Dispatchers.IO + com.example.ai.CloudRequestSession()) {
-        if (!SmsReader.hasReadSmsPermission(context)) {
-            return@withContext 0
-        }
-        if (!syncMutex.tryLock()) {
+            check(!replaceCurrentMonth) { "An inbox scan is already running." }
             return@withContext 0
         }
         try {
-            clearAll()
-            val cal = java.util.Calendar.getInstance().apply {
+            val scanStartedAt = System.currentTimeMillis()
+            val calendar = java.util.Calendar.getInstance().apply {
+                timeInMillis = scanStartedAt
                 set(java.util.Calendar.DAY_OF_MONTH, 1)
                 set(java.util.Calendar.HOUR_OF_DAY, 0)
                 set(java.util.Calendar.MINUTE, 0)
                 set(java.util.Calendar.SECOND, 0)
                 set(java.util.Calendar.MILLISECOND, 0)
             }
-            val startOfMonthTimestamp = cal.timeInMillis
-            preferences.lastSyncTimestamp = startOfMonthTimestamp
-            val candidateMessages = SmsReader.readCandidateSmsMessages(
-                context = context,
-                sinceTimestamp = startOfMonthTimestamp,
-                limit = Int.MAX_VALUE
-            )
-            var insertedCount = 0
-            val preloadedRules = merchantRuleDao?.getAllRulesSync()
-            val preloadedInstrumentRules = instrumentRuleDao?.getAllInstrumentsSync()
+            val lastSync = preferences.lastSyncTimestamp
+            val sinceTimestamp = if (replaceCurrentMonth || lastSync == 0L) {
+                calendar.timeInMillis
+            } else (lastSync - 60_000L).coerceAtLeast(1L)
+            val messages = SmsReader.readCandidateSmsMessages(context, sinceTimestamp)
+                .sortedBy { it.timestamp }
+            val rules = merchantRuleDao?.getAllRulesSync()
+            val instruments = instrumentRuleDao?.getAllInstrumentsSync()
 
-            for ((index, msg) in candidateMessages.withIndex()) {
-                onProgress?.invoke(index + 1, candidateMessages.size)
-
-                val inserted = com.example.service.ExpenseProcessingHelper.processRawSms(
-                    context = context,
-                    rawText = msg.body,
-                    sender = msg.sender,
-                    timestamp = msg.timestamp,
-                    smsId = msg.smsId,
-                    isBatchSync = true,
-                    preloadedRules = preloadedRules,
-                    preloadedInstrumentRules = preloadedInstrumentRules
-                )
-                if (inserted != null) {
-                    insertedCount++
+            suspend fun importMessages(): Int {
+                var inserted = 0
+                for ((index, message) in messages.withIndex()) {
+                    onProgress?.invoke(index + 1, messages.size)
+                    val result = com.example.service.ExpenseProcessingHelper.processRawSms(
+                        context, message.body, message.sender, message.timestamp, message.smsId,
+                        isBatchSync = true, preloadedRules = rules, preloadedInstrumentRules = instruments
+                    )
+                    if (result != null) inserted++
                 }
+                return inserted
             }
 
-            preferences.lastSyncTimestamp = System.currentTimeMillis()
-            if (preferences.isPersistentNotificationEnabled) {
+            val insertedCount = if (replaceCurrentMonth) {
+                val app = context.applicationContext as com.example.SpendTrackerApplication
+                app.database.withTransaction {
+                    expenseDao.deleteInboxExpensesForMonth(ExpenseEntity.formatMonthKey(scanStartedAt))
+                    importMessages()
+                }
+            } else importMessages()
+            preferences.lastSyncTimestamp = scanStartedAt
+            if ((insertedCount > 0 || replaceCurrentMonth) && preferences.isPersistentNotificationEnabled) {
                 LiveExpenditureNotificationService.updateLiveExpenditure(context)
             }
             insertedCount

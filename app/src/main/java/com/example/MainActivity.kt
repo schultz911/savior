@@ -1671,7 +1671,7 @@ fun SpendTrackerScreen(
             },
             text = {
                 Text(
-                    text = "This will clear all currently stored transactions and re-read SMS messages from the current month. Custom notes and manual cash entries will be reset.\n\nDo you wish to proceed?",
+                    text = "This will replace transactions imported from this month’s SMS inbox. Earlier months and manual entries will be kept.\n\nDo you wish to proceed?",
                     style = MaterialTheme.typography.bodyMedium,
                     color = SavioSlateMuted
                 )

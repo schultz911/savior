@@ -166,6 +166,9 @@ interface ExpenseDao {
     @Query("DELETE FROM expenses WHERE monthKey = :monthKey")
     suspend fun deleteExpensesForMonth(monthKey: String): Int
 
+    @Query("DELETE FROM expenses WHERE monthKey = :monthKey AND smsId > 0")
+    suspend fun deleteInboxExpensesForMonth(monthKey: String)
+
     @Query("DELETE FROM expenses")
     suspend fun clearAll()
 

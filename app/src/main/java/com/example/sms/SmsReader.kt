@@ -2,7 +2,6 @@ package com.example.sms
 
 import android.content.Context
 import android.content.pm.PackageManager
-import android.database.Cursor
 import android.net.Uri
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
@@ -36,9 +35,7 @@ object SmsReader {
      * Reads filtered candidate financial SMS messages from inbox for AI validation & enhancement.
      */
     fun readCandidateSmsMessages(context: Context, sinceTimestamp: Long = 0L, limit: Int = Int.MAX_VALUE): List<RawSmsMessage> {
-        if (!hasReadSmsPermission(context)) {
-            return emptyList()
-        }
+        check(hasReadSmsPermission(context)) { "SMS read permission is required." }
 
         val messages = mutableListOf<RawSmsMessage>()
         val projection = arrayOf(
@@ -58,37 +55,25 @@ object SmsReader {
 
         val sortOrder = "${Telephony.Sms.DATE} DESC"
 
-        var cursor: Cursor? = null
-        try {
-            cursor = context.contentResolver.query(
-                INBOX_URI,
-                projection,
-                selection,
-                selectionArgs,
-                sortOrder
-            )
+        val cursor = checkNotNull(context.contentResolver.query(
+            INBOX_URI, projection, selection, selectionArgs, sortOrder
+        )) { "Could not read the SMS inbox." }
+        cursor.use {
+            val idCol = it.getColumnIndexOrThrow(Telephony.Sms._ID)
+            val addressCol = it.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+            val bodyCol = it.getColumnIndexOrThrow(Telephony.Sms.BODY)
+            val dateCol = it.getColumnIndexOrThrow(Telephony.Sms.DATE)
 
-            cursor?.let {
-                val idCol = it.getColumnIndexOrThrow(Telephony.Sms._ID)
-                val addressCol = it.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
-                val bodyCol = it.getColumnIndexOrThrow(Telephony.Sms.BODY)
-                val dateCol = it.getColumnIndexOrThrow(Telephony.Sms.DATE)
+            while (it.moveToNext() && messages.size < limit) {
+                val smsId = it.getLong(idCol)
+                val sender = it.getString(addressCol) ?: ""
+                val body = it.getString(bodyCol) ?: ""
+                val timestamp = it.getLong(dateCol)
 
-                while (it.moveToNext() && messages.size < limit) {
-                    val smsId = it.getLong(idCol)
-                    val sender = it.getString(addressCol) ?: ""
-                    val body = it.getString(bodyCol) ?: ""
-                    val timestamp = it.getLong(dateCol)
-
-                    if (SmsParser.isCandidateFinancialSms(body, sender)) {
-                        messages.add(RawSmsMessage(smsId, sender, body, timestamp))
-                    }
+                if (SmsParser.isCandidateFinancialSms(body, sender)) {
+                    messages.add(RawSmsMessage(smsId, sender, body, timestamp))
                 }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        } finally {
-            cursor?.close()
         }
 
         return messages
