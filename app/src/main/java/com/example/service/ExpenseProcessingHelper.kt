@@ -16,6 +16,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 object ExpenseProcessingHelper {
+    private val cardPaymentReference = Regex("""(?i)\b(?:UTR|RRN)\s*(?:no\.?\s*)?[:#-]?\s*([A-Z0-9]{10,24})\b""")
+
     private const val TAG = "ExpenseProcessingHelper"
     private const val MAX_PLAUSIBLE_AMOUNT = 10_000_000.0
     private val RAW_NUMBER_REGEX = Regex("""\d[\d,]*(?:\.\d{1,2})?""")
@@ -523,16 +525,6 @@ object ExpenseProcessingHelper {
             }
         }
 
-        // Deduplicate credit card bill repayment SMSs in the same month based on the amount
-        if (isCreditCardPayment) {
-            val monthKey = ExpenseEntity.formatMonthKey(timestamp)
-            val duplicateCount = dao.countCreditCardPaymentsInMonth(monthKey, parsed.amount)
-            if (duplicateCount > 0) {
-                Log.d(TAG, "Deduplicating credit card payment of amount ${parsed.amount} in month $monthKey")
-                return@withContext null
-            }
-        }
-
         val firstParsedMerchant = when {
             parsed.title.isNotBlank() && !parsed.title.equals("Merchant / Payee", ignoreCase = true) && parsed.title.any { it.isLetter() } -> parsed.title.trim()
             effectiveMerchant.isNotBlank() -> effectiveMerchant.trim()
@@ -568,6 +560,17 @@ object ExpenseProcessingHelper {
             if (parsed.rawText.length > 10 && dao.existsByRawBody(
                     parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId
                 )) return@withTransaction -1L
+            val reference = if (isCreditCardPayment) cardPaymentReference.find(parsed.rawText)?.groupValues?.get(1) else null
+            if (reference != null) {
+                val day = 86_400_000L
+                val recent = dao.getExpensesInTimeWindowSync(timestamp - day, timestamp + day, 0)
+                val sourceCurrency = com.example.data.ExchangeRates.code(parsed.currency)
+                if (recent.any {
+                    it.isCreditCardBill && (it.sourceAmount ?: it.amount) == parsed.amount &&
+                        com.example.data.ExchangeRates.code(it.sourceCurrency ?: it.currency) == sourceCurrency &&
+                        cardPaymentReference.find(it.rawBody)?.groupValues?.get(1).equals(reference, ignoreCase = true)
+                }) return@withTransaction -1L
+            }
             dao.insertExpense(entity)
         }
         if (insertedId <= 0L) {

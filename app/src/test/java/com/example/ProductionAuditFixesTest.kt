@@ -18,7 +18,7 @@ import org.robolectric.RuntimeEnvironment
 class ProductionAuditFixesTest {
 
     @Test
-    fun roomMigrations1Through8ExecuteCleanlyOnRealSqliteAndPreserveRows() {
+    fun roomMigrations1Through9ExecuteCleanlyOnRealSqliteAndPreserveRows() {
         val context = RuntimeEnvironment.getApplication()
         val dbName = "migration_verify_test_${System.nanoTime()}.db"
         val config = SupportSQLiteOpenHelper.Configuration.builder(context)
@@ -71,20 +71,22 @@ class ProductionAuditFixesTest {
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
                 AppDatabase.MIGRATION_6_7,
-                AppDatabase.MIGRATION_7_8
+                AppDatabase.MIGRATION_7_8,
+                AppDatabase.MIGRATION_8_9
             )
             for (migration in migrations) {
                 migration.migrate(db)
             }
 
             // Verify v1 row survived with backfilled originalMerchant and defaults
-            db.query("SELECT merchantOrRecipient, originalMerchant, isRecurring, refundedAmount, isExcluded FROM expenses WHERE smsId = 101").use { c ->
+            db.query("SELECT merchantOrRecipient, originalMerchant, isRecurring, refundedAmount, isExcluded, isUserEdited FROM expenses WHERE smsId = 101").use { c ->
                 assertTrue("Expected migrated v1 expense row", c.moveToFirst())
                 assertEquals("Swiggy", c.getString(0))
                 assertEquals("Swiggy", c.getString(1))
                 assertEquals(0, c.getInt(2))
                 assertEquals(0.0, c.getDouble(3), 0.001)
                 assertEquals(0, c.getInt(4))
+                assertEquals(1, c.getInt(5))
             }
 
             // Verify merchant_rules and instrument_rules tables exist and accept inserts

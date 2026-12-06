@@ -21,7 +21,7 @@ Savior (Savio₹) parses transactional SMS messages locally on the user's phone,
 - Monthly and 12-month analytics, daily budget burndown, instrument liquidity breakdown, biometric app lock, and off-main-thread Excel (`.xls`) and encrypted vault export.
 
 ## Capabilities and Constraints
-- Native Android (API 24 to 36), Jetpack Compose, Material 3, Room SQLite DB v8 (preserve schema migrations and `SAV1` vault backward compatibility).
+- Native Android (API 24 to 36), Jetpack Compose, Material 3, Room SQLite DB v9 (preserve schema migrations and `SAV1` vault backward compatibility).
 - `android:allowBackup="false"`, hardware-backed Android Keystore encryption for local snapshots and OpenRouter API key, no broad Android package visibility queries (Play Store compliance), and no raw SMS logging in release builds.
 - Open-source under Apache 2.0; no Play Store monetization, ads, or telemetry SDKs.
 

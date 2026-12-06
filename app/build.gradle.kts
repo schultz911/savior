@@ -20,13 +20,20 @@ android {
   }
 
   signingConfigs {
-    val uploadKeystore = file(System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks")
-    if (uploadKeystore.exists()) {
+    val releaseKeystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    if (releaseKeystorePath != null) {
+      val uploadKeystore = file(releaseKeystorePath)
+      require(uploadKeystore.isFile) { "KEYSTORE_PATH must point to the release keystore." }
+      val releaseStorePassword = System.getenv("STORE_PASSWORD")
+      val releaseKeyPassword = System.getenv("KEY_PASSWORD")
+      require(!releaseStorePassword.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
+        "STORE_PASSWORD and KEY_PASSWORD are required when KEYSTORE_PATH is set."
+      }
       create("release") {
         storeFile = uploadKeystore
-        storePassword = System.getenv("STORE_PASSWORD")
+        storePassword = releaseStorePassword
         keyAlias = "upload"
-        keyPassword = System.getenv("KEY_PASSWORD")
+        keyPassword = releaseKeyPassword
       }
     }
     val localDebugKeystore = file("${rootDir}/debug.keystore")

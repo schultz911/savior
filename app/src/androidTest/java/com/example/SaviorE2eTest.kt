@@ -779,6 +779,7 @@ class SaviorE2eTest {
     fun settingsCockpitAndLedgerIndex_opensSheetsAndTwoStepClearAll() {
         var aiCoreForced = false
         var cleared = false
+        var removedSamples = emptyList<Long>()
 
         composeRule.setContent {
             MyApplicationTheme {
@@ -803,6 +804,11 @@ class SaviorE2eTest {
                     onRemoveBlacklistedMerchant = {},
                     onToggleNotification = {},
                     onClearAll = { cleared = true },
+                    allExpenses = listOf(ExpenseEntity(
+                        id = 77, amount = 12000.0, merchantOrRecipient = "House Rent",
+                        sender = "BANK-ALERT", rawBody = "Auto-tracked SMS record for House Rent (₹12000.0)."
+                    )),
+                    onRemoveSampleExpenses = { removedSamples = it },
                     onNavigateBack = {}
                 )
             }
@@ -819,6 +825,14 @@ class SaviorE2eTest {
         composeRule.onNodeWithTag("toggle_aicore_force").performClick()
         assertTrue(aiCoreForced)
         composeRule.onNodeWithText("Save AI Settings").performClick()
+
+        composeRule.onNodeWithTag("settings_full_window")
+            .performScrollToNode(hasTestTag("settings_row_demo_transactions"))
+        composeRule.onNodeWithText("Review demo transactions").performClick()
+        composeRule.onNodeWithText("Remove demo transactions?").assertIsDisplayed()
+        assertTrue(removedSamples.isEmpty())
+        composeRule.onNodeWithText("Remove demo transactions").performClick()
+        assertEquals(listOf(77L), removedSamples)
 
         // Scroll to Clear All and verify 2-step inline confirmation
         composeRule.onNodeWithTag("settings_full_window")

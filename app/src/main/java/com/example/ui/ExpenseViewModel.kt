@@ -787,11 +787,6 @@ class ExpenseViewModel(
         return if (monthsWithData.isNotEmpty()) monthsWithData else months.takeLast(1)
     }
 
-    init {
-        viewModelScope.launch {
-            repository.importInitialSampleDataIfNeeded()
-        }
-    }
 
     // Pre-normalized lowercase set for instant O(1) blacklist lookups
     val normalizedBlacklistedMerchants: StateFlow<Set<String>> = _blacklistedMerchants

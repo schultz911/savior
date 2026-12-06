@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -132,6 +134,7 @@ fun SettingsScreen(
     onClearAll: () -> Unit,
     onNavigateBack: () -> Unit,
     allExpenses: List<ExpenseEntity> = emptyList(),
+    onRemoveSampleExpenses: (List<Long>) -> Unit = {},
     isBiometricLockEnabled: Boolean = false,
     onToggleBiometricLock: (Boolean) -> Unit = {},
     isPrivacyShieldEnabled: Boolean = false,
@@ -189,6 +192,33 @@ fun SettingsScreen(
 
     var activeSheet by remember { mutableStateOf<SettingsSheetType?>(null) }
     var confirmClearAll by remember { mutableStateOf(false) }
+    val sampleExpenses = remember(allExpenses) {
+        com.example.sms.SampleSmsData.findLegacySamples(allExpenses)
+    }
+    var samplePreview by remember { mutableStateOf<List<ExpenseEntity>>(emptyList()) }
+    if (samplePreview.isNotEmpty()) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { samplePreview = emptyList() },
+            title = { Text("Remove demo transactions?") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 260.dp)) {
+                    items(samplePreview.size) { index ->
+                        val expense = samplePreview[index]
+                        Text("${expense.merchantOrRecipient} · ${expense.currency}${expense.amount} · ${expense.monthKey}")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRemoveSampleExpenses(samplePreview.map { it.id })
+                    samplePreview = emptyList()
+                }) { Text("Remove demo transactions") }
+            },
+            dismissButton = {
+                TextButton(onClick = { samplePreview = emptyList() }) { Text("Cancel") }
+            }
+        )
+    }
 
     val spikeThreshold = (trailingMedianSpend * 4.0).coerceAtLeast(1500.0)
     val activeGuardrailCount = listOf(isVelocityAlertsEnabled, isAnomalyAlertsEnabled, isWeeklyDigestEnabled).count { it }
@@ -512,6 +542,15 @@ fun SettingsScreen(
                     modifier = Modifier.testTag("settings_row_help")
                 )
                 SettingsHairline()
+                if (sampleExpenses.isNotEmpty()) {
+                    SettingsNavRow(
+                        title = "Review demo transactions",
+                        subtitle = "${sampleExpenses.size} transactions from earlier versions",
+                        onClick = { samplePreview = sampleExpenses },
+                        modifier = Modifier.testTag("settings_row_demo_transactions")
+                    )
+                    SettingsHairline()
+                }
                 if (confirmClearAll) {
                     Row(
                         modifier = Modifier

@@ -643,7 +643,8 @@ class LedgerInstrumentAndBackupTest {
       ruleDao = ruleDao
     )
     assertTrue(restoreResult.isSuccess)
-    assertTrue("Restored database must contain original expense", dao.existsBySmsId(uniqueSmsId))
+    assertFalse("Portable restore must not claim an inbox ID on this phone", dao.existsBySmsId(uniqueSmsId))
+    assertTrue(dao.getAllExpensesSync().isNotEmpty())
   }
 
   @Test

@@ -39,8 +39,10 @@ class QueryReadinessTest {
                 ExpenseEntity(smsId = 4, amount = 400.0, refundedAmount = 40.0, monthKey = "2026-12", timestamp = 4),
                 ExpenseEntity(smsId = 5, amount = 40.0, isReversal = true, monthKey = "2026-12", timestamp = 5)
             ))
-            dao.deleteUnsettledInboxExpensesForMonth("2026-12")
-            assertEquals(setOf(0L, 1L, 4L, 5L), dao.getAllExpensesSync().map { it.smsId }.toSet())
+            assertEquals(listOf(2L), dao.getUntouchedInboxExpensesForMonth("2026-12").map { it.smsId })
+            val untouched = dao.getAllExpensesSync().single { it.smsId == 2L }
+            dao.updateMerchantName(untouched.id, "Edited")
+            assertTrue(dao.getUntouchedInboxExpensesForMonth("2026-12").isEmpty())
         } finally { db.close() }
     }
 

@@ -259,7 +259,7 @@ fun PermissionsBanner(
 
             Text(
                 text = if (allGranted) {
-                    "Listening for bank SMS in real time. If you add an OpenRouter key, eligible bank alerts are sent in full. Tap Scan Inbox to sync, or press and hold to replace this month’s SMS entries."
+                    "Listening for bank SMS in real time. If you add an OpenRouter key, eligible bank alerts are sent in full. Tap Scan Inbox to sync, or press and hold to rebuild this month’s untouched SMS entries."
                 } else {
                     "Grant SMS and Notification permissions so the app can automatically detect bank alerts and show your live monthly spend in the status bar."
                 },

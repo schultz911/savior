@@ -169,7 +169,8 @@ object DatabaseBackupHelper {
         preferences: ExpensePreferences,
         ruleDao: MerchantRuleDao? = null,
         allowLegacyWithoutHeader: Boolean = true,
-        instrumentRuleDao: InstrumentRuleDao? = null
+        instrumentRuleDao: InstrumentRuleDao? = null,
+        preserveDeviceSmsIds: Boolean = false
     ): Result<Int> = withContext(Dispatchers.IO) {
         try {
             val decryptedBytes = decryptPayload(inputStream, passphrase, allowLegacyWithoutHeader)
@@ -265,9 +266,10 @@ object DatabaseBackupHelper {
                     ExpenseType.MERCHANT
                 }
                 val ts = obj.getLong("timestamp")
-                entitiesToInsert.add(
+                val restored = com.example.data.ExchangeRates.withLegacySource(
                     ExpenseEntity(
                         smsId = obj.optLong("smsId", 0L),
+                        isUserEdited = true,
                         amount = requireSafeAmount(obj.getDouble("amount"), "amount"),
                         currency = obj.optString("currency", defaultCurrency),
                         type = type,
@@ -288,6 +290,11 @@ object DatabaseBackupHelper {
                         sourceRefundedAmount = if (obj.has("sourceRefundedAmount")) requireSafeAmount(obj.getDouble("sourceRefundedAmount"), "sourceRefundedAmount") else null
                     )
                 )
+                val pendingConversion = restored.sourceAmount == null && restored.sourceCurrency != null
+                val expense = if (pendingConversion) {
+                    com.example.data.ExchangeRates.project(restored, restored.currency, rate = null)
+                } else restored
+                entitiesToInsert.add(if (preserveDeviceSmsIds) expense else expense.copy(smsId = 0L))
             }
 
             val insertedIds = try {
@@ -316,7 +323,13 @@ object DatabaseBackupHelper {
                         }
                     }
 
-                    dao.insertExpenses(entitiesToInsert)
+                    val newExpenses = if (preserveDeviceSmsIds) entitiesToInsert else entitiesToInsert.filterNot {
+                        dao.existsLocalCopyOfVaultExpense(
+                            it.timestamp, it.sender, it.rawBody, it.sourceAmount ?: it.amount,
+                            it.sourceCurrency ?: it.currency
+                        )
+                    }
+                    dao.insertExpenses(newExpenses)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -579,7 +592,7 @@ object DatabaseBackupHelper {
                 migrateLegacySnapshot(latest, getSnapshotsDirectory(context), secret, DEFAULT_SNAPSHOT_PASSPHRASE)
             } else latest
             FileInputStream(verified).use { input ->
-                restoreEncryptedBackup(input, secret, dao, preferences, ruleDao, instrumentRuleDao = instrumentRuleDao)
+                restoreEncryptedBackup(input, secret, dao, preferences, ruleDao, instrumentRuleDao = instrumentRuleDao, preserveDeviceSmsIds = true)
             }
         } catch (e: Exception) {
             Result.failure(e)

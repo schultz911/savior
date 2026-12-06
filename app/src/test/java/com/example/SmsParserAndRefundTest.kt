@@ -31,6 +31,19 @@ class SmsParserAndRefundTest {
   }
 
   @Test
+  fun separateCardPaymentsSurviveWhileMatchingReferencesDeduplicate() = runBlocking {
+    val app = ApplicationProvider.getApplicationContext<SpendTrackerApplication>()
+    val helper = com.example.service.ExpenseProcessingHelper
+    val whenPaid = System.currentTimeMillis()
+    val text = "Payment received of INR 2,500.00 towards your HDFC Credit Card ending 4821. UTR 123456789012"
+    val first = SmsParser.parse(text, "HDFC-CARD")!!
+    assertNotNull(helper.processAndInsertExpense(app, first, "HDFC-CARD", whenPaid, 91001, isBatchSync = true))
+    val second = first.copy(rawText = text.replace("123456789012", "123456789013"))
+    assertNotNull(helper.processAndInsertExpense(app, second, "HDFC-CARD", whenPaid + 1000, 91002, isBatchSync = true))
+    assertNull(helper.processAndInsertExpense(app, first, "HDFC-BANK", whenPaid + 2000, 91003, isBatchSync = true))
+  }
+
+  @Test
   fun `test sms parser debits and spends`() {
     val chaseSms = "Your Chase card ending 4821 was charged $58.40 at WHOLE FOODS on Sep 04."
     val parsedChase = SmsParser.parse(chaseSms, "CHASE-ALERT")
@@ -504,7 +517,7 @@ class SmsParserAndRefundTest {
   }
 
   @Test
-  fun `test backup and restore preserves smsId for fast-path deduplication`() = runBlocking {
+  fun `only same-device restore preserves smsId for fast-path deduplication`() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val app = context as SpendTrackerApplication
     val dao = app.database.expenseDao()
@@ -548,8 +561,27 @@ class SmsParserAndRefundTest {
     )
     assertTrue(restoreResult.isSuccess)
 
-    // Verify smsId is preserved and fast-path dedup works post-restore
-    assertTrue("Restored database must preserve smsId for fast-path deduplication", dao.existsBySmsId(uniqueSmsId))
+    assertFalse(dao.existsBySmsId(uniqueSmsId))
+    assertEquals("Starbucks Coffee", dao.getAllExpensesSync().single().merchantOrRecipient)
+
+    dao.clearAll()
+    assertTrue(com.example.util.DatabaseBackupHelper.restoreEncryptedBackup(
+      inputStream = java.io.ByteArrayInputStream(baos.toByteArray()),
+      passphrase = "test-passphrase-123",
+      dao = dao,
+      preferences = prefs,
+      ruleDao = ruleDao,
+      preserveDeviceSmsIds = true
+    ).isSuccess)
+    assertTrue(dao.existsBySmsId(uniqueSmsId))
+    assertEquals(0, com.example.util.DatabaseBackupHelper.restoreEncryptedBackup(
+      inputStream = java.io.ByteArrayInputStream(baos.toByteArray()),
+      passphrase = "test-passphrase-123",
+      dao = dao,
+      preferences = prefs,
+      ruleDao = ruleDao
+    ).getOrThrow())
+    assertEquals(1, dao.getAllExpensesSync().size)
   }
 
   @Test

@@ -36,12 +36,7 @@ internal class ExchangeRates(context: Context) {
             for (expense in dao.getExpensesNeedingConversion(target)) {
                 if (preferences.currency != target) break
                 // Older builds stored the parsed number under the display label.
-                val legacySource = if (expense.sourceCurrency == null && expense.smsId > 0) {
-                    com.example.sms.SmsParser.parse(expense.rawBody, expense.sender)?.takeIf {
-                        kotlin.math.abs(it.amount - expense.amount) < 0.00000001 && code(it.currency).isNotEmpty()
-                    }?.currency
-                } else null
-                val original = if (legacySource == null) expense else expense.copy(sourceCurrency = legacySource)
+                val original = withLegacySource(expense)
                 val base = code(original.sourceCurrency ?: original.currency)
                 val cacheKey = key(expense.timestamp, base, quote)
                 val rate = if (base == quote) 1.0 else {
@@ -106,6 +101,15 @@ internal class ExchangeRates(context: Context) {
             else -> label.trim().uppercase(Locale.US).takeIf {
                 it.length == 3 && it.all { letter -> letter in 'A'..'Z' }
             }.orEmpty()
+        }
+
+        fun withLegacySource(expense: ExpenseEntity): ExpenseEntity {
+            if (expense.sourceCurrency != null || expense.smsId <= 0) return expense
+            val parsed = com.example.sms.SmsParser.parse(expense.rawBody, expense.sender) ?: return expense
+            val source = code(parsed.currency)
+            return if (kotlin.math.abs(parsed.amount - expense.amount) < 0.00000001 &&
+                source.isNotEmpty() && source != code(expense.currency)
+            ) expense.copy(sourceCurrency = parsed.currency) else expense
         }
 
         fun project(expense: ExpenseEntity, displayCurrency: String, rate: Double?): ExpenseEntity {

@@ -7,7 +7,7 @@ Local-first SMS expense tracker for Android.
 [![Platform](https://img.shields.io/badge/Platform-Android_7.0+_(API_24--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Room](https://img.shields.io/badge/Room_DB-v8_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
+[![Room](https://img.shields.io/badge/Room_DB-v9_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Tests](https://img.shields.io/badge/Tests-147_Unit_+_26_E2E_Passed-brightgreen)](#building-and-testing)
@@ -114,7 +114,7 @@ graph TD
 
     subgraph DataLayer ["3. STORAGE & SECURITY"]
         Rules --> Repo
-        Repo --> RoomDB[(Room SQLite DB v8)]
+        Repo --> RoomDB[(Room SQLite DB v9)]
         Repo --> Prefs[ExpensePreferences]
         RoomDB -. Keystore .- SnapSec[SnapshotSecretStore]
         RoomDB -. Backup/Restore .- Vault[AES-256-GCM Backup Vault]
@@ -156,7 +156,7 @@ Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during bat
 ├─────────────────────────────────────────────────────────────┤
 │   [ Biometric Lock Screen: Fingerprint / Face / PIN ]       │
 ├─────────────────────────────────────────────────────────────┤
-│   Room Database (v8)  │   Device Snapshot Secret            │
+│   Room Database (v9)  │   Device Snapshot Secret            │
 │   (SQLite on Flash)   │   (Android Keystore Hardware Key)   │
 ├───────────────────────┴─────────────────────────────────────┤
 │   Encrypted Vault Export:                                   │
@@ -179,7 +179,7 @@ savior/
 ├── .github/workflows/release.yml          # Tag-triggered signed GitHub Release + SHA256SUMS
 ├── .githooks/pre-commit                   # Local Zero-Hex, Zero-Emoji, and link guardrails
 ├── app/
-│   ├── schemas/                           # Exported Room DB schemas (v8)
+│   ├── schemas/                           # Exported Room DB schemas (v9)
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── AndroidManifest.xml        # Permissions, services, receivers, queries
@@ -188,7 +188,7 @@ savior/
 │   │   │   │   ├── InternalNotificationRouterActivity.kt # Non-exported notification trampoline
 │   │   │   │   ├── SpendTrackerApplication.kt # App lifecycle and WorkManager setup
 │   │   │   │   ├── ai/                    # AICore, OpenRouter client/categorizer, session guard
-│   │   │   │   ├── data/                  # Room v8 DB, entities, DAOs, repository, prefs
+│   │   │   │   ├── data/                  # Room v9 DB, entities, DAOs, repository, prefs
 │   │   │   │   ├── engine/                # SpendLedger and RecurringDetectionEngine
 │   │   │   │   ├── receiver/              # BootReceiver, CategoryActionReceiver, SmsReceiver
 │   │   │   │   ├── security/              # AppSecurityManager and SnapshotSecretStore
@@ -238,7 +238,7 @@ cd savior
 <!-- AUTO-GENERATED: env-vars -->
 | Variable | Required | Description | Example |
 | :--- | :--- | :--- | :--- |
-| `KEYSTORE_PATH` | No | Path to release upload keystore (`app/build.gradle.kts` checks `my-upload-key.jks`, or `debug.keystore` only when `-PallowDebugReleaseSigning=true` is passed). | `/path/to/upload-key.jks` |
+| `KEYSTORE_PATH` | No | Explicit path to the release upload keystore. Requires both signing passwords. | `/path/to/upload-key.jks` |
 | `STORE_PASSWORD` | No | Release keystore password when signing with a custom release keystore. | `your-store-password` |
 | `KEY_PASSWORD` | No | Release key alias (`upload`) password when signing with a custom release keystore. | `your-key-password` |
 <!-- END AUTO-GENERATED: env-vars -->
@@ -257,7 +257,7 @@ OpenRouter API keys can be entered directly inside the app under Settings > AI C
 | Command | Description |
 | :--- | :--- |
 | `./gradlew assembleDebug` | Build debug APK (`app/build/outputs/apk/debug/app-debug.apk`). |
-| `./gradlew assembleRelease` | Build minified, resource-shrunk release APK (`app/build/outputs/apk/release/app-release.apk`). |
+| `./gradlew assembleRelease` | Build a minified, resource-shrunk APK in `app/build/outputs/apk/release/`. Defaults to unsigned. |
 | `./gradlew testDebugUnitTest` | Run all 147 unit and Robolectric tests. |
 | `./gradlew connectedDebugAndroidTest` | Run all 26 Compose instrumented E2E tests on a connected device or emulator. |
 | `./gradlew verifyRoborazziDebug` | Check Roborazzi Compose screenshot regressions. |
@@ -287,7 +287,7 @@ Android requires a fresh installation because v3 uses a new signing certificate.
 
 1. In v2.5, open Settings and export a portable encrypted vault. Save it in Downloads or another folder outside Savior, and keep the passphrase. Verify the file is present before uninstalling. A device-bound snapshot will be lost when you uninstall.
 2. Uninstall v2.5 and install the signed v3 APK.
-3. On the fresh v3 installation, open Settings before scanning the SMS inbox. If the ledger contains only the starter examples, remove them with **Clear All Expenditures**. Skip this step if you have already added real transactions to v3.
+3. On the fresh v3 installation, open Settings before scanning the SMS inbox. Fresh installs start empty. If you previously installed a version that added starter examples, use **Review demo transactions** in Settings to preview and remove identifiable examples.
 4. Open **Encrypted Vault & Excel Export**, choose **Restore from Vault**, and select the saved file. Confirm your transactions and rules are present before deleting the vault.
 
 Install a downloaded release APK via ADB:

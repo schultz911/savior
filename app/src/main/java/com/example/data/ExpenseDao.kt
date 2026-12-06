@@ -56,16 +56,16 @@ interface ExpenseDao {
     @Query("DELETE FROM expenses WHERE id IN (:ids)")
     suspend fun deleteExpensesByIds(ids: List<Long>)
 
-    @Query("UPDATE expenses SET category = :newCategory, type = :newType WHERE id = :id")
+    @Query("UPDATE expenses SET isUserEdited = 1, category = :newCategory, type = :newType WHERE id = :id")
     suspend fun updateCategoryAndType(id: Long, newCategory: String, newType: ExpenseType)
 
-    @Query("UPDATE expenses SET category = :newCategory, type = :newType WHERE LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:merchant))")
+    @Query("UPDATE expenses SET isUserEdited = 1, category = :newCategory, type = :newType WHERE LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:merchant))")
     suspend fun updateCategoryAndTypeForMerchant(merchant: String, newCategory: String, newType: ExpenseType)
 
-    @Query("UPDATE expenses SET merchantOrRecipient = :newMerchant WHERE id = :id")
+    @Query("UPDATE expenses SET isUserEdited = 1, merchantOrRecipient = :newMerchant WHERE id = :id")
     suspend fun updateMerchantName(id: Long, newMerchant: String)
 
-    @Query("UPDATE expenses SET merchantOrRecipient = :newMerchant WHERE LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:oldMerchant))")
+    @Query("UPDATE expenses SET isUserEdited = 1, merchantOrRecipient = :newMerchant WHERE LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:oldMerchant))")
     suspend fun updateMerchantNameForMatching(oldMerchant: String, newMerchant: String)
 
     @Query("SELECT SUM(CASE WHEN amount > refundedAmount THEN amount - refundedAmount ELSE 0.0 END) FROM expenses WHERE monthKey = :monthKey AND category = :category AND isExcluded = 0 AND isReversal = 0 AND type != 'SELF' AND type != 'CREDIT_CARD'")
@@ -155,7 +155,7 @@ interface ExpenseDao {
     @Query("UPDATE expenses SET refundedAmount = MIN(amount, refundedAmount + CASE WHEN sourceAmount > 0 THEN :refundAmount * amount / sourceAmount ELSE :refundAmount END), sourceRefundedAmount = CASE WHEN sourceAmount IS NULL THEN NULL ELSE MIN(sourceAmount, COALESCE(sourceRefundedAmount, 0) + :refundAmount) END WHERE id = :id")
     suspend fun applyRefund(id: Long, refundAmount: Double)
 
-    @Query("UPDATE expenses SET refundedAmount = :refundAmount, sourceRefundedAmount = CASE WHEN sourceAmount > 0 AND amount > 0 THEN :refundAmount * sourceAmount / amount ELSE sourceRefundedAmount END WHERE id = :id")
+    @Query("UPDATE expenses SET isUserEdited = 1, refundedAmount = :refundAmount, sourceRefundedAmount = CASE WHEN sourceAmount > 0 AND amount > 0 THEN :refundAmount * sourceAmount / amount ELSE sourceRefundedAmount END WHERE id = :id")
     suspend fun setRefundedAmount(id: Long, refundAmount: Double)
 
     @Query("SELECT * FROM expenses WHERE timestamp >= :sinceTimestamp ORDER BY timestamp DESC")
@@ -179,19 +179,26 @@ interface ExpenseDao {
     @Query("SELECT COUNT(*) > 0 FROM expenses WHERE rawBody = :rawBody AND sender = :sender AND timestamp >= :minTimestamp AND timestamp <= :maxTimestamp AND (:smsId <= 0 OR smsId <= 0)")
     suspend fun existsByRawBody(rawBody: String, sender: String, minTimestamp: Long, maxTimestamp: Long, smsId: Long = 0): Boolean
 
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM expenses WHERE smsId > 0 AND timestamp = :timestamp
+            AND sender = :sender AND rawBody = :rawBody
+            AND COALESCE(sourceAmount, amount) = :amount
+            AND COALESCE(sourceCurrency, currency) = :currency)
+    """)
+    suspend fun existsLocalCopyOfVaultExpense(
+        timestamp: Long, sender: String, rawBody: String, amount: Double, currency: String
+    ): Boolean
+
     @Query("SELECT COUNT(*) > 0 FROM expenses WHERE sender = :sender AND timestamp BETWEEN (:timestamp - 5000) AND (:timestamp + 5000) AND ABS(amount - :amount) < 0.01")
     suspend fun existsByContent(sender: String, timestamp: Long, amount: Double): Boolean
 
-    @Query("SELECT COUNT(*) FROM expenses WHERE monthKey = :monthKey AND (type = 'CREDIT_CARD' OR LOWER(category) = 'credit card bill') AND ABS(amount - :amount) < 0.01")
-    suspend fun countCreditCardPaymentsInMonth(monthKey: String, amount: Double): Int
-
-    @Query("UPDATE expenses SET isRecurring = :isRecurring WHERE id = :id")
+    @Query("UPDATE expenses SET isUserEdited = 1, isRecurring = :isRecurring WHERE id = :id")
     suspend fun updateIsRecurring(id: Long, isRecurring: Boolean)
 
-    @Query("UPDATE expenses SET isExcluded = :isExcluded WHERE id = :id")
+    @Query("UPDATE expenses SET isUserEdited = 1, isExcluded = :isExcluded WHERE id = :id")
     suspend fun updateIsExcluded(id: Long, isExcluded: Boolean)
 
-    @Query("UPDATE expenses SET isRecurring = :isRecurring WHERE LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:merchant))")
+    @Query("UPDATE expenses SET isUserEdited = 1, isRecurring = :isRecurring WHERE LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:merchant))")
     suspend fun updateIsRecurringForMerchant(merchant: String, isRecurring: Boolean)
 
     @Query("SELECT * FROM expenses WHERE isRecurring = 1 ORDER BY timestamp DESC")
@@ -203,8 +210,8 @@ interface ExpenseDao {
     @Query("DELETE FROM expenses WHERE monthKey = :monthKey")
     suspend fun deleteExpensesForMonth(monthKey: String): Int
 
-    @Query("DELETE FROM expenses WHERE monthKey = :monthKey AND smsId > 0 AND isReversal = 0 AND COALESCE(sourceRefundedAmount, refundedAmount) = 0 AND LOWER(category) NOT IN ('refund', 'reimbursement')")
-    suspend fun deleteUnsettledInboxExpensesForMonth(monthKey: String)
+    @Query("SELECT * FROM expenses WHERE monthKey = :monthKey AND smsId > 0 AND isUserEdited = 0 AND isReversal = 0 AND COALESCE(sourceRefundedAmount, refundedAmount) = 0 AND LOWER(category) NOT IN ('refund', 'reimbursement')")
+    suspend fun getUntouchedInboxExpensesForMonth(monthKey: String): List<ExpenseEntity>
 
     @Query("DELETE FROM expenses")
     suspend fun clearAll()

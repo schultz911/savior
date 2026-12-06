@@ -3,7 +3,6 @@ package com.example.data
 import android.content.Context
 import androidx.room.withTransaction
 import com.example.service.LiveExpenditureNotificationService
-import com.example.sms.SampleSmsData
 import com.example.sms.SmsReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -419,15 +418,20 @@ class ExpenseRepository(
             val rules = merchantRuleDao?.getAllRulesSync()
             val instruments = instrumentRuleDao?.getAllInstrumentsSync()
 
-            suspend fun importMessages(): Int {
+            suspend fun importMessages(replaceable: Map<Long, ExpenseEntity> = emptyMap()): Int {
                 var inserted = 0
                 for ((index, message) in messages.withIndex()) {
                     onProgress?.invoke(index + 1, messages.size)
+                    val previous = replaceable[message.smsId]?.takeIf {
+                        it.sender == message.sender && it.rawBody == message.body
+                    }
+                    if (previous != null) expenseDao.deleteExpenseById(previous.id)
                     val result = com.example.service.ExpenseProcessingHelper.processRawSms(
                         context, message.body, message.sender, message.timestamp, message.smsId,
                         isBatchSync = true, preloadedRules = rules, preloadedInstrumentRules = instruments
                     )
                     if (result != null) inserted++
+                    if (result == null && previous != null) expenseDao.insertExpense(previous)
                 }
                 return inserted
             }
@@ -436,8 +440,8 @@ class ExpenseRepository(
                 val app = context.applicationContext as com.example.SpendTrackerApplication
                 app.database.withTransaction {
                     // Existing refunds may already adjust a purchase from a different month.
-                    expenseDao.deleteUnsettledInboxExpensesForMonth(ExpenseEntity.formatMonthKey(scanStartedAt))
-                    importMessages()
+                    val replaceable = expenseDao.getUntouchedInboxExpensesForMonth(ExpenseEntity.formatMonthKey(scanStartedAt))
+                    importMessages(replaceable.associateBy { it.smsId })
                 }
             } else importMessages()
             preferences.lastSyncTimestamp = scanStartedAt
@@ -453,14 +457,4 @@ class ExpenseRepository(
         }
     }
 
-    suspend fun importInitialSampleDataIfNeeded() = withContext(Dispatchers.IO) {
-        if (!preferences.hasImportedInitialSamples) {
-            val samples = SampleSmsData.createInitialSampleExpenses(preferences.currency)
-            expenseDao.insertExpenses(samples)
-            preferences.hasImportedInitialSamples = true
-            if (preferences.isPersistentNotificationEnabled) {
-                LiveExpenditureNotificationService.updateLiveExpenditure(context)
-            }
-        }
-    }
 }

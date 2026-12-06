@@ -875,6 +875,7 @@ fun SpendTrackerScreen(
                         onRemoveBlacklistedMerchant = { viewModel.unblacklistMerchant(it) },
                         onToggleNotification = { viewModel.togglePersistentNotification(it) },
                         onClearAll = { viewModel.clearAll() },
+                        onRemoveSampleExpenses = viewModel::deleteExpenses,
                         onNavigateBack = { viewModel.setTab(SavioScreenTab.DASHBOARD) },
                         allExpenses = allExpenses,
                         isBiometricLockEnabled = isBiometricLockEnabled,
@@ -1676,7 +1677,7 @@ fun SpendTrackerScreen(
             },
             text = {
                 Text(
-                    text = "This will replace transactions imported from this month’s SMS inbox. Earlier months, manual entries, and recorded refunds will be kept.\n\nDo you wish to proceed?",
+                    text = "This rebuilds untouched SMS entries for the current month. Earlier history, manual entries, edits and settled refunds are preserved.\n\nDo you wish to proceed?",
                     style = MaterialTheme.typography.bodyMedium,
                     color = SavioSlateMuted
                 )

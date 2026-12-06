@@ -47,7 +47,9 @@ data class ExpenseEntity(
     val originalMerchant: String = "",
     val sourceAmount: Double? = null,
     val sourceCurrency: String? = null,
-    val sourceRefundedAmount: Double? = null
+    val sourceRefundedAmount: Double? = null,
+    @ColumnInfo(defaultValue = "1")
+    val isUserEdited: Boolean = false
 ) {
     val isConversionPending: Boolean
         get() = amount == 0.0 && (sourceAmount ?: 0.0) > 0.0

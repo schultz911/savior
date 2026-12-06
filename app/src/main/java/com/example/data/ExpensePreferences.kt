@@ -70,10 +70,6 @@ class ExpensePreferences(context: Context) {
         get() = prefs.getLong(KEY_LAST_SYNC, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SYNC, value).apply()
 
-    var hasImportedInitialSamples: Boolean
-        get() = prefs.getBoolean(KEY_HAS_IMPORTED_SAMPLES, false)
-        set(value) = prefs.edit().putBoolean(KEY_HAS_IMPORTED_SAMPLES, value).apply()
-
     var openRouterApiKey: String
         get() {
             val encrypted = prefs.getString(KEY_OPENROUTER_API_KEY_ENC, null)
@@ -321,7 +317,6 @@ class ExpensePreferences(context: Context) {
         private const val KEY_MONTHLY_BUDGET = "key_monthly_budget"
         private const val KEY_NOTIFICATION_ENABLED = "key_notification_enabled"
         private const val KEY_LAST_SYNC = "key_last_sync"
-        private const val KEY_HAS_IMPORTED_SAMPLES = "key_has_imported_samples"
         private const val KEY_OPENROUTER_API_KEY = "key_openrouter_api_key"
         private const val KEY_OPENROUTER_API_KEY_ENC = "key_openrouter_api_key_enc"
         private const val API_KEY_KEYSTORE_ALIAS = "savio_openrouter_api_key_v1"

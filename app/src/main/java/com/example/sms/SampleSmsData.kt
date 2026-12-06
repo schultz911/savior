@@ -63,7 +63,16 @@ object SampleSmsData {
         )
     )
 
-    fun createInitialSampleExpenses(currency: String = "₹"): List<ExpenseEntity> {
+    internal fun findLegacySamples(expenses: List<ExpenseEntity>): List<ExpenseEntity> =
+        expenses.filter { it.smsId == 0L }.groupBy { it.sourceCurrency ?: it.currency }.flatMap { (currency, rows) ->
+            val signatures = legacySampleExpenses(currency).associateBy { it.sender to it.rawBody }
+            rows.filter { row ->
+                val sample = signatures[row.sender to row.rawBody]
+                sample != null && (row.sourceAmount ?: row.amount) == sample.amount
+            }
+        }
+
+    private fun legacySampleExpenses(currency: String = "₹"): List<ExpenseEntity> {
         val now = System.currentTimeMillis()
         val oneDay = 24 * 60 * 60 * 1000L
         val oneMonth = 30L * oneDay
