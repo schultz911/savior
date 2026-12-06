@@ -28,6 +28,14 @@ class QueryReadinessTest {
         } finally { db.close() }
     }
 
+    @Test fun inboxQueryWithoutAProviderFailsRatherThanReturningAnEmptyLedger() {
+        val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(application).grantPermissions(android.Manifest.permission.READ_SMS)
+        assertThrows(IllegalStateException::class.java) {
+            com.example.sms.SmsReader.readCandidateSmsMessages(application)
+        }
+    }
+
     @Test fun contentDeduplicationRetainsInclusiveWindowAmountToleranceAndSender() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java).build()
         try {
