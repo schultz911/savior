@@ -17,6 +17,30 @@ import java.io.ByteArrayOutputStream
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class VaultReadinessTest {
+    @Test fun databaseFailureRollsBackPreviouslyWrittenMerchantRules() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.expenseDao()
+            val rules = db.merchantRuleDao()
+            val prefs = ExpensePreferences(context)
+            rules.insertRule(MerchantRuleEntity(merchantPattern = "Store", assignedCategory = "Shopping"))
+            dao.insertExpense(ExpenseEntity(amount = 30.0))
+            val backup = ByteArrayOutputStream()
+            DatabaseBackupHelper.createEncryptedBackup(dao, prefs, "portable", backup, rules).getOrThrow()
+            rules.insertRule(MerchantRuleEntity(merchantPattern = "Store", assignedCategory = "Groceries"))
+            dao.clearAll()
+            db.openHelper.writableDatabase.execSQL(
+                "CREATE TRIGGER disk_failure BEFORE INSERT ON expenses BEGIN SELECT RAISE(ABORT, 'insert failed'); END"
+            )
+            val result = DatabaseBackupHelper.restoreEncryptedBackup(
+                ByteArrayInputStream(backup.toByteArray()), "portable", dao, prefs, rules
+            )
+            assertTrue(result.isFailure)
+            assertEquals("Groceries", rules.getAllRulesSync().single().assignedCategory)
+        } finally { db.close() }
+    }
+
     @Test fun streamingVaultPreservesUnicodeEscapingAndEveryTransactionField() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
