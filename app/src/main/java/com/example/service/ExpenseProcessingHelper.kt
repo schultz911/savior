@@ -19,6 +19,7 @@ object ExpenseProcessingHelper {
     private const val MAX_PLAUSIBLE_AMOUNT = 10_000_000.0
     private val RAW_NUMBER_REGEX = Regex("""\d[\d,]*(?:\.\d{1,2})?""")
 
+    internal var liveCloudTimeoutMs: Long = 5_500L
     internal var cloudParserOverride: (suspend (String, String, String, String) -> com.example.ai.AiParsedTransaction?)? = null
 
     /**
@@ -81,13 +82,21 @@ object ExpenseProcessingHelper {
         // 1. Cloud AI (OpenRouter) when the user has opted in with an API key — validates spend vs spam/promo/credit
         //    and extracts exact merchant/recipient names (with token-grounded amount & local refund corroboration).
         if (apiKey.isNotEmpty()) {
-            val aiParsed = cloudParserOverride?.invoke(rawText, sender, apiKey, prefs.openRouterModel)
-                ?: OpenRouterCategorizer.parseSmsTransaction(
-                    rawText = rawText,
-                    sender = sender,
-                    apiKey = apiKey,
-                    model = prefs.openRouterModel
-                )
+            val invokeCloud: suspend () -> com.example.ai.AiParsedTransaction? = {
+                cloudParserOverride?.invoke(rawText, sender, apiKey, prefs.openRouterModel)
+                    ?: OpenRouterCategorizer.parseSmsTransaction(
+                        rawText = rawText,
+                        sender = sender,
+                        apiKey = apiKey,
+                        model = prefs.openRouterModel
+                    )
+            }
+            // Cap live broadcast calls under SmsReceiver's 8.5s goAsync() ceiling so slow networks fall back locally
+            val aiParsed = if (isBatchSync) {
+                invokeCloud()
+            } else {
+                kotlinx.coroutines.withTimeoutOrNull(liveCloudTimeoutMs) { invokeCloud() }
+            }
             if (aiParsed != null) {
                 if (aiParsed.isRefund && isValidAiAmount(aiParsed.amount, rawText) && localParsed?.isRefund == true) {
                     val refundParsed = buildRefundParsedSms(

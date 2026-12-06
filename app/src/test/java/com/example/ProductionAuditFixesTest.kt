@@ -272,4 +272,35 @@ class ProductionAuditFixesTest {
             app.preferences.openRouterApiKey = prevKey
         }
     }
+
+    @Test
+    fun liveOpenRouterTimeoutFallsBackToLocalParserWithinBroadcastBudget() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val app = context as SpendTrackerApplication
+        val prevKey = app.preferences.openRouterApiKey
+        val prevTimeout = ExpenseProcessingHelper.liveCloudTimeoutMs
+        try {
+            app.preferences.openRouterApiKey = "sk-or-test-key"
+            ExpenseProcessingHelper.liveCloudTimeoutMs = 50L
+            ExpenseProcessingHelper.cloudParserOverride = { _, _, _, _ ->
+                kotlinx.coroutines.delay(500L)
+                null
+            }
+            val result = ExpenseProcessingHelper.processRawSms(
+                context = context,
+                rawText = "Debited Rs 620.00 on HDFC Card ending 4821 at SWIGGY BANGALORE on 06-Dec.",
+                sender = "VM-HDFCBK",
+                timestamp = System.currentTimeMillis(),
+                smsId = 77665544L,
+                isBatchSync = false
+            )
+            assertNotNull("Live SMS must fall back to local parser when OpenRouter exceeds broadcast timeout", result)
+            assertEquals(620.0, result!!.amount, 0.01)
+            assertEquals("Food & Dining", result.category)
+        } finally {
+            ExpenseProcessingHelper.cloudParserOverride = null
+            ExpenseProcessingHelper.liveCloudTimeoutMs = prevTimeout
+            app.preferences.openRouterApiKey = prevKey
+        }
+    }
 }
