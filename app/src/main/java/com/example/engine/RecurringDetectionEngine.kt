@@ -1,10 +1,8 @@
 package com.example.engine
 
 import com.example.data.ExpenseEntity
-import com.example.data.ExpenseType
 import java.util.Calendar
 import java.util.Locale
-import kotlin.math.abs
 
 data class PredictedRecurringBill(
     val id: String = "",
@@ -31,7 +29,6 @@ object RecurringDetectionEngine {
         val validExpenses = allExpenses.filter {
             it.isCountableSpend &&
             !it.category.contains("Credit Card", ignoreCase = true) &&
-            !it.accountInfo.contains("Credit Card", ignoreCase = true) &&
             !it.merchantOrRecipient.contains("Credit Card", ignoreCase = true)
         }
         if (validExpenses.isEmpty()) return emptyList()

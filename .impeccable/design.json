@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-06T00:46:00+05:30",
+  "generatedAt": "2026-12-06T16:54:00+05:30",
   "title": "Design System: Savior (Savio₹)",
   "extensions": {
     "colorMeta": {
@@ -8,43 +8,49 @@
         "role": "primary",
         "displayName": "Deep Banknote Forest",
         "canonical": "#0D3B2E",
-        "tonalRamp": ["#07241C", "#0D3B2E", "#164A3B", "#2B7A62", "#BBDDC9", "#E8F4EE"]
+        "tonalRamp": ["#07241C", "#0D3B2E", "#164A3B", "#2B7A62", "#34D399", "#86EFAC", "#BBDDC9", "#E8F4EE"]
       },
       "pistachio": {
         "role": "primary-accent",
         "displayName": "Signature Pistachio",
         "canonical": "#86EFAC",
-        "tonalRamp": ["#15803D", "#4ADE80", "#86EFAC", "#DCFCE7"]
+        "tonalRamp": ["#143C2E", "#146C32", "#16A34A", "#34D399", "#4ADE80", "#86EFAC", "#BBF7D0", "#DCFCE7"]
       },
       "ivory-canvas": {
         "role": "neutral",
         "displayName": "Warm Ivory Canvas",
         "canonical": "#FAF9F5",
-        "tonalRamp": ["#FFFFFF", "#FAF9F5", "#F3F1EA", "#EAE7DF", "#6B7770", "#14231C"]
+        "tonalRamp": ["#14231C", "#334139", "#59655E", "#626E67", "#EAE7DF", "#F3F1EA", "#FAF9F5", "#FFFFFF"]
+      },
+      "dark-background": {
+        "role": "neutral-dark",
+        "displayName": "Deep Pine-Charcoal Canvas",
+        "canonical": "#0A1410",
+        "tonalRamp": ["#0A1410", "#12211B", "#192D25", "#1D3229", "#253E34", "#94AEA0", "#C9D8D0", "#F3F7F4"]
       },
       "debit-crimson": {
         "role": "tertiary",
         "displayName": "Crimson Terracotta",
         "canonical": "#B91C1C",
-        "tonalRamp": ["#991B1B", "#B91C1C", "#FECACA", "#FEF2F2"]
+        "tonalRamp": ["#3B1517", "#7F1D1D", "#991B1B", "#B91C1C", "#EF4444", "#FCA5A5", "#FECACA", "#FEF2F2"]
       },
       "transfer-cobalt": {
         "role": "secondary",
         "displayName": "Royal Cobalt",
         "canonical": "#1D4ED8",
-        "tonalRamp": ["#1E40AF", "#1D4ED8", "#BFDBFE", "#EFF6FF"]
+        "tonalRamp": ["#152946", "#1E3A8A", "#1E40AF", "#1D4ED8", "#3B82F6", "#93C5FD", "#BFDBFE", "#EFF6FF"]
       },
       "amber-saffron": {
         "role": "secondary-warning",
         "displayName": "Ochre Saffron",
         "canonical": "#B45309",
-        "tonalRamp": ["#92400E", "#B45309", "#FDE68A", "#FFFBEB"]
+        "tonalRamp": ["#451A03", "#78350F", "#92400E", "#B45309", "#D97706", "#F59E0B", "#FDE68A", "#FFFBEB"]
       },
       "credit-violet": {
         "role": "tertiary-nonspend",
         "displayName": "Royal Violet",
         "canonical": "#6D28D9",
-        "tonalRamp": ["#5B21B6", "#6D28D9", "#DDD6FE", "#F5F3FF"]
+        "tonalRamp": ["#2E1065", "#4C1D95", "#5B21B6", "#6D28D9", "#8B5CF6", "#A78BFA", "#DDD6FE", "#F5F3FF"]
       }
     },
     "typographyMeta": {
@@ -73,26 +79,40 @@
       {
         "name": "none-flat-hairline",
         "value": "none",
-        "purpose": "Flat-by-default system; depth is conveyed by 1dp #EAE7DF Warm Sand borders and #FFFFFF/#FAF9F5 contrast."
+        "purpose": "Flat-by-default system; depth conveyed by 1dp Warm Sand (#EAE7DF) or Dark Forest (#253E34) hairline borders and tonal surface contrast."
+      },
+      {
+        "name": "floating-dock",
+        "value": "0 6px 16px rgba(13, 59, 46, 0.14)",
+        "purpose": "Single floating exception for SavioFloatingBottomBar pill (6dp) and satellite + FAB (8dp)."
       }
     ],
     "motion": [
       {
-        "name": "chart-reveal",
-        "value": "tween(800ms)",
-        "purpose": "Smooth arc and burndown curve sweep on data load."
+        "name": "nav-indicator-spring",
+        "value": "spring(DampingRatioNoBouncy, stiffness=420f) via graphicsLayer { translationX }",
+        "purpose": "Critically damped draw-phase indicator slide inside SavioFloatingBottomBar; snap() under reduced motion."
       },
       {
-        "name": "sheet-visibility",
-        "value": "Material3 standard fade/expand",
-        "purpose": "Filter drawer expansion and biometric lock veil transitions."
+        "name": "pie-selector-spring",
+        "value": "spring(DampingRatioNoBouncy, stiffness=260f)",
+        "purpose": "Shortest-path orbital arc glide in SpendBreakupPieChartCard; snap() under reduced motion."
+      },
+      {
+        "name": "diverging-bar-scale",
+        "value": "tween(380ms, FastOutSlowInEasing) via graphicsLayer { scaleY }",
+        "purpose": "Zero-relayout GPU draw-phase scaling of 12-month diverging bars from baseline."
+      },
+      {
+        "name": "splash-enter",
+        "value": "tween(260-380ms, cubic-bezier(0.2, 0, 0, 1))",
+        "purpose": "Compact split-canvas launch reveal; instant snap() under ANIMATOR_DURATION_SCALE == 0f."
       }
     ],
     "breakpoints": [
-      {
-        "name": "compact-android",
-        "value": "360dp-599dp"
-      }
+      { "name": "compact-mobile", "value": "390dp-599dp (floating bottom pill, single column)" },
+      { "name": "expanded-rail", "value": ">=600dp (NavigationRail, 720dp Ledger/Settings, 960dp Analytics, displayCutoutPadding)" },
+      { "name": "tablet-landscape", "value": ">=768dp (2-column Burn-Down + Category-Wise Spends Row)" }
     ]
   },
   "components": [
@@ -100,12 +120,12 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Primary action CTA on Warm Ivory and Alabaster surfaces.",
+      "description": "48dp primary action CTA with double-submit guard on Light and Dark surfaces.",
       "html": "<button class=\"ds-btn-primary\">Save Transaction</button>",
-      "css": ".ds-btn-primary { background: #0D3B2E; color: #FAF8F0; border: none; border-radius: 14px; height: 48px; padding: 0 20px; font-weight: 700; font-size: 14px; cursor: pointer; }"
+      "css": ".ds-btn-primary { background: #0D3B2E; color: #FAF8F0; border: none; border-radius: 14px; height: 48px; padding: 0 20px; font-weight: 700; font-size: 14px; cursor: pointer; transition: opacity 150ms ease-out; } .ds-btn-primary:hover { opacity: 0.92; } .ds-btn-primary:focus-visible { outline: 2px solid #86EFAC; outline-offset: 2px; }"
     },
     {
-      "name": "Alabaster Card",
+      "name": "Alabaster Card (Light)",
       "kind": "card",
       "refersTo": "card-surface",
       "description": "Flat alabaster container with 1dp Warm Sand hairline border.",
@@ -113,59 +133,91 @@
       "css": ".ds-card { background: #FFFFFF; color: #14231C; border: 1px solid #EAE7DF; border-radius: 20px; padding: 18px; display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }"
     },
     {
+      "name": "Forest-Charcoal Card (Dark)",
+      "kind": "card",
+      "refersTo": "card-surface-dark",
+      "description": "Elevated dark ledger surface with #253E34 hairline border and #86EFAC pistachio accent.",
+      "html": "<div class=\"ds-card-dark\"><strong>Spend Breakup</strong><span>₹17,040.00</span></div>",
+      "css": ".ds-card-dark { background: #12211B; color: #F3F7F4; border: 1px solid #253E34; border-radius: 20px; padding: 18px; display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; } .ds-card-dark span { color: #86EFAC; font-weight: 700; }"
+    },
+    {
       "name": "Savio Input Field",
       "kind": "input",
       "refersTo": "input-field",
-      "description": "Warm Ivory unfocused well transitioning to Alabaster with Deep Forest focus ring.",
-      "html": "<input class=\"ds-input\" placeholder=\"e.g. Spent Rs.450.00 on HDFC Card XX4821...\" />",
+      "description": "Theme-aware outlined input with InputValidation amount/text guards.",
+      "html": "<input class=\"ds-input\" placeholder=\"e.g. Spent Rs.450.00 on HDFC Card XX4821…\" />",
       "css": ".ds-input { background: #FAF9F5; color: #14231C; border: 1px solid #EAE7DF; border-radius: 14px; padding: 12px 14px; font-size: 14px; width: 100%; outline: none; } .ds-input:focus { background: #FFFFFF; border-color: #0D3B2E; }"
+    },
+    {
+      "name": "Floating Nav Pill & Satellite FAB",
+      "kind": "nav",
+      "refersTo": "floating-nav-pill",
+      "description": "Detached 56dp pill with draw-phase sliding capsule and circular + satellite FAB.",
+      "html": "<div class=\"ds-dock\"><div class=\"ds-pill\"><button class=\"ds-tab ds-tab-active\">Ledger</button><button class=\"ds-tab\">Analytics</button></div><button class=\"ds-fab\" aria-label=\"Add Cash Expense\">+</button></div>",
+      "css": ".ds-dock { display: flex; gap: 12px; align-items: center; } .ds-pill { display: flex; gap: 4px; background: #FFFFFF; border: 1px solid #EAE7DF; border-radius: 999px; height: 56px; padding: 5px; box-shadow: 0 6px 16px rgba(13,59,46,0.12); } .ds-tab { border: none; background: transparent; color: #59655E; border-radius: 999px; padding: 0 18px; font-weight: 700; cursor: pointer; } .ds-tab-active { background: #E8F4EE; color: #0D3B2E; } .ds-fab { width: 56px; height: 56px; border-radius: 999px; border: none; background: #0D3B2E; color: #FAF8F0; font-size: 24px; cursor: pointer; box-shadow: 0 8px 18px rgba(13,59,46,0.2); }"
     },
     {
       "name": "Filter Pill",
       "kind": "chip",
       "refersTo": "chip-selected",
-      "description": "Rounded 20dp filter chip with Deep Forest active state.",
-      "html": "<span class=\"ds-chip-active\">All</span> <span class=\"ds-chip\">Spends</span>",
-      "css": ".ds-chip-active { background: #0D3B2E; color: #FAF8F0; border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 600; } .ds-chip { background: #FFFFFF; color: #334139; border: 1px solid #EAE7DF; border-radius: 20px; padding: 6px 14px; font-size: 12px; font-weight: 500; }"
+      "description": "Rounded 20dp filter chip grouped under SCOPE, AMOUNT, and CATEGORY rows.",
+      "html": "<span class=\"ds-chip-active\">All</span> <span class=\"ds-chip\">₹500–₹2K</span>",
+      "css": ".ds-chip-active { background: #0D3B2E; color: #FAF8F0; border-radius: 20px; padding: 7px 14px; font-size: 12px; font-weight: 600; } .ds-chip { background: #F5F3EC; color: #14231C; border: 1px solid #EAE7DF; border-radius: 20px; padding: 7px 14px; font-size: 12px; font-weight: 500; }"
     }
   ],
   "narrative": {
     "northStar": "The Banknote Ledger",
-    "overview": "Savior (Savio₹) pairs the tactile authority of an Indian ₹500 banknote with the calm scannability of a private ledger. A full-bleed Deep Banknote Forest (#0D3B2E) top bar and open net-spend hero flow through a 28dp rising curve into a Warm Ivory (#FAF9F5) ledger sheet below.",
+    "overview": "Savior (Savio₹) uses a Banknote Forest Split layout inspired by an Indian ₹500 banknote and a paper ledger. A full-bleed Deep Banknote Forest (#0D3B2E) header and hero anchor the top of the Dashboard and Settings Status Cockpit, transitioning through a 28dp top curve into a Warm Ivory (#FAF9F5) ledger sheet in Light Mode or a Deep Forest-Charcoal (#0A1410 canvas / #12211B surface) ledger in Dark Mode.",
     "keyCharacteristics": [
-      "Split-Canvas Authority: #0D3B2E forest top half + #FAF9F5 warm ivory ledger with tab-synced status bar icons",
+      "Split-canvas light & dark parity via LocalSavioColors and SavioThemeMode (System / Light / Dark)",
       "Self-hosted offline Host Grotesk (270 KB) with native ₹ (U+20B9) and tnum tabular figures",
-      "Flat hairline depth via 1dp #EAE7DF Warm Sand borders with zero ghost shadows",
-      "Zero pill soup on ledger rows; unregistered instruments surfaced cleanly in hero Action tile and detail sheet"
+      "Flat hairline depth via 1dp borders (#EAE7DF light / #253E34 dark) with zero ghost shadows",
+      "Action-sheet stack grammar with 48dp touch targets and 2-step inline destructive confirmation",
+      "Adaptive phone floating dock (<600dp), tablet NavigationRail (>=600dp), and 2-column Analytics (>=768dp)",
+      "Icon-free Ledger Ticker notifications with concise Android-16 collapsed headers and InboxStyle rows"
     ],
     "rules": [
       {
         "name": "The Zero-Hex Rule",
-        "body": "All UI components consume semantic tokens from Color.kt; raw Color(0xFF...) literals are prohibited outside Color.kt.",
+        "body": "All Compose UI components consume semantic tokens from Color.kt (via LocalSavioColors or MaterialTheme.colorScheme). Raw Color(0xFF...) literals are prohibited outside Color.kt.",
+        "section": "colors"
+      },
+      {
+        "name": "The Adaptive Accent Rule",
+        "body": "Use SavioEmerald only for filled brand backgrounds paired with SavioOnAccent; use SavioAccentText (#0D3B2E light / #86EFAC dark) for green foreground text and icons on cards so dark mode stays AA-compliant.",
         "section": "colors"
       },
       {
         "name": "The Tabular Rupee Rule",
-        "body": "Every changing or column-aligned currency figure, percentage, and KPI uses fontFeatureSettings = \"tnum\".",
+        "body": "Every changing or column-aligned currency figure, percentage, and KPI uses fontFeatureSettings = \"tnum\" so ₹ columns stay aligned without jitter.",
+        "section": "typography"
+      },
+      {
+        "name": "The Smart Punctuation Rule",
+        "body": "Rendered UI strings use typographic ellipsis (…) and en dash (–) for ranges rather than ASCII ... or -.",
         "section": "typography"
       },
       {
         "name": "The Flat-By-Default Rule",
-        "body": "Declare depth once via 1dp Warm Sand border and alabaster/ivory surface contrast; never stack drop shadows under bordered cards.",
+        "body": "Declare depth once via 1dp hairline borders and tonal surface contrast. Never stack drop shadows under bordered cards.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "Do use semantic tokens from Color.kt, Type.kt, and Theme.kt (savioOutlinedTextFieldColors, SavioSheetShape, SavioCardShape, SavioInputShape, SavioPillShape).",
+      "Do consume semantic tokens from Color.kt (LocalSavioColors / SavioAccentText / SavioChartPalette), Type.kt, and Theme.kt (savioOutlinedTextFieldColors(), SavioSheetShape, SavioCardShape, SavioInputShape, SavioPillShape).",
       "Do apply fontFeatureSettings = \"tnum\" on every currency amount, percentage, and KPI metric.",
-      "Do keep transaction cards calm with zero pill soup.",
-      "Do sync isAppearanceLightStatusBars when switching between Forest and Ivory top surfaces."
+      "Do gate every custom animation with rememberIsReducedMotion(), use critically damped springs (Spring.DampingRatioNoBouncy), and drive frequent animations in draw phase (graphicsLayer / drawBehind).",
+      "Do enforce 48dp minimum touch targets (height(48.dp), size(48.dp), or minimumInteractiveComponentSize()) and native combinedClickable / semantic actions on every interactive control.",
+      "Do require 2-step inline confirmation on destructive actions (Delete, Clear All) and offer SnackbarDuration.Long Undo where reversible.",
+      "Do sync isAppearanceLightStatusBars with both tab surface (Forest vs Canvas) and isAppDark."
     ],
     "donts": [
-      "Don't introduce raw Color(0xFF...) hex literals in component files.",
-      "Don't nest rounded cards inside cards; use HorizontalDivider with GlassCardBorderSubtle.",
-      "Don't add noisy status pills to every ledger row.",
-      "Don't use unicode emoji as UI status icons."
+      "Don't add raw Color(0xFF...) hex literals in Compose UI files outside Color.kt.",
+      "Don't use static SavioEmerald (#0D3B2E) as foreground text/icon color on card surfaces; use SavioAccentText so Dark Mode stays AA-compliant.",
+      "Don't nest rounded cards inside cards; use 1dp GlassCardBorderSubtle hairlines for list rows inside a card or sheet.",
+      "Don't wire pointer-only .pointerInput controls without native combinedClickable or TalkBack semantics actions.",
+      "Don't expose raw exception.message strings in user-facing Snackbars; map failures to plain-language recovery steps.",
+      "Don't use unicode emoji (⚠️, ⚡, 💳, 🔀, 🔍) in UI labels or notification titles, and never attach setLargeIcon bitmaps to notifications."
     ]
   }
 }

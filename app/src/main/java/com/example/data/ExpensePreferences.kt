@@ -84,11 +84,22 @@ class ExpensePreferences(context: Context) {
                     .putString(KEY_OPENROUTER_API_KEY_ENC, encrypted)
                     .remove(KEY_OPENROUTER_API_KEY)
                     .apply()
-            } else {
-                // Fallback for Robolectric/JVM environments without AndroidKeyStore
+            } else if (!isAndroidKeyStoreAvailable()) {
+                // Fallback strictly for Robolectric/JVM environments without AndroidKeyStore
                 prefs.edit().putString(KEY_OPENROUTER_API_KEY, clean).apply()
+            } else {
+                android.util.Log.e("ExpensePreferences", "Refusing plaintext API key fallback when AndroidKeyStore is present")
             }
         }
+
+    private fun isAndroidKeyStoreAvailable(): Boolean {
+        return try {
+            java.security.KeyStore.getInstance("AndroidKeyStore")
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     private fun getOrCreateApiKeyCipherKey(): javax.crypto.SecretKey? {
         return try {

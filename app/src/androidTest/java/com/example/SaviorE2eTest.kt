@@ -1,6 +1,8 @@
 package com.example
 
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -864,5 +866,38 @@ class SaviorE2eTest {
         composeRule.onNodeWithTag("vault_passphrase_input").performTextInput("5678")
         composeRule.onNodeWithTag("vault_submit_button").assertIsEnabled().performClick()
         assertEquals("12345678", exportedPass)
+    }
+
+    @Test
+    fun scanInboxButton_exposesClickAndLongClickSemantics() {
+        var syncClicks = 0
+        var rescanClicks = 0
+
+        composeRule.setContent {
+            MyApplicationTheme {
+                com.example.ui.components.ScanInboxButton(
+                    isSyncing = false,
+                    onSyncInbox = { syncClicks++ },
+                    onResetAndRescan = { rescanClicks++ }
+                )
+            }
+        }
+
+        val node = composeRule.onNodeWithTag("sync_inbox_button")
+        node.assertIsDisplayed()
+        node.assert(
+            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick
+            )
+        )
+        node.assert(
+            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+                androidx.compose.ui.semantics.SemanticsActions.OnLongClick
+            )
+        )
+        node.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(1, syncClicks)
+        assertEquals(0, rescanClicks)
     }
 }

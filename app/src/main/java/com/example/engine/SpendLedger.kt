@@ -27,6 +27,63 @@ object SpendLedger {
         return normalizedBlacklist.any { norm.contains(it) || it.contains(norm) }
     }
 
+    data class SpendBreakdown(
+        val monthlyTotal: Double,
+        val transfersTotal: Double,
+        val spendsTotal: Double,
+        val creditCardsTotal: Double,
+        val selfTotal: Double
+    )
+
+    /**
+     * Single-pass breakdown of monthly totals across spends, P2P transfers, credit card bills,
+     * and self transfers, with consistent refund deduction across both merchant and P2P types.
+     */
+    fun summarizeBreakdown(
+        expenses: List<ExpenseEntity>,
+        normalizedBlacklist: Set<String> = emptySet()
+    ): SpendBreakdown {
+        var monthlyTotal = 0.0
+        var transfersTotal = 0.0
+        var spendsTotal = 0.0
+        var creditCardsTotal = 0.0
+        var selfTotal = 0.0
+
+        for (exp in expenses) {
+            if (exp.isExcluded) continue
+            if (isBlacklisted(exp.merchantOrRecipient, normalizedBlacklist)) continue
+
+            when {
+                exp.isSelfTransfer -> selfTotal += exp.netAmount
+                exp.isCreditCardBill -> creditCardsTotal += exp.netAmount
+                exp.isRefundOrReversal -> {
+                    if (exp.type == com.example.data.ExpenseType.P2P) {
+                        transfersTotal -= exp.amount
+                    } else {
+                        spendsTotal -= exp.amount
+                    }
+                    monthlyTotal -= exp.amount
+                }
+                exp.type == com.example.data.ExpenseType.P2P -> {
+                    transfersTotal += exp.netAmount
+                    monthlyTotal += exp.netAmount
+                }
+                else -> {
+                    spendsTotal += exp.netAmount
+                    monthlyTotal += exp.netAmount
+                }
+            }
+        }
+
+        return SpendBreakdown(
+            monthlyTotal = monthlyTotal.coerceAtLeast(0.0),
+            transfersTotal = transfersTotal.coerceAtLeast(0.0),
+            spendsTotal = spendsTotal.coerceAtLeast(0.0),
+            creditCardsTotal = creditCardsTotal.coerceAtLeast(0.0),
+            selfTotal = selfTotal.coerceAtLeast(0.0)
+        )
+    }
+
     /**
      * Computes net spend across a list of expenses, excluding ignored/self/credit-card/blacklisted
      * entries and deducting refunds without premature in-loop clamping.
@@ -34,11 +91,20 @@ object SpendLedger {
     fun summarizeNetSpend(
         expenses: List<ExpenseEntity>,
         normalizedBlacklist: Set<String> = emptySet()
+    ): Double = summarizeBreakdown(expenses, normalizedBlacklist).monthlyTotal
+
+    /**
+     * Computes net spend using a caller-supplied blacklist predicate (for Compose UIs
+     * holding a pre-normalized matcher lambda).
+     */
+    fun summarizeNetSpend(
+        expenses: List<ExpenseEntity>,
+        isBlacklisted: (String) -> Boolean
     ): Double {
         var total = 0.0
         for (exp in expenses) {
             if (exp.isExcluded || exp.isSelfTransfer || exp.isCreditCardBill) continue
-            if (isBlacklisted(exp.merchantOrRecipient, normalizedBlacklist)) continue
+            if (isBlacklisted(exp.merchantOrRecipient)) continue
             total += if (exp.isRefundOrReversal) -exp.amount else exp.netAmount
         }
         return total.coerceAtLeast(0.0)

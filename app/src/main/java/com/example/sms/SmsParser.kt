@@ -6,6 +6,10 @@ import java.util.regex.Pattern
 
 object SmsParser {
 
+    private val OTP_EXCLUSION_REGEX = Regex(
+        """\b(otp|one[- ]time\s+password|one[- ]time\s+passcode|verification\s+code|passcode|login\s+code|auth(?:entication)?\s+code|security\s+code|secret\s+code)\b"""
+    )
+
     // Negative keywords: Non-expenditures, OTPs, incoming credits, ads, intimations
     private val EXCLUSION_PATTERNS = listOf(
         Pattern.compile("(?i)\\b(otp|one time password|verification code|security code|is your code|secret code)\\b"),
@@ -86,6 +90,7 @@ object SmsParser {
 
     // Pre-compiled hot-path patterns
     private val RECEIVED_CREDIT_PATTERN = Pattern.compile("(?i)\\b(received (?:rs\\.?|usd|\\$)?\\s*\\d+)\\b")
+    private val SELF_TRANSFER_WORD_REGEX = Regex("""(?i)\bself\b(?!\s*(?:care|checkout|-))""")
     private val TRANSFER_REGEX_1 = Regex("""(?i)\b(?:sent|transferred|transfer)\b.{1,35}\bto\b""")
     private val TRANSFER_REGEX_2 = Regex("""(?i)\b(?:upi/p2a/|p2p)\b""")
 
@@ -331,7 +336,8 @@ object SmsParser {
                 (lower.contains("payment received") && lower.contains("card"))
 
         val isCreditCardBill = isPaymentTowardsCard && !isCardPurchase
-        val isSelfTransfer = lower.contains("self") || lower.contains("own account") ||
+        val isSelfTransfer = SELF_TRANSFER_WORD_REGEX.containsMatchIn(lower) ||
+                lower.contains("own account") ||
                 lower.contains("to own") || lower.contains("linked account") ||
                 lower.contains("between your accounts") || lower.contains("to my account")
 
@@ -613,108 +619,15 @@ object SmsParser {
     }
 
     /**
-     * Categorizes spend into standard SAVIO categories (no UPI category).
+     * Categorizes spend into standard SAVIO categories via the canonical taxonomy.
      */
     private fun categorize(text: String, merchant: String, type: ExpenseType): String {
-        val combined = "$text $merchant".lowercase(Locale.US)
-
+        if (type == ExpenseType.CREDIT_CARD) return "Credit Card Bill"
+        if (type == ExpenseType.SELF) return "Self"
+        val normalized = com.example.ai.OpenRouterCategorizer.normalizeCategory("UNKNOWN", merchant, text)
         return when {
-            type == ExpenseType.CREDIT_CARD || combined.contains("credit card bill") ||
-                combined.contains("towards your credit card") || combined.contains("card dues") ||
-                combined.contains("paid to cred") || combined.contains("payment to cred") -> "Credit Card Bill"
-
-            type == ExpenseType.SELF || combined.contains("self transfer") || combined.contains("own account") ||
-                combined.contains("to own") || combined.contains("to self") || combined.contains("linked account") ||
-                combined.contains("to my account") || combined.contains("self a/c") -> "Self"
-
-            combined.contains("openrouter") || combined.contains("railway") || combined.contains("exitlag") ||
-                combined.contains("torbox") || combined.contains("onedrive") || combined.contains("google play") ||
-                combined.contains("play store") || combined.contains("google storage") || combined.contains("google one") ||
-                combined.contains("quillbot") || combined.contains("openai") || combined.contains("chatgpt") ||
-                combined.contains("claude") || combined.contains("anthropic") || combined.contains("github") ||
-                combined.contains("cursor") || combined.contains("copilot") || combined.contains("replit") ||
-                combined.contains("vercel") || combined.contains("netlify") || combined.contains("heroku") ||
-                combined.contains("render") || combined.contains("supabase") || combined.contains("firebase") ||
-                combined.contains("aws") || combined.contains("amazon web services") || combined.contains("digitalocean") ||
-                combined.contains("linode") || combined.contains("cloudflare") || combined.contains("godaddy") ||
-                combined.contains("namecheap") || combined.contains("hostinger") || combined.contains("notion") ||
-                combined.contains("slack") || combined.contains("zoom") || combined.contains("canva") ||
-                combined.contains("adobe") || combined.contains("midjourney") || combined.contains("figma") ||
-                combined.contains("linear") || combined.contains("jira") || combined.contains("atlassian") ||
-                combined.contains("dropbox") || combined.contains("1password") || combined.contains("bitwarden") ||
-                combined.contains("nordvpn") || combined.contains("expressvpn") || combined.contains("surfshark") ||
-                combined.contains("proton") || combined.contains("microsoft 365") || combined.contains("office 365") ||
-                combined.contains("jetbrains") || combined.contains("grammarly") || combined.contains("laundrymate") ||
-                combined.contains("urban company") || combined.contains("icloud") || combined.contains("apple services") ||
-                combined.contains("electric") || combined.contains("utility") || combined.contains("water") ||
-                combined.contains("gas bill") || combined.contains("piped gas") || combined.contains("lpg") ||
-                combined.contains("cylinder") || combined.contains("indane") || combined.contains("hp gas") ||
-                combined.contains("bharat gas") || combined.contains("bill") || combined.contains("recharge") ||
-                combined.contains("internet") || combined.contains("broadband") || combined.contains("bescom") ||
-                combined.contains("airtel") || combined.contains("jio") || combined.contains(" vi ") ||
-                combined.contains("vi recharge") || combined.contains("vodafone") ||
-                combined.contains("dth") || combined.contains("tataplay") || combined.contains("subscription") ||
-                combined.contains("software") || combined.contains("saas") || combined.contains("hosting") ||
-                combined.contains("cloud") -> "Bills & Utilities"
-
-            combined.contains("pharma") || combined.contains("pharmacy") || combined.contains("chemist") ||
-                combined.contains("apollo") || combined.contains("pharmeasy") || combined.contains("1mg") ||
-                combined.contains("netmeds") || combined.contains("medplus") || (combined.contains("hospital") && !combined.contains("hospitality")) ||
-                combined.contains("clinic") || combined.contains("doctor") || combined.contains("dr.") ||
-                combined.contains("diagnostic") || combined.contains("pathology") || combined.contains("lab") ||
-                combined.contains("medicine") || combined.contains("medicos") || combined.contains("medical") ||
-                combined.contains("cult.fit") || combined.contains("gym") || combined.contains("fitness") ||
-                combined.contains("dental") || combined.contains("healthcare") -> "Health & Wellness"
-
-            combined.contains("whole foods") || combined.contains("trader joe") || combined.contains("walmart") ||
-                combined.contains("costco") || combined.contains("kroger") || combined.contains("target") ||
-                combined.contains("supermarket") || combined.contains("blinkit") || combined.contains("instamart") ||
-                combined.contains("swiggy instamart") ||
-                combined.contains("zepto") || combined.contains("bigbasket") || combined.contains("general store") ||
-                combined.contains("kirana") || combined.contains("provision") || combined.contains("grocery") -> "Groceries"
-
-            combined.contains("starbucks") || combined.contains("mcdonald") || combined.contains("chipotle") ||
-                combined.contains("restaurant") || combined.contains("cafe") || combined.contains("pizza") ||
-                combined.contains("burger") || combined.contains("dining") || combined.contains("coffee") ||
-                (combined.contains("swiggy") && !combined.contains("instamart")) || combined.contains("zomato") || combined.contains("food") ||
-                combined.contains("bakery") || combined.contains("dhaba") || combined.contains("biryani") ||
-                combined.contains("hospitality") -> "Food & Dining"
-
-            combined.contains("uber") || combined.contains("lyft") || combined.contains("taxi") ||
-                combined.contains("gas station") || combined.contains("shell") || combined.contains("chevron") ||
-                combined.contains("metro") || combined.contains("flight") || combined.contains("ola") ||
-                combined.contains("rapido") || combined.contains("irctc") || combined.contains("fuel") ||
-                combined.contains("petrol") || combined.contains("diesel") || combined.contains("cng") ||
-                combined.contains("fastag") -> "Travel & Commute"
-
-            combined.contains("bookmyshow") || combined.contains("pvr") || combined.contains("inox") ||
-                combined.contains("cinema") || combined.contains("movie") || combined.contains("steam") ||
-                combined.contains("playstation") || combined.contains("hotstar") || combined.contains("prime video") ||
-                combined.contains("netflix") || combined.contains("spotify") || combined.contains("youtube") ||
-                combined.contains("disney") || combined.contains("xbox") || combined.contains("gaming") -> "Entertainment"
-
-            combined.contains("amazon") || combined.contains("apple") || combined.contains("ebay") ||
-                combined.contains("best buy") || combined.contains("nike") || combined.contains("zara") ||
-                combined.contains("flipkart") || combined.contains("myntra") || combined.contains("store") ||
-                combined.contains("mall") || combined.contains("shop") || combined.contains("croma") ||
-                combined.contains("retail") || combined.contains("ajio") -> "Shopping"
-
-            combined.contains("salon") || combined.contains("spa") || combined.contains("barber") ||
-                combined.contains("parlour") || combined.contains("grooming") || combined.contains("skincare") ||
-                combined.contains("cosmetics") || combined.contains("urban company") -> "Personal Care"
-
-            combined.contains("zerodha") || combined.contains("groww") || combined.contains("upstox") ||
-                combined.contains("mutual fund") || combined.contains("sip") || combined.contains("stocks") ||
-                combined.contains("angel one") || combined.contains("smallcase") -> "Investments"
-
-            combined.contains("coursera") || combined.contains("udemy") || combined.contains("unacademy") ||
-                combined.contains("school") || combined.contains("college") || combined.contains("university") ||
-                combined.contains("tuition") || combined.contains("fee") || combined.contains("books") -> "Education"
-
-            type == ExpenseType.P2P || combined.contains("zelle") || combined.contains("venmo") ||
-                combined.contains("transfer") || combined.contains("imps") || combined.contains("neft") ||
-                combined.contains("vpa") || combined.contains("sent to") || combined.contains("paid to") -> "Transfers"
-
+            normalized != "Uncategorized" -> normalized
+            type == ExpenseType.P2P -> "Transfers"
             else -> "General Spend"
         }
     }
@@ -727,16 +640,12 @@ object SmsParser {
         val clean = smsBody.trim()
         if (clean.length < 10) return false
 
-        // Exclude clear OTPs
-        for (pattern in EXCLUSION_PATTERNS) {
-            if (pattern.matcher(clean).find()) {
-                if (clean.contains("otp", ignoreCase = true) || clean.contains("verification code", ignoreCase = true)) {
-                    return false
-                }
-            }
+        // Unconditionally exclude OTPs, passcodes, and verification/login codes
+        val lower = clean.lowercase(Locale.US)
+        if (OTP_EXCLUSION_REGEX.containsMatchIn(lower)) {
+            return false
         }
 
-        val lower = clean.lowercase(Locale.US)
         val hasDebit = DEBIT_KEYWORDS.any { lower.contains(it) }
         val hasTransfer = TRANSFER_KEYWORDS.any { lower.contains(it) }
         val hasSpend = SPEND_KEYWORDS.any { lower.contains(it) }
@@ -921,6 +830,7 @@ object SmsParser {
         }
 
         if (foundDay != null && foundMonth != null && foundYear != null) {
+            cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
             cal.set(java.util.Calendar.YEAR, foundYear)
             cal.set(java.util.Calendar.MONTH, foundMonth)
             val maxDay = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)

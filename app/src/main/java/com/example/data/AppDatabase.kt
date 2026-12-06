@@ -8,7 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [ExpenseEntity::class, MerchantRuleEntity::class, InstrumentRuleEntity::class], version = 7, exportSchema = false)
+@Database(entities = [ExpenseEntity::class, MerchantRuleEntity::class, InstrumentRuleEntity::class], version = 7, exportSchema = true)
 @TypeConverters(ExpenseTypeConverter::class)
 abstract class AppDatabase : RoomDatabase() {
 

@@ -43,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -262,7 +264,8 @@ fun UnknownTransferSheet(
                     Switch(
                         checked = saveRule,
                         onCheckedChange = { saveRule = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SavioEmerald)
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SavioEmerald),
+                        modifier = Modifier.semantics { contentDescription = "Save rule for future transfers" }
                     )
                 }
             }

@@ -7,9 +7,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +51,6 @@ import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
 import com.example.ui.theme.GlassCardBorderSubtle
 import com.example.ui.theme.GlassSurfaceTranslucent
-import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
 import com.example.ui.theme.SavioForestBg
@@ -67,6 +66,7 @@ import com.example.ui.theme.SavioSlateMuted
 import java.text.NumberFormat
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun InstrumentLiquidityCard(
     instruments: List<InstrumentSpendSummary>,
@@ -258,7 +258,7 @@ fun InstrumentLiquidityCard(
                     val primaryInk = if (isDarkCard) SavioForestInk else SavioSlateDark
                     val secondaryInk = if (isDarkCard) SavioForestMuted else SavioSlateMuted
                     val pctBg = if (isDarkCard) SavioForestSurface else SavioEmeraldContainer
-                    val pctFg = if (isDarkCard) SavioPistachio else SavioEmerald
+                    val pctFg = if (isDarkCard) SavioPistachio else com.example.ui.theme.SavioAccentText
                     val dividerColor = if (isDarkCard) SavioForestInk.copy(alpha = 0.14f) else GlassCardBorderSubtle
 
                     Surface(
@@ -268,17 +268,17 @@ fun InstrumentLiquidityCard(
                         modifier = Modifier
                             .width(204.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .pointerInput(item.accountInfo, isSelected) {
-                                detectTapGestures(
-                                    onTap = {
-                                        onSelectAccount(if (isSelected) null else item.accountInfo)
-                                    },
-                                    onLongPress = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onEditInstrument?.invoke(item.accountInfo)
-                                    }
-                                )
-                            }
+                            .combinedClickable(
+                                onClickLabel = "Filter by instrument",
+                                onLongClickLabel = "Edit instrument",
+                                onClick = {
+                                    onSelectAccount(if (isSelected) null else item.accountInfo)
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onEditInstrument?.invoke(item.accountInfo)
+                                }
+                            )
                             .testTag("instrument_chip_${item.accountInfo}")
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {

@@ -100,6 +100,93 @@ class ExpenseRepository(
         instrumentRuleDao?.deleteInstrumentById(id)
     }
 
+    suspend fun assignCategory(
+        expenseId: Long,
+        category: String,
+        alias: String? = null,
+        saveAsRule: Boolean = true
+    ): String? = withContext(Dispatchers.IO) {
+        val target = expenseDao.getExpenseById(expenseId)
+        val newType = when {
+            category.equals("Self", ignoreCase = true) -> ExpenseType.SELF
+            category.equals("Credit Card Bill", ignoreCase = true) -> ExpenseType.CREDIT_CARD
+            category.equals("Transfers", ignoreCase = true) -> ExpenseType.P2P
+            else -> ExpenseType.MERCHANT
+        }
+        expenseDao.updateCategoryAndType(expenseId, category, newType)
+
+        val matchedMerchant = if (target != null && target.merchantOrRecipient.isNotBlank()) {
+            val merchant = target.merchantOrRecipient.trim()
+            val effectiveAlias = if (!alias.isNullOrBlank()) alias.trim() else ""
+            preferences.saveMerchantCategory(merchant, category)
+            if (saveAsRule) {
+                merchantRuleDao?.insertRule(
+                    MerchantRuleEntity(
+                        merchantPattern = merchant,
+                        assignedCategory = category,
+                        normalizedAlias = effectiveAlias,
+                        isRegex = false,
+                        createdAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            expenseDao.updateCategoryAndTypeForMerchant(merchant, category, newType)
+            if (effectiveAlias.isNotBlank() && !effectiveAlias.equals(merchant, ignoreCase = true)) {
+                expenseDao.updateMerchantName(expenseId, effectiveAlias)
+                expenseDao.updateMerchantNameForMatching(merchant, effectiveAlias)
+            }
+            merchant
+        } else {
+            null
+        }
+
+        val updatedExpense = expenseDao.getExpenseById(expenseId)
+        if (updatedExpense != null) {
+            com.example.service.ExpenseProcessingHelper.checkCategoryLimitAlert(context, updatedExpense)
+        }
+        if (preferences.isPersistentNotificationEnabled) {
+            LiveExpenditureNotificationService.updateLiveExpenditure(context)
+        }
+        matchedMerchant
+    }
+
+    suspend fun addManualExpense(
+        amount: Double,
+        merchant: String,
+        category: String,
+        type: ExpenseType,
+        accountInfo: String
+    ): ExpenseEntity = withContext(Dispatchers.IO) {
+        val effectiveCategory = if (category.isNotBlank() && !category.equals("Uncategorized", ignoreCase = true)) {
+            category
+        } else {
+            preferences.getMerchantCategory(merchant) ?: "General Spend"
+        }
+        if (merchant.isNotBlank() && effectiveCategory.isNotBlank()) {
+            preferences.saveMerchantCategory(merchant, effectiveCategory)
+        }
+        val entity = ExpenseEntity(
+            amount = amount,
+            currency = preferences.currency,
+            type = type,
+            merchantOrRecipient = merchant,
+            originalMerchant = merchant,
+            accountInfo = accountInfo,
+            category = effectiveCategory,
+            rawBody = "Manual Entry: $merchant $effectiveCategory",
+            sender = "Manual",
+            timestamp = System.currentTimeMillis()
+        )
+        val id = expenseDao.insertExpense(entity)
+        val inserted = entity.copy(id = id)
+        com.example.service.ExpenseProcessingHelper.checkCategoryLimitAlert(context, inserted)
+        com.example.service.ExpenseProcessingHelper.checkPossibleDuplicateSpend(context, inserted)
+        if (preferences.isPersistentNotificationEnabled) {
+            LiveExpenditureNotificationService.updateLiveExpenditure(context)
+        }
+        inserted
+    }
+
     suspend fun updateMerchantName(
         id: Long,
         oldMerchant: String,

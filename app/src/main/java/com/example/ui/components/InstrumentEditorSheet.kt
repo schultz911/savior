@@ -89,6 +89,7 @@ fun InstrumentEditorSheet(
     var newMarkerText by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
     fun addCurrentMarker() {
@@ -457,10 +458,12 @@ fun InstrumentEditorSheet(
                     }
 
                     Button(
+                        enabled = !isSaving,
                         onClick = {
-                            val cleanBank = bankName.trim()
-                            val cleanCard = cardOrAccountName.trim()
-                            val cleanLast4 = last4.trim().uppercase(Locale.US)
+                            if (isSaving) return@Button
+                            val cleanBank = com.example.util.InputValidation.sanitizeUserText(bankName, 48)
+                            val cleanCard = com.example.util.InputValidation.sanitizeUserText(cardOrAccountName, 48)
+                            val cleanLast4 = com.example.util.InputValidation.sanitizeUserText(last4, 12).uppercase(Locale.US)
 
                             if (cleanBank.isBlank() && cleanCard.isBlank() && cleanLast4.isBlank() && markerList.isEmpty()) {
                                 errorMessage = "Provide at least a bank name, card name, last 4 digits, or marker."
@@ -468,12 +471,13 @@ fun InstrumentEditorSheet(
                             }
 
                             if (newMarkerText.trim().isNotBlank()) {
-                                val trimmed = newMarkerText.trim()
-                                if (!markerList.any { it.equals(trimmed, ignoreCase = true) }) {
+                                val trimmed = com.example.util.InputValidation.sanitizeUserText(newMarkerText, 48)
+                                if (trimmed.isNotBlank() && !markerList.any { it.equals(trimmed, ignoreCase = true) }) {
                                     markerList.add(trimmed)
                                 }
                             }
 
+                            isSaving = true
                             val updatedRule = initialRule.copy(
                                 bankName = cleanBank,
                                 cardOrAccountName = cleanCard,

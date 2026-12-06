@@ -57,9 +57,7 @@ import com.example.ui.SavioScreenTab
 import com.example.ui.theme.GlassBackground
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
-import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldContainer
-import com.example.ui.theme.SavioOnAccent
 import com.example.ui.theme.SavioSlateMuted
 
 @Composable
@@ -191,7 +189,7 @@ fun SavioFloatingBottomBar(
             // Detached Deep Banknote Forest Satellite Add FAB
             Surface(
                 shape = CircleShape,
-                color = com.example.ui.theme.SavioAccentText,
+                color = MaterialTheme.colorScheme.primary,
                 shadowElevation = 8.dp,
                 tonalElevation = 0.dp,
                 modifier = Modifier
@@ -210,7 +208,7 @@ fun SavioFloatingBottomBar(
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "Add Cash Expense",
-                        tint = SavioOnAccent,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -230,7 +228,7 @@ private fun FloatingNavTabItem(
     modifier: Modifier = Modifier
 ) {
     val contentColor by animateColorAsState(
-        targetValue = if (isSelected) SavioEmerald else SavioSlateMuted,
+        targetValue = if (isSelected) com.example.ui.theme.SavioAccentText else SavioSlateMuted,
         animationSpec = if (isReducedMotion) snap() else tween(durationMillis = 180),
         label = "bottom_nav_tab_color"
     )

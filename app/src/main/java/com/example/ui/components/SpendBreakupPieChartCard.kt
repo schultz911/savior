@@ -76,7 +76,6 @@ import com.example.ui.theme.GlassCardBorder
 import com.example.ui.theme.GlassCardBorderSubtle
 import com.example.ui.theme.SavioCardShape
 import com.example.ui.theme.SavioChartPalette
-import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
 import com.example.ui.theme.SavioForestBg
@@ -96,7 +95,6 @@ import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.hypot
 
-val PiePalette = SavioChartPalette
 
 data class CategorySpendSlice(
     val category: String,
@@ -143,7 +141,7 @@ fun SpendBreakupPieChartCard(
     if (validExpenses.isEmpty()) return
 
     val computedTotal = remember(validExpenses) {
-        validExpenses.sumOf { it.effectiveSpendAmount }.coerceAtLeast(0.0)
+        com.example.engine.SpendLedger.summarizeNetSpend(validExpenses)
     }
     val totalSpent = monthlyTotal ?: computedTotal
     if (totalSpent <= 0.0) return
@@ -177,16 +175,17 @@ fun SpendBreakupPieChartCard(
     }
 
     val categoriesTotal = remember(grouped) { grouped.sumOf { it.second.first } }
-    val sliceBaseTotal = if (categoriesTotal > 0.0) categoriesTotal else totalSpent
+    val sliceBaseTotal = (if (categoriesTotal > 0.0) categoriesTotal else totalSpent).coerceAtLeast(1.0)
 
+    val chartPalette = SavioChartPalette
     val uncategorizedSliceColor = SavioSlateSubtle
-    val slices = remember(grouped, sliceBaseTotal, categoryLimits, uncategorizedSliceColor) {
+    val slices = remember(grouped, sliceBaseTotal, categoryLimits, uncategorizedSliceColor, chartPalette) {
         grouped.mapIndexed { index, (cat, pair) ->
             val (amt, count) = pair
             val color = if (cat.equals("Uncategorized", ignoreCase = true)) {
                 uncategorizedSliceColor
             } else {
-                PiePalette[index % PiePalette.size]
+                chartPalette[index % chartPalette.size]
             }
             val pct = ((amt / sliceBaseTotal) * 100f).toFloat()
             val limit = categoryLimits[cat] ?: 0.0
@@ -277,7 +276,7 @@ fun SpendBreakupPieChartCard(
             selectorStartAngle.animateTo(
                 targetValue = destinationStart,
                 animationSpec = spring(
-                    dampingRatio = 0.78f,
+                    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
                     stiffness = 260f
                 )
             )
@@ -286,7 +285,7 @@ fun SpendBreakupPieChartCard(
             selectorSweepAngle.animateTo(
                 targetValue = target.drawSweepAngle,
                 animationSpec = spring(
-                    dampingRatio = 0.80f,
+                    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
                     stiffness = 260f
                 )
             )
@@ -593,7 +592,7 @@ fun SpendBreakupPieChartCard(
                                     letterSpacing = (-0.5).sp,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = slice.color
+                                color = SavioSlateDark
                             )
                             Text(
                                 text = "$currency${numberFormatter.format(slice.amount)}",
@@ -703,7 +702,7 @@ fun SpendBreakupPieChartCard(
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = slice.color,
+                                    color = SavioSlateMuted,
                                     textAlign = TextAlign.End,
                                     modifier = Modifier.width(32.dp)
                                 )

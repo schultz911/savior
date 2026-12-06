@@ -11,7 +11,6 @@ import com.example.data.MerchantRuleDao
 import com.example.data.MerchantRuleEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -39,6 +38,24 @@ object DatabaseBackupHelper {
     private const val TAG_LENGTH_BITS = 128
     private const val IV_LENGTH_BYTES = 12
     private const val SALT_LENGTH_BYTES = 16
+    internal const val MAX_VAULT_FILE_BYTES = 25 * 1024 * 1024
+    internal const val MAX_DECOMPRESSED_JSON_BYTES = 50 * 1024 * 1024
+
+    private fun readBoundedBytes(inputStream: InputStream, maxBytes: Int, label: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val read = inputStream.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalArgumentException("$label exceeds maximum allowed size ($maxBytes bytes).")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
     private const val ITERATIONS = 10000
     const val ITERATIONS_V2 = 120000
     private const val KEY_LENGTH_BITS = 256
@@ -159,48 +176,44 @@ object DatabaseBackupHelper {
             val jsonString = if (isGzip) {
                 ByteArrayInputStream(decryptedBytes).use { bais ->
                     GZIPInputStream(bais).use { gzipIn ->
-                        gzipIn.bufferedReader(Charsets.UTF_8).readText()
+                        String(
+                            readBoundedBytes(gzipIn, MAX_DECOMPRESSED_JSON_BYTES, "Decompressed backup"),
+                            Charsets.UTF_8
+                        )
                     }
                 }
             } else {
+                if (decryptedBytes.size > MAX_DECOMPRESSED_JSON_BYTES) {
+                    throw IllegalArgumentException("Backup payload exceeds maximum allowed size.")
+                }
                 String(decryptedBytes, Charsets.UTF_8)
             }
             val rootJson = JSONObject(jsonString)
 
-            if (rootJson.has("currency")) {
-                preferences.currency = rootJson.getString("currency")
-            }
-            if (rootJson.has("monthlySalary")) {
-                preferences.monthlySalary = rootJson.getDouble("monthlySalary")
-            }
-            if (rootJson.has("monthlyBudget")) {
-                preferences.monthlyBudget = rootJson.getDouble("monthlyBudget")
-            }
-            if (rootJson.has("savingsGoal")) {
-                preferences.savingsGoal = rootJson.getDouble("savingsGoal")
-            }
+            // Parse and validate every section into memory before mutating Room or SharedPreferences.
+            val parsedCurrency = if (rootJson.has("currency")) rootJson.getString("currency") else null
+            val parsedSalary = if (rootJson.has("monthlySalary")) rootJson.getDouble("monthlySalary") else null
+            val parsedBudget = if (rootJson.has("monthlyBudget")) rootJson.getDouble("monthlyBudget") else null
+            val parsedSavingsGoal = if (rootJson.has("savingsGoal")) rootJson.getDouble("savingsGoal") else null
+            val parsedBlacklisted = mutableListOf<String>()
             if (rootJson.has("blacklistedMerchants")) {
                 val blacklistedArr = rootJson.getJSONArray("blacklistedMerchants")
                 for (i in 0 until blacklistedArr.length()) {
-                    preferences.blacklistMerchant(blacklistedArr.getString(i))
+                    parsedBlacklisted.add(blacklistedArr.getString(i))
                 }
             }
-
-            // Restore Category Limits if present
+            val parsedCategoryLimits = mutableMapOf<String, Double>()
             if (rootJson.has("categoryLimits")) {
                 val catLimitsObj = rootJson.getJSONObject("categoryLimits")
                 val keys = catLimitsObj.keys()
                 while (keys.hasNext()) {
                     val cat = keys.next()
-                    val limit = catLimitsObj.getDouble(cat)
-                    preferences.setCategoryLimit(cat, limit)
+                    parsedCategoryLimits[cat] = catLimitsObj.getDouble(cat)
                 }
             }
-
-            // Restore Merchant Rules if present
+            val rulesToInsert = mutableListOf<MerchantRuleEntity>()
             if (rootJson.has("merchantRules") && ruleDao != null) {
                 val rulesArr = rootJson.getJSONArray("merchantRules")
-                val rulesToInsert = mutableListOf<MerchantRuleEntity>()
                 for (i in 0 until rulesArr.length()) {
                     val rObj = rulesArr.getJSONObject(i)
                     rulesToInsert.add(
@@ -212,26 +225,66 @@ object DatabaseBackupHelper {
                         )
                     )
                 }
-                if (rulesToInsert.isNotEmpty()) {
-                    ruleDao.insertRules(rulesToInsert)
+            }
+            val parsedInstruments = mutableListOf<InstrumentRuleEntity>()
+            if (rootJson.has("instrumentRules") && instrumentRuleDao != null) {
+                val instArr = rootJson.getJSONArray("instrumentRules")
+                for (i in 0 until instArr.length()) {
+                    val iObj = instArr.getJSONObject(i)
+                    parsedInstruments.add(
+                        InstrumentRuleEntity(
+                            bankName = iObj.optString("bankName", ""),
+                            cardOrAccountName = iObj.optString("cardOrAccountName", ""),
+                            last4 = iObj.optString("last4", ""),
+                            markers = iObj.optString("markers", "")
+                        )
+                    )
                 }
             }
 
-            // Restore Instrument Rules if present (dedup by last4 or canonicalName to avoid duplicates on repeat restore)
-            if (rootJson.has("instrumentRules") && instrumentRuleDao != null) {
+            val defaultCurrency = parsedCurrency ?: preferences.currency
+            val expensesArray = rootJson.getJSONArray("expenses")
+            val entitiesToInsert = mutableListOf<ExpenseEntity>()
+            for (i in 0 until expensesArray.length()) {
+                val obj = expensesArray.getJSONObject(i)
+                val type = try {
+                    ExpenseType.valueOf(obj.getString("type"))
+                } catch (e: Exception) {
+                    ExpenseType.MERCHANT
+                }
+                val ts = obj.getLong("timestamp")
+                entitiesToInsert.add(
+                    ExpenseEntity(
+                        smsId = obj.optLong("smsId", 0L),
+                        amount = obj.getDouble("amount"),
+                        currency = obj.optString("currency", defaultCurrency),
+                        type = type,
+                        merchantOrRecipient = obj.getString("merchantOrRecipient"),
+                        accountInfo = obj.optString("accountInfo", ""),
+                        category = obj.optString("category", "General Spend"),
+                        rawBody = obj.optString("rawBody", ""),
+                        sender = obj.optString("sender", "BackupRestore"),
+                        timestamp = ts,
+                        monthKey = obj.optString("monthKey", ExpenseEntity.formatMonthKey(ts)),
+                        isRecurring = obj.optBoolean("isRecurring", false),
+                        refundedAmount = obj.optDouble("refundedAmount", 0.0),
+                        isReversal = obj.optBoolean("isReversal", false),
+                        isExcluded = obj.optBoolean("isExcluded", false),
+                        originalMerchant = obj.optString("originalMerchant", obj.optString("merchantOrRecipient", "Unknown"))
+                    )
+                )
+            }
+
+            // Write Room tables first so a bad payload never mutates SharedPreferences.
+            if (rulesToInsert.isNotEmpty() && ruleDao != null) {
+                ruleDao.insertRules(rulesToInsert)
+            }
+            if (parsedInstruments.isNotEmpty() && instrumentRuleDao != null) {
                 val existingInstruments = instrumentRuleDao.getAllInstrumentsSync()
                 val existingLast4s = existingInstruments.map { it.last4.trim().uppercase(Locale.US) }.filter { it.isNotBlank() }.toMutableSet()
                 val existingCanonicals = existingInstruments.map { it.canonicalName.trim().lowercase(Locale.US) }.filter { it.isNotBlank() }.toMutableSet()
-                val instArr = rootJson.getJSONArray("instrumentRules")
                 val instToInsert = mutableListOf<InstrumentRuleEntity>()
-                for (i in 0 until instArr.length()) {
-                    val iObj = instArr.getJSONObject(i)
-                    val candidate = InstrumentRuleEntity(
-                        bankName = iObj.optString("bankName", ""),
-                        cardOrAccountName = iObj.optString("cardOrAccountName", ""),
-                        last4 = iObj.optString("last4", ""),
-                        markers = iObj.optString("markers", "")
-                    )
+                for (candidate in parsedInstruments) {
                     val cleanLast4 = candidate.last4.trim().uppercase(Locale.US)
                     val cleanCanon = candidate.canonicalName.trim().lowercase(Locale.US)
                     val alreadyExists = (cleanLast4.isNotBlank() && cleanLast4 in existingLast4s) ||
@@ -247,40 +300,16 @@ object DatabaseBackupHelper {
                 }
             }
 
-            val expensesArray = rootJson.getJSONArray("expenses")
-            val entitiesToInsert = mutableListOf<ExpenseEntity>()
-
-            for (i in 0 until expensesArray.length()) {
-                val obj = expensesArray.getJSONObject(i)
-                val type = try {
-                    ExpenseType.valueOf(obj.getString("type"))
-                } catch (e: Exception) {
-                    ExpenseType.MERCHANT
-                }
-
-                val entity = ExpenseEntity(
-                    smsId = obj.optLong("smsId", 0L),
-                    amount = obj.getDouble("amount"),
-                    currency = obj.optString("currency", preferences.currency),
-                    type = type,
-                    merchantOrRecipient = obj.getString("merchantOrRecipient"),
-                    accountInfo = obj.optString("accountInfo", ""),
-                    category = obj.optString("category", "General Spend"),
-                    rawBody = obj.optString("rawBody", ""),
-                    sender = obj.optString("sender", "BackupRestore"),
-                    timestamp = obj.getLong("timestamp"),
-                    monthKey = obj.optString("monthKey", ExpenseEntity.formatMonthKey(obj.getLong("timestamp"))),
-                    isRecurring = obj.optBoolean("isRecurring", false),
-                    refundedAmount = obj.optDouble("refundedAmount", 0.0),
-                    isReversal = obj.optBoolean("isReversal", false),
-                    isExcluded = obj.optBoolean("isExcluded", false),
-                    originalMerchant = obj.optString("originalMerchant", obj.optString("merchantOrRecipient", "Unknown"))
-                )
-                entitiesToInsert.add(entity)
-            }
-
             val insertedIds = dao.insertExpenses(entitiesToInsert)
             val successfulInserts = insertedIds.count { it != -1L }
+
+            // Commit SharedPreferences only after all DB inserts succeed.
+            parsedCurrency?.let { preferences.currency = it }
+            parsedSalary?.let { preferences.monthlySalary = it }
+            parsedBudget?.let { preferences.monthlyBudget = it }
+            parsedSavingsGoal?.let { preferences.savingsGoal = it }
+            parsedBlacklisted.forEach { preferences.blacklistMerchant(it) }
+            parsedCategoryLimits.forEach { (cat, limit) -> preferences.setCategoryLimit(cat, limit) }
 
             Result.success(successfulInserts)
         } catch (e: javax.crypto.AEADBadTagException) {
@@ -290,7 +319,12 @@ object DatabaseBackupHelper {
         }
     }
 
-    private fun encryptPayload(plainBytes: ByteArray, passphrase: String, outputStream: OutputStream) {
+    internal fun encryptPayload(
+        plainBytes: ByteArray,
+        passphrase: String,
+        outputStream: OutputStream,
+        useV2: Boolean = true
+    ) {
         // Generate salt & IV
         val random = SecureRandom()
         val salt = ByteArray(SALT_LENGTH_BYTES)
@@ -298,9 +332,12 @@ object DatabaseBackupHelper {
         val iv = ByteArray(IV_LENGTH_BYTES)
         random.nextBytes(iv)
 
+        val iterations = if (useV2) ITERATIONS_V2 else ITERATIONS
+        val header = if (useV2) MAGIC_HEADER_V2 else MAGIC_HEADER
+
         // Derive key and clear password chars from memory immediately
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, ITERATIONS, KEY_LENGTH_BITS)
+        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_LENGTH_BITS)
         val secretKey = try {
             SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
         } finally {
@@ -311,9 +348,9 @@ object DatabaseBackupHelper {
         cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(TAG_LENGTH_BITS, iv))
         val cipherBytes = cipher.doFinal(plainBytes)
 
-        // Output format: [Magic: 4 bytes ("SAV1")][Salt: 16 bytes][IV: 12 bytes][Ciphertext]
+        // Output format: [Magic: 4 bytes ("SAV2" or legacy "SAV1")][Salt: 16 bytes][IV: 12 bytes][Ciphertext]
         outputStream.use { out ->
-            out.write(MAGIC_HEADER)
+            out.write(header)
             out.write(salt)
             out.write(iv)
             out.write(cipherBytes)
@@ -323,7 +360,7 @@ object DatabaseBackupHelper {
     }
 
     private fun decryptPayload(inputStream: InputStream, passphrase: String, allowLegacyWithoutHeader: Boolean = true): ByteArray {
-        val allBytes = inputStream.use { it.readBytes() }
+        val allBytes = inputStream.use { readBoundedBytes(it, MAX_VAULT_FILE_BYTES, "Backup file") }
         val minLegacySize = SALT_LENGTH_BYTES + IV_LENGTH_BYTES + 16
         val minMagicSize = MAGIC_HEADER.size + minLegacySize
 

@@ -9,6 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,13 +29,14 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -68,31 +72,17 @@ fun ExpenditureHeroCard(
     onQueuedActionClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val totalFormatted = Formatters.formatCurrency(totalExpenditure, currency)
-    val spendsFormatted = Formatters.formatCurrency(spendsTotal, currency, 0)
-    val transfersFormatted = Formatters.formatCurrency(transfersTotal, currency, 0)
-    val creditCardsFormatted = Formatters.formatCurrency(creditCardsTotal, currency, 0)
-    val selfFormatted = Formatters.formatCurrency(selfTotal, currency, 0)
-    val savingsFormatted = if (monthlySavings >= 0) {
-        "+${Formatters.formatCurrency(monthlySavings, currency, 0)}"
-    } else {
-        "-${Formatters.formatCurrency(-monthlySavings, currency, 0)}"
-    }
-
-    val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
-    val pulseAlpha = if (isReducedMotion) {
-        1f
-    } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-        infiniteTransition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1400, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "pulseAlpha"
-        ).value
+    val totalFormatted = remember(totalExpenditure, currency) { Formatters.formatCurrency(totalExpenditure, currency) }
+    val spendsFormatted = remember(spendsTotal, currency) { Formatters.formatCurrency(spendsTotal, currency, 0) }
+    val transfersFormatted = remember(transfersTotal, currency) { Formatters.formatCurrency(transfersTotal, currency, 0) }
+    val creditCardsFormatted = remember(creditCardsTotal, currency) { Formatters.formatCurrency(creditCardsTotal, currency, 0) }
+    val selfFormatted = remember(selfTotal, currency) { Formatters.formatCurrency(selfTotal, currency, 0) }
+    val savingsFormatted = remember(monthlySavings, currency) {
+        if (monthlySavings >= 0) {
+            "+${Formatters.formatCurrency(monthlySavings, currency, 0)}"
+        } else {
+            "-${Formatters.formatCurrency(-monthlySavings, currency, 0)}"
+        }
     }
 
     Column(
@@ -118,20 +108,16 @@ fun ExpenditureHeroCard(
                 shape = RoundedCornerShape(20.dp),
                 color = SavioForestSurface,
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                modifier = Modifier.clickable { onToggleNotification(!isNotificationActive) }
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { onToggleNotification(!isNotificationActive) }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isNotificationActive) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .alpha(pulseAlpha)
-                                .clip(CircleShape)
-                                .background(SavioPistachio)
-                        )
+                        LivePulseDot()
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Live bar",
@@ -165,7 +151,10 @@ fun ExpenditureHeroCard(
                 letterSpacing = (-1.0).sp,
                 fontFeatureSettings = "tnum"
             ),
-            color = SavioForestInk
+            color = SavioForestInk,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
 
         // Slim hairline budget bar (only if budget is configured)
@@ -185,13 +174,17 @@ fun ExpenditureHeroCard(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "Budget ${Formatters.formatCurrency(monthlyBudget, currency, 0)}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = SavioForestMuted
+                        color = SavioForestMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    Spacer(modifier = Modifier.weight(1f))
                     Text(
                         text = if (totalExpenditure > monthlyBudget) {
                             "Over by ${Formatters.formatCurrency(totalExpenditure - monthlyBudget, currency, 0)}"
@@ -199,7 +192,9 @@ fun ExpenditureHeroCard(
                             "${Formatters.formatCurrency(remaining, currency, 0)} left ($percentInt%)"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (totalExpenditure > monthlyBudget) com.example.ui.theme.SavioForestDanger else SavioPistachio
+                        color = if (totalExpenditure > monthlyBudget) com.example.ui.theme.SavioForestDanger else SavioPistachio,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -263,7 +258,8 @@ fun ExpenditureHeroCard(
                             text = queuedActionLabel,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = com.example.ui.theme.SavioForestAmberValue,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -285,35 +281,70 @@ fun ExpenditureHeroCard(
             }
         }
 
-        // Compact 4-way flow breakdown line (quiet, high scannability, zero box-in-box clutter)
+        // Compact 4-way flow breakdown line (scrolls gracefully on extreme crore amounts)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(top = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
                 text = "Spends $spendsFormatted",
                 style = MaterialTheme.typography.labelSmall,
-                color = SavioForestMuted
+                color = SavioForestMuted,
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = "UPI $transfersFormatted",
                 style = MaterialTheme.typography.labelSmall,
-                color = SavioForestMuted
+                color = SavioForestMuted,
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = "Cards $creditCardsFormatted",
                 style = MaterialTheme.typography.labelSmall,
-                color = SavioForestMuted
+                color = SavioForestMuted,
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = "Self $selfFormatted",
                 style = MaterialTheme.typography.labelSmall,
-                color = SavioForestMuted
+                color = SavioForestMuted,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
+}
+
+@Composable
+private fun LivePulseDot() {
+    val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
+    val alphaState = if (isReducedMotion) {
+        null
+    } else {
+        rememberInfiniteTransition(label = "pulse").animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseAlpha"
+        )
+    }
+    // Read animated alpha inside draw-phase graphicsLayer so parent hero never recomposes at 60fps
+    Box(
+        modifier = Modifier
+            .size(7.dp)
+            .graphicsLayer { alpha = alphaState?.value ?: 1f }
+            .clip(CircleShape)
+            .background(SavioPistachio)
+    )
 }
 
 @Composable
@@ -336,7 +367,8 @@ private fun ForestStatTile(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = SavioForestMuted,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -346,7 +378,8 @@ private fun ForestStatTile(
                     fontFeatureSettings = "tnum"
                 ),
                 color = valueColor,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

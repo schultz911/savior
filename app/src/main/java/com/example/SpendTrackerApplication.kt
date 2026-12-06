@@ -5,8 +5,14 @@ import com.example.data.AppDatabase
 import com.example.data.ExpensePreferences
 import com.example.data.ExpenseRepository
 import com.example.service.LiveExpenditureNotificationService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class SpendTrackerApplication : Application(), androidx.work.Configuration.Provider {
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override val workManagerConfiguration: androidx.work.Configuration
         get() = androidx.work.Configuration.Builder().build()
@@ -40,22 +46,21 @@ class SpendTrackerApplication : Application(), androidx.work.Configuration.Provi
             database.instrumentRuleDao()
         )
 
-        // Initialize Notification Channels
+        // Create notification channels synchronously (~1-2ms) so fresh-install SMS broadcasts never drop alerts
         LiveExpenditureNotificationService.createNotificationChannel(this)
         com.example.service.SpendAlertManager.createNotificationChannels(this)
 
-        // Schedule Background SMS Reliability Watchdog (Doze Protection)
-        com.example.service.SmsCatchUpWorker.schedule(this)
+        // Defer WorkManager SQLite scheduling and live notification sync off the cold-start main thread
+        appScope.launch {
+            com.example.service.SmsCatchUpWorker.schedule(this@SpendTrackerApplication)
+            com.example.service.WeeklySpendDigestWorker.schedule(this@SpendTrackerApplication)
 
-        // Schedule Sunday Evening Weekly Spend Digest
-        com.example.service.WeeklySpendDigestWorker.schedule(this)
-
-        // If persistent notification is enabled, ensure it's started/synced
-        if (preferences.isPersistentNotificationEnabled) {
-            try {
-                LiveExpenditureNotificationService.updateLiveExpenditure(this)
-            } catch (e: Exception) {
-                e.printStackTrace()
+            if (preferences.isPersistentNotificationEnabled) {
+                try {
+                    LiveExpenditureNotificationService.updateLiveExpenditure(this@SpendTrackerApplication)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
             }
         }
     }

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -44,10 +43,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.GlassCardBg
@@ -78,20 +84,41 @@ fun ScanInboxButton(
     val progress = remember { Animatable(0f) }
     var isHolding by remember { mutableStateOf(false) }
 
+    val fillColor = com.example.ui.theme.SavioAccentText.copy(alpha = 0.35f)
     Box(
         modifier = modifier
             .testTag("sync_inbox_button")
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onClick(label = "Scan SMS inbox") {
+                    if (!isSyncing) onSyncInbox()
+                    true
+                }
+                onLongClick(label = "Reset and rescan inbox") {
+                    if (!isSyncing) onResetAndRescan()
+                    true
+                }
+            }
             .clip(RoundedCornerShape(20.dp))
             .border(
                 width = 1.dp,
-                color = if (isHolding) SavioEmerald else SavioEmeraldBorder,
+                color = if (isHolding) com.example.ui.theme.SavioAccentText else SavioEmeraldBorder,
                 shape = RoundedCornerShape(20.dp)
             )
             .background(SavioEmeraldContainer)
-            .pointerInput(isSyncing) {
+            .drawBehind {
+                val p = progress.value
+                if (p > 0f) {
+                    drawRect(
+                        color = fillColor,
+                        size = Size(size.width * p, size.height)
+                    )
+                }
+            }
+            .pointerInput(isSyncing, isReducedMotion) {
                 if (isSyncing) return@pointerInput
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    awaitFirstDown(requireUnconsumed = false)
                     isHolding = true
                     var completed = false
                     val animJob = scope.launch {
@@ -107,38 +134,32 @@ fun ScanInboxButton(
                         }
                         completed = true
                     }
-                    val up = waitForUpOrCancellation()
-                    animJob.cancel()
-                    isHolding = false
+                    val up = try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        animJob.cancel()
+                        isHolding = false
+                    }
 
-                    if (completed || progress.value >= 0.98f) {
+                    if (up == null) {
+                        // Interrupted/cancelled gesture (scroll, second finger, focus loss): reset cleanly, never misfire
+                        scope.launch { progress.snapTo(0f) }
+                    } else if (completed || progress.value >= 0.98f) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         scope.launch { progress.snapTo(0f) }
                         onResetAndRescan()
                     } else {
                         val wasQuickTap = progress.value < 0.25f
-                        scope.launch { progress.animateTo(0f, tween(150)) }
-                        if (up != null && wasQuickTap) {
+                        scope.launch {
+                            if (isReducedMotion) progress.snapTo(0f) else progress.animateTo(0f, tween(150))
+                        }
+                        if (wasQuickTap) {
                             onSyncInbox()
                         }
                     }
                 }
             }
     ) {
-        // Visual animated progress bar filling horizontally across the button
-        if (progress.value > 0f) {
-            Box(
-                modifier = Modifier.matchParentSize()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(progress.value)
-                        .background(SavioEmerald.copy(alpha = 0.35f))
-                )
-            }
-        }
-
         Row(
             modifier = Modifier
                 .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -148,18 +169,18 @@ fun ScanInboxButton(
             Icon(
                 imageVector = Icons.Default.Sync,
                 contentDescription = "Sync",
-                tint = if (isHolding) SavioEmerald else MaterialTheme.colorScheme.primary,
+                tint = com.example.ui.theme.SavioAccentText,
                 modifier = Modifier.size(14.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = when {
-                    isSyncing -> "Scanning..."
-                    isHolding -> "Hold to Rescan..."
+                    isSyncing -> "Scanning…"
+                    isHolding -> "Hold to Rescan…"
                     else -> "Scan Inbox"
                 },
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = if (isHolding) SavioEmerald else MaterialTheme.colorScheme.primary
+                color = com.example.ui.theme.SavioAccentText
             )
         }
     }

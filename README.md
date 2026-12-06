@@ -10,7 +10,7 @@ Local-first SMS expense tracker for Android.
 [![Room](https://img.shields.io/badge/Room_DB-v7_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Tests](https://img.shields.io/badge/Tests-107_Unit_+_24_E2E_Passed-brightgreen)](#building-and-testing)
+[![Tests](https://img.shields.io/badge/Tests-129_Unit_+_25_E2E_Passed-brightgreen)](#building-and-testing)
 
 [Features](#features) |
 [Architecture](#architecture) |
@@ -76,6 +76,12 @@ All notifications use an icon-free Ledger Ticker layout: no right-side large ico
 - Persistent status-bar notification showing today's spend, month-to-date total, remaining daily allowance, and budget pace.
 - One-tap notification actions to classify unassigned spends directly from the shade.
 - App launcher shortcuts for "Log Cash" and "Sync SMS".
+
+### Appearance and adaptive layout
+
+- Light (Banknote Forest Split) and Dark (Deep Forest-Charcoal) themes selectable under Settings > Appearance (`System`, `Light`, `Dark`), with WCAG 2.2 AA contrast and reduced-motion fallbacks.
+- Adaptive layouts across phones and tablets: floating bottom bar on phones, `NavigationRail` and width-capped content on `>=600dp` screens, and side-by-side burndown and category charts on `>=768dp` tablets.
+- Nine Settings action sheets covering security, AI classifier, income and category limits, recurring rules, exports, and an in-app Help & FAQ guide.
 
 ### Privacy, security, and exports
 
@@ -168,7 +174,8 @@ Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during bat
 <!-- AUTO-GENERATED: project-structure -->
 ```text
 savior/
-├── .github/workflows/ci.yml               # CI guardrails, unit tests, debug APK
+├── .github/workflows/ci.yml               # CI guardrails, unit tests, lint, Roborazzi, APKs
+├── .github/workflows/release.yml          # Tag-triggered signed GitHub Release workflow
 ├── app/
 │   ├── src/
 │   │   ├── main/
@@ -186,15 +193,14 @@ savior/
 │   │   │   │   ├── ui/
 │   │   │   │   │   ├── ExpenseViewModel.kt
 │   │   │   │   │   ├── components/        # Cards, charts, sheets, floating nav bar, settings
-│   │   │   │   │   └── theme/             # Color.kt, Type.kt, Theme.kt
-│   │   │   │   └── util/                  # Backup vaults, Excel export, Formatters, InstrumentResolver
+│   │   │   │   │   └── theme/             # Color.kt (Light/Dark LocalSavioColors), Type.kt, Theme.kt
+│   │   │   │   └── util/                  # Backup vaults, Excel export, Formatters, InputValidation, InstrumentResolver
 │   │   │   └── res/                       # Fonts (Host Grotesk), drawables, mipmaps, themes
-│   │   ├── test/                          # 107 unit, Robolectric, and Roborazzi tests
-│   │   └── androidTest/                   # 24 Compose instrumented E2E tests (SaviorE2eTest.kt)
+│   │   ├── test/                          # 129 unit, Robolectric, and Roborazzi tests
+│   │   └── androidTest/                   # 25 Compose instrumented E2E tests (SaviorE2eTest.kt)
 │   └── build.gradle.kts                   # App module build config
 ├── docs/OPTIMIZATION_LOG.md               # Archived optimization and sanitization log
 ├── gradle/libs.versions.toml              # Dependency version catalog
-├── public/                                # Pre-built APK binaries and SHA-256 checksums
 ├── AGENTS.md                              # Repo navigation index and guardrails
 ├── DESIGN.md                              # Banknote Forest Split design tokens and patterns
 ├── PRODUCT.md                             # Product scope, principles, and constraints
@@ -224,7 +230,6 @@ cd savior
 <!-- AUTO-GENERATED: env-vars -->
 | Variable | Required | Description | Example |
 | :--- | :--- | :--- | :--- |
-| `GEMINI_API_KEY` | No | Optional Gemini API key injected by the Secrets Gradle plugin from `.env` (commented out in `.env.example` by default). | `MY_GEMINI_API_KEY` |
 | `KEYSTORE_PATH` | No | Path to release upload keystore (`app/build.gradle.kts` falls back to `my-upload-key.jks`, then `debug.keystore`). | `/path/to/upload-key.jks` |
 | `STORE_PASSWORD` | No | Release keystore password when signing with a custom release keystore. | `your-store-password` |
 | `KEY_PASSWORD` | No | Release key alias (`upload`) password when signing with a custom release keystore. | `your-key-password` |
@@ -245,8 +250,8 @@ OpenRouter API keys can be entered directly inside the app under Settings > AI C
 | :--- | :--- |
 | `./gradlew assembleDebug` | Build debug APK (`app/build/outputs/apk/debug/app-debug.apk`). |
 | `./gradlew assembleRelease` | Build minified, resource-shrunk release APK (`app/build/outputs/apk/release/app-release.apk`). |
-| `./gradlew testDebugUnitTest` | Run all 107 unit and Robolectric tests. |
-| `./gradlew connectedDebugAndroidTest` | Run all 24 Compose instrumented E2E tests on a connected device or emulator. |
+| `./gradlew testDebugUnitTest` | Run all 129 unit and Robolectric tests. |
+| `./gradlew connectedDebugAndroidTest` | Run all 25 Compose instrumented E2E tests on a connected device or emulator. |
 | `./gradlew verifyRoborazziDebug` | Check Roborazzi Compose screenshot regressions. |
 <!-- END AUTO-GENERATED: commands -->
 
@@ -266,23 +271,12 @@ grep -rnE "⚠️|⚡|💳|🔀|🔍" app/src/main/java/com/example/service/ app
 
 ## Pre-built APKs
 
-Pre-built binaries live in `public/`:
+Signed release APKs are published automatically on [GitHub Releases](https://github.com/schultz911/savior/releases) via [`.github/workflows/release.yml`](.github/workflows/release.yml) whenever a `v*` tag is pushed.
 
-| Version | APK file | Size | SHA-256 checksum |
-| :--- | :--- | :--- | :--- |
-| v2.5 (current) | [`public/savior-2.5.apk`](public/savior-2.5.apk) | `4.47 MB` | `d8a530668fcaa72598aebb392f0cf32ade10b32302c0cbdbc8a91ab29d6b783a` |
-| v2.1 (rollback) | [`public/savior-2.1.apk`](public/savior-2.1.apk) | `4.46 MB` | Retained for rollback |
-
-Verify the checksum on Windows PowerShell:
-
-```powershell
-Get-FileHash -Algorithm SHA256 .\public\savior-2.5.apk
-```
-
-Install to a connected device via ADB:
+Install a downloaded release APK via ADB:
 
 ```bash
-adb install -r public/savior-2.5.apk
+adb install -r app-release.apk
 ```
 
 ## Permissions

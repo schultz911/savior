@@ -61,8 +61,8 @@ val SavioForestAmberBorder = Color(0x73FBBF24)    // Soft gold hairline on fores
 val SavioForestAmberInk = Color(0xFFFDE68A)       // Warm cream-gold label on forest
 val SavioForestAmberValue = Color(0xFFFEF3C7)     // High-contrast gold value on forest
 
-// Banknote Botanical & Mineral Chart Palette (harmonized with #0D3B2E & #FAF9F5)
-val SavioChartPalette = listOf(
+// Banknote Botanical & Mineral Chart Palette (Light & Dark accessible >=3:1)
+internal val LightSavioChartPalette = listOf(
     Color(0xFF0D3B2E), // Deep Banknote Forest
     Color(0xFF2B7A62), // Verdigris Sage
     Color(0xFFB45309), // Ochre Saffron
@@ -72,7 +72,20 @@ val SavioChartPalette = listOf(
     Color(0xFF786B59), // Warm Sandstone
     Color(0xFF15803D), // Botanical Leaf
     Color(0xFFA16207), // Antique Brass
-    Color(0xFF6B7770)  // Forest Slate
+    Color(0xFF59655E)  // Forest Slate
+)
+
+internal val DarkSavioChartPalette = listOf(
+    Color(0xFF34D399), // Emerald Mint (>=8.5:1 on #12211B)
+    Color(0xFF2DD4BF), // Verdigris Teal
+    Color(0xFFF59E0B), // Warm Amber
+    Color(0xFF60A5FA), // Sky Cobalt
+    Color(0xFFF87171), // Terracotta Coral
+    Color(0xFFA78BFA), // Soft Violet
+    Color(0xFFD6B98C), // Warm Sandstone
+    Color(0xFF4ADE80), // Botanical Pistachio
+    Color(0xFFFBBF24), // Antique Gold
+    Color(0xFF94AEA0)  // Sage Slate
 )
 
 // Blacklisted / Excluded Merchant States
@@ -120,7 +133,8 @@ data class SavioColors(
     val spendRose: Color,
     val spendRoseBg: Color,
     val transferIndigo: Color,
-    val transferIndigoBg: Color
+    val transferIndigoBg: Color,
+    val chartPalette: List<Color>
 )
 
 val LightSavioColors = SavioColors(
@@ -140,7 +154,8 @@ val LightSavioColors = SavioColors(
     spendRose = LightSavioSpendRose,
     spendRoseBg = LightSavioSpendRoseBg,
     transferIndigo = LightSavioTransferIndigo,
-    transferIndigoBg = LightSavioTransferIndigoBg
+    transferIndigoBg = LightSavioTransferIndigoBg,
+    chartPalette = LightSavioChartPalette
 )
 
 val DarkSavioColors = SavioColors(
@@ -160,7 +175,8 @@ val DarkSavioColors = SavioColors(
     spendRose = SavioDarkSpendRose,
     spendRoseBg = SavioDarkSpendRoseBg,
     transferIndigo = SavioDarkTransferCobalt,
-    transferIndigoBg = SavioDarkTransferCobaltBg
+    transferIndigoBg = SavioDarkTransferCobaltBg,
+    chartPalette = DarkSavioChartPalette
 )
 
 val LocalSavioColors = androidx.compose.runtime.staticCompositionLocalOf { LightSavioColors }
@@ -182,6 +198,7 @@ val SavioSpendRose: Color @androidx.compose.runtime.Composable @androidx.compose
 val SavioSpendRoseBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.spendRoseBg
 val SavioTransferIndigo: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.transferIndigo
 val SavioTransferIndigoBg: Color @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.transferIndigoBg
+val SavioChartPalette: List<Color> @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalSavioColors.current.chartPalette
 
 // ==========================================
 // Aliases for Smooth Compatibility

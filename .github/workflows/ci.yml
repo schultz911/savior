@@ -53,5 +53,5 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Unit Tests, Lint, Debug & Release APK
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - name: Run Unit Tests, Roborazzi, Lint, Debug & Release APK
+        run: ./gradlew testDebugUnitTest verifyRoborazziDebug lintDebug assembleDebug assembleRelease

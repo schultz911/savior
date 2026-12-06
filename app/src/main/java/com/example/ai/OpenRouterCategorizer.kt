@@ -271,8 +271,6 @@ object OpenRouterCategorizer {
             lowerCat.contains("self") || lowerCat.contains("own account") || lowerCat.contains("self transfer") ||
                 lowerCat.contains("internal transfer") || lowerCat.contains("linked account") || lowerCat.contains("to own") ||
                 combined.contains("self transfer") || combined.contains("own account") ||
-                combined.contains("to hdfc") || combined.contains("to kotak") || combined.contains("to dcb") ||
-                combined.contains("to sbi") || combined.contains("to icici") || combined.contains("to axis") ||
                 combined.contains("to own") || combined.contains("to self") || combined.contains("linked account") ||
                 combined.contains("my account") || combined.contains("savings to current") || combined.contains("self a/c") -> "Self"
 
@@ -603,8 +601,7 @@ SMS Body: "$rawText"
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: retrofit2.HttpException) {
-            val errorBody = try { e.response()?.errorBody()?.string() } catch (_: Exception) { null }
-            Log.e(TAG, "OpenRouter HTTP ${e.code()} parse error: $errorBody", e)
+            Log.e(TAG, "OpenRouter HTTP ${e.code()} parse error")
             null
         } catch (e: Exception) {
             Log.e(TAG, "Error in AI full parse: ${e.message}", e)
@@ -733,13 +730,12 @@ Output category:
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: retrofit2.HttpException) {
-            val errorBody = try { e.response()?.errorBody()?.string() } catch (_: Exception) { null }
-            Log.e(TAG, "OpenRouter HTTP ${e.code()} categorization error: $errorBody", e)
+            Log.e(TAG, "OpenRouter HTTP ${e.code()} categorization error")
             CategorizationResult(
                 category = "UNKNOWN",
                 isAiClassified = false,
                 confidence = 0f,
-                errorMessage = "HTTP ${e.code()}: $errorBody"
+                errorMessage = "HTTP ${e.code()}"
             )
         } catch (e: Exception) {
             Log.e(TAG, "Error categorizing via OpenRouter: ${e.message}", e)

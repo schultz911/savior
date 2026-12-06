@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.SpendTrackerApplication
 import com.example.data.ExpenseEntity
 import com.example.data.ExpensePreferences
 import com.example.data.ExpenseRepository
@@ -239,15 +238,14 @@ class ExpenseViewModel(
     private val _themeMode = MutableStateFlow(com.example.ui.theme.SavioThemeMode.fromPref(preferences.themeMode))
     val themeMode: StateFlow<com.example.ui.theme.SavioThemeMode> = _themeMode.asStateFlow()
 
+    // In-memory only (never persisted to SavedStateHandle) so SAF picker survives rotation
+    var pendingBackupPassphrase: String = ""
+    var pendingRestorePassphrase: String = ""
+
     fun isSelf(item: ExpenseEntity): Boolean =
         item.type == ExpenseType.SELF || item.category.equals("Self", ignoreCase = true)
 
-    fun isCreditCard(item: ExpenseEntity): Boolean =
-        item.type == ExpenseType.CREDIT_CARD ||
-            item.category.equals("Credit Card Bill", ignoreCase = true) ||
-            item.category.contains("Credit Card", ignoreCase = true) ||
-            item.accountInfo.contains("Credit Card", ignoreCase = true) ||
-            item.merchantOrRecipient.contains("Credit Card", ignoreCase = true)
+    fun isCreditCard(item: ExpenseEntity): Boolean = item.isCreditCardBill
 
     fun isTransfer(item: ExpenseEntity): Boolean =
         item.type == ExpenseType.P2P && !isSelf(item) && !isCreditCard(item)
@@ -465,42 +463,25 @@ class ExpenseViewModel(
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
-        var currentSpent = 0.0
-        var todaySpent = 0.0
-
-        for (exp in expenses) {
-            if (exp.isExcluded) continue
-            if (isBlacklistedMerchant(exp.merchantOrRecipient, blacklisted)) continue
-            if (isSelf(exp) || isCreditCard(exp)) continue
-
-            if (exp.isRefundOrReversal) {
-                currentSpent -= exp.amount
-                if (exp.timestamp >= startOfToday) {
-                    todaySpent -= exp.amount
-                }
-            } else {
-                val net = (exp.amount - exp.refundedAmount).coerceAtLeast(0.0)
-                currentSpent += net
-                if (exp.timestamp >= startOfToday) {
-                    todaySpent += net
-                }
-            }
-        }
-
-        currentSpent = currentSpent.coerceAtLeast(0.0)
-        todaySpent = todaySpent.coerceAtLeast(0.0)
+        val normalizedBlacklist = com.example.engine.SpendLedger.normalizeBlacklist(blacklisted)
+        val currentSpent = com.example.engine.SpendLedger.summarizeNetSpend(expenses, normalizedBlacklist)
+        val todaySpent = com.example.engine.SpendLedger.summarizeNetSpend(
+            expenses.filter { it.timestamp >= startOfToday },
+            normalizedBlacklist
+        )
 
         val upcomingRecurring = recurring.filter { !it.isPaidThisMonth }.sumOf { it.expectedAmount }
         val remainingDiscretionary = (budget - currentSpent - upcomingRecurring).coerceAtLeast(0.0)
 
         val safeDaily = if (budget > 0) remainingDiscretionary / daysRemaining else 0.0
 
-        val status = when {
-            safeDaily <= 0.0 -> if (todaySpent > 0) PacingStatus.OVER_PACED else PacingStatus.ON_TRACK
-            todaySpent <= safeDaily -> PacingStatus.ON_TRACK
-            todaySpent <= safeDaily * 1.25 -> PacingStatus.CAUTION
-            else -> PacingStatus.OVER_PACED
-        }
+        val status = com.example.engine.SpendLedger.classifyBudgetPacing(
+            totalSpend = currentSpent,
+            monthlyBudget = budget,
+            safeDailySpend = safeDaily,
+            currentDay = currentDay,
+            daysInMonth = daysInMonth
+        )
 
         SafeSpendPacing(
             safeDailySpend = safeDaily,
@@ -517,50 +498,19 @@ class ExpenseViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = SafeSpendPacing()
     )
-    // Single-pass aggregated monthly totals (80% reduction in loop passes and blacklist containment checks)
+    // Single-pass aggregated monthly totals via SpendLedger
     val monthlyTotalsSummary: StateFlow<MonthlyTotalsSummary> = combine(
         currentMonthExpenses,
         _blacklistedMerchants
     ) { list, blacklisted ->
-        var mTotal = 0.0
-        var tTotal = 0.0
-        var sTotal = 0.0
-        var ccTotal = 0.0
-        var selfTot = 0.0
-
-        for (it in list) {
-            if (it.isExcluded) continue
-            if (isBlacklistedMerchant(it.merchantOrRecipient, blacklisted)) continue
-
-            val isSelfItem = isSelf(it)
-            val isCcItem = isCreditCard(it)
-            val netAmount = (it.amount - it.refundedAmount).coerceAtLeast(0.0)
-
-            if (isSelfItem) {
-                selfTot += netAmount
-            } else if (isCcItem) {
-                ccTotal += netAmount
-            } else if (it.type == ExpenseType.P2P) {
-                tTotal += netAmount
-                mTotal += netAmount
-            } else {
-                // Merchant spend
-                if (it.isRefundOrReversal) {
-                    sTotal -= it.amount
-                    mTotal -= it.amount
-                } else {
-                    sTotal += netAmount
-                    mTotal += netAmount
-                }
-            }
-        }
-
+        val normalizedBlacklist = com.example.engine.SpendLedger.normalizeBlacklist(blacklisted)
+        val breakdown = com.example.engine.SpendLedger.summarizeBreakdown(list, normalizedBlacklist)
         MonthlyTotalsSummary(
-            monthlyTotal = mTotal.coerceAtLeast(0.0),
-            transfersTotal = tTotal.coerceAtLeast(0.0),
-            spendsTotal = sTotal.coerceAtLeast(0.0),
-            creditCardsTotal = ccTotal.coerceAtLeast(0.0),
-            selfTotal = selfTot.coerceAtLeast(0.0)
+            monthlyTotal = breakdown.monthlyTotal,
+            transfersTotal = breakdown.transfersTotal,
+            spendsTotal = breakdown.spendsTotal,
+            creditCardsTotal = breakdown.creditCardsTotal,
+            selfTotal = breakdown.selfTotal
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -757,7 +707,7 @@ class ExpenseViewModel(
 
         val spendByMonth = mutableMapOf<String, Double>()
         val hasDataMonthKeys = mutableSetOf<String>()
-        val normalizedBlacklist = normalizedBlacklistedMerchants.value
+        val normalizedBlacklist = com.example.engine.SpendLedger.normalizeBlacklist(blacklisted)
 
         for (exp in expenses) {
             hasDataMonthKeys.add(exp.monthKey)
@@ -1035,48 +985,11 @@ class ExpenseViewModel(
         saveAsRule: Boolean = true
     ) {
         viewModelScope.launch {
-            val app = getApplication<Application>() as SpendTrackerApplication
-            val dao = app.database.expenseDao()
-            val ruleDao = app.database.merchantRuleDao()
-            val target = dao.getExpenseById(expenseId)
-
-            val newType = when {
-                category.equals("Self", ignoreCase = true) -> ExpenseType.SELF
-                category.equals("Credit Card Bill", ignoreCase = true) -> ExpenseType.CREDIT_CARD
-                category.equals("Transfers", ignoreCase = true) -> ExpenseType.P2P
-                else -> ExpenseType.MERCHANT
-            }
-
-            dao.updateCategoryAndType(expenseId, category, newType)
-
-            if (target != null && target.merchantOrRecipient.isNotBlank()) {
-                val merchant = target.merchantOrRecipient.trim()
-                val effectiveAlias = if (!alias.isNullOrBlank()) alias.trim() else ""
-                preferences.saveMerchantCategory(merchant, category)
-                if (saveAsRule) {
-                    ruleDao.insertRule(
-                        MerchantRuleEntity(
-                            merchantPattern = merchant,
-                            assignedCategory = category,
-                            normalizedAlias = effectiveAlias,
-                            isRegex = false,
-                            createdAt = System.currentTimeMillis()
-                        )
-                    )
-                }
-                dao.updateCategoryAndTypeForMerchant(merchant, category, newType)
-                if (effectiveAlias.isNotBlank() && !effectiveAlias.equals(merchant, ignoreCase = true)) {
-                    dao.updateMerchantName(expenseId, effectiveAlias)
-                    dao.updateMerchantNameForMatching(merchant, effectiveAlias)
-                }
-                _syncFeedback.value = "Rule saved: '$merchant' categorized as '$category'"
+            val matchedMerchant = repository.assignCategory(expenseId, category, alias, saveAsRule)
+            _syncFeedback.value = if (matchedMerchant != null) {
+                "Rule saved: '$matchedMerchant' categorized as '$category'"
             } else {
-                _syncFeedback.value = "Category assigned: $category"
-            }
-
-            val updatedExpense = dao.getExpenseById(expenseId)
-            if (updatedExpense != null) {
-                com.example.service.ExpenseProcessingHelper.checkCategoryLimitAlert(app, updatedExpense)
+                "Category assigned: $category"
             }
         }
     }
@@ -1121,42 +1034,8 @@ class ExpenseViewModel(
         accountInfo: String
     ) {
         viewModelScope.launch {
-            val context = getApplication<Application>().applicationContext
-            val app = context as SpendTrackerApplication
-            val dao = app.database.expenseDao()
-
-            val effectiveCategory = if (category.isNotBlank() && !category.equals("Uncategorized", ignoreCase = true)) {
-                category
-            } else {
-                preferences.getMerchantCategory(merchant) ?: "General Spend"
-            }
-
-            if (merchant.isNotBlank() && effectiveCategory.isNotBlank()) {
-                preferences.saveMerchantCategory(merchant, effectiveCategory)
-            }
-
-            val entity = ExpenseEntity(
-                amount = amount,
-                currency = preferences.currency,
-                type = type,
-                merchantOrRecipient = merchant,
-                originalMerchant = merchant,
-                accountInfo = accountInfo,
-                category = effectiveCategory,
-                rawBody = "Manual Entry: $merchant $effectiveCategory",
-                sender = "Manual",
-                timestamp = System.currentTimeMillis()
-            )
-            val id = dao.insertExpense(entity)
+            repository.addManualExpense(amount, merchant, category, type, accountInfo)
             _syncFeedback.value = "Added $merchant (${preferences.currency}$amount)"
-
-            val inserted = entity.copy(id = id)
-            com.example.service.ExpenseProcessingHelper.checkCategoryLimitAlert(context, inserted)
-            com.example.service.ExpenseProcessingHelper.checkPossibleDuplicateSpend(context, inserted)
-
-            if (preferences.isPersistentNotificationEnabled) {
-                LiveExpenditureNotificationService.updateLiveExpenditure(context)
-            }
         }
     }
 

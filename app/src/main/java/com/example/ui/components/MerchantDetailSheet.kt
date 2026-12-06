@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -513,7 +515,16 @@ private fun MerchantSparkline(
     modifier: Modifier = Modifier
 ) {
     val dotFillColor = GlassCardBg
-    Canvas(modifier = modifier) {
+    val sparklineDescription = remember(points) {
+        if (points.isEmpty()) {
+            "No monthly spend trend data"
+        } else {
+            val peak = points.maxByOrNull { it.total }
+            val latest = points.last()
+            "Spend trend across ${points.size} months, latest ${latest.label} ${String.format(Locale.US, "%.0f", latest.total)}, peak ${peak?.label ?: ""} ${String.format(Locale.US, "%.0f", peak?.total ?: 0.0)}"
+        }
+    }
+    Canvas(modifier = modifier.semantics { contentDescription = sparklineDescription }) {
         if (points.isEmpty()) return@Canvas
 
         val maxVal = points.maxOfOrNull { it.total }?.coerceAtLeast(1.0) ?: 1.0

@@ -16,6 +16,20 @@ import java.util.Locale
 
 object ExpenseProcessingHelper {
     private const val TAG = "ExpenseProcessingHelper"
+    private const val MAX_PLAUSIBLE_AMOUNT = 10_000_000.0
+    private val RAW_NUMBER_REGEX = Regex("""\d[\d,]*(?:\.\d{1,2})?""")
+
+    /**
+     * Cross-checks an AI-extracted amount against finite bounds and numeric tokens actually present in [rawText]
+     * to prevent prompt-injected or hallucinated amounts from corrupting the ledger.
+     */
+    internal fun isValidAiAmount(amount: Double, rawText: String): Boolean {
+        if (!amount.isFinite() || amount <= 0.0 || amount > MAX_PLAUSIBLE_AMOUNT) return false
+        return RAW_NUMBER_REGEX.findAll(rawText).any { match ->
+            val parsed = match.value.replace(",", "").toDoubleOrNull()
+            parsed != null && kotlin.math.abs(parsed - amount) < 0.015
+        }
+    }
 
     /**
      * Process raw incoming SMS using OpenRouter AI (anthropic/claude-haiku-5.5) if available,
@@ -51,6 +65,12 @@ object ExpenseProcessingHelper {
             return@withContext null
         }
 
+        // 0.6. Gate live and batch SMS on local financial-candidate filter so OTPs and personal texts never leave the device
+        if (!SmsParser.isCandidateFinancialSms(rawText, sender)) {
+            Log.d(TAG, "SMS rejected by local financial candidate filter (len=${rawText.length})")
+            return@withContext null
+        }
+
         // Local parser candidate for comparison or fallback
         val localParsed = SmsParser.parse(rawText, sender)
 
@@ -65,11 +85,10 @@ object ExpenseProcessingHelper {
                 model = prefs.openRouterModel
             )
             if (aiParsed != null) {
-                // If AI classified this as a REFUND, route to the refund handler with the
-                // extracted merchant name (preferring specific merchant name if available)
-                if (aiParsed.isRefund && aiParsed.amount > 0.0) {
+                // If AI classified this as a REFUND, require both a grounded amount and local refund corroboration
+                if (aiParsed.isRefund && isValidAiAmount(aiParsed.amount, rawText) && localParsed?.isRefund == true) {
                     val specificAi = aiParsed.merchant.takeIf { SmsParser.isSpecificMerchant(it) }
-                    val specificLocal = localParsed?.title?.takeIf { SmsParser.isSpecificMerchant(it) }
+                    val specificLocal = localParsed.title.takeIf { SmsParser.isSpecificMerchant(it) }
                     val refundMerchant = specificAi ?: specificLocal ?: "Refund / Reversal"
                     Log.d(TAG, "SMS classified by Cloud AI as REFUND from '$refundMerchant', routing to handleRefund.")
                     val refundParsed = com.example.sms.ParsedSms(
@@ -91,17 +110,19 @@ object ExpenseProcessingHelper {
                     return@withContext null
                 }
 
-                val parsed = ParsedSms(
-                    amount = aiParsed.amount,
-                    currency = aiParsed.currency,
-                    type = aiParsed.type,
-                    title = aiParsed.merchant,
-                    accountInfo = aiParsed.accountInfo,
-                    category = aiParsed.category,
-                    isExpense = true,
-                    rawText = rawText
-                )
-                return@withContext processAndInsertExpense(context, parsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
+                if (isValidAiAmount(aiParsed.amount, rawText)) {
+                    val parsed = ParsedSms(
+                        amount = aiParsed.amount,
+                        currency = aiParsed.currency,
+                        type = aiParsed.type,
+                        title = aiParsed.merchant,
+                        accountInfo = aiParsed.accountInfo,
+                        category = aiParsed.category,
+                        isExpense = true,
+                        rawText = rawText
+                    )
+                    return@withContext processAndInsertExpense(context, parsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
+                }
             }
         }
 
@@ -113,9 +134,9 @@ object ExpenseProcessingHelper {
                 sender = sender
             )
             if (nanoParsed != null) {
-                if (nanoParsed.isRefund && nanoParsed.amount > 0.0) {
+                if (nanoParsed.isRefund && isValidAiAmount(nanoParsed.amount, rawText) && localParsed?.isRefund == true) {
                     val specificNano = nanoParsed.merchant.takeIf { SmsParser.isSpecificMerchant(it) }
-                    val specificLocal = localParsed?.title?.takeIf { SmsParser.isSpecificMerchant(it) }
+                    val specificLocal = localParsed.title.takeIf { SmsParser.isSpecificMerchant(it) }
                     val refundMerchant = specificNano ?: specificLocal ?: "Refund / Reversal"
                     val refundParsed = com.example.sms.ParsedSms(
                         amount = nanoParsed.amount,
@@ -138,21 +159,25 @@ object ExpenseProcessingHelper {
                 }
 
                 if (!nanoParsed.isExpense) {
-                    Log.d(TAG, "SMS classified by AICore as non-expense (${nanoParsed.classification}), ignoring (len=${rawText.length})")
-                    return@withContext null
+                    if (nanoParsed.classification.equals("other", ignoreCase = true) && localParsed?.isExpense == true) {
+                        Log.d(TAG, "AICore returned OTHER while local parser matched expense, falling through to Tier 3.")
+                    } else {
+                        Log.d(TAG, "SMS classified by AICore as non-expense (${nanoParsed.classification}), ignoring (len=${rawText.length})")
+                        return@withContext null
+                    }
+                } else if (isValidAiAmount(nanoParsed.amount, rawText)) {
+                    val parsed = ParsedSms(
+                        amount = nanoParsed.amount,
+                        currency = nanoParsed.currency,
+                        type = nanoParsed.type,
+                        title = nanoParsed.merchant,
+                        accountInfo = nanoParsed.accountInfo,
+                        category = nanoParsed.category,
+                        isExpense = true,
+                        rawText = rawText
+                    )
+                    return@withContext processAndInsertExpense(context, parsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
                 }
-
-                val parsed = ParsedSms(
-                    amount = nanoParsed.amount,
-                    currency = nanoParsed.currency,
-                    type = nanoParsed.type,
-                    title = nanoParsed.merchant,
-                    accountInfo = nanoParsed.accountInfo,
-                    category = nanoParsed.category,
-                    isExpense = true,
-                    rawText = rawText
-                )
-                return@withContext processAndInsertExpense(context, parsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
             }
         }
 
@@ -261,6 +286,8 @@ object ExpenseProcessingHelper {
         }
 
         Log.d(TAG, "Recording refund transaction of ${parsed.amount} from '$effectiveMerchant'")
+        // When a matching debit is found, its refundedAmount is already reduced via applyRefund(),
+        // so mark the settled refund trail row excluded to avoid subtracting the refund twice.
         val refundEntity = ExpenseEntity(
             smsId = smsId,
             amount = parsed.amount,
@@ -274,9 +301,14 @@ object ExpenseProcessingHelper {
             sender = sender,
             timestamp = timestamp,
             refundedAmount = 0.0,
-            isReversal = true
+            isReversal = true,
+            isExcluded = (matching != null)
         )
         val id = dao.insertExpense(refundEntity)
+        if (id <= 0L) {
+            Log.d(TAG, "Duplicate refund ignored by Room unique index, skipping applyRefund.")
+            return@withContext null
+        }
         val resultExpense = refundEntity.copy(id = id)
 
         // If a matching debit was identified, update its refunded amount
@@ -364,8 +396,9 @@ object ExpenseProcessingHelper {
             }
         }
 
-        if (!matchedRuleCategory.isNullOrBlank()) {
-            finalCategory = matchedRuleCategory
+        val matchedCustomRule = !matchedRuleCategory.isNullOrBlank()
+        if (matchedCustomRule) {
+            finalCategory = matchedRuleCategory!!
             isUnrecognized = false
         } else {
             // Check if user previously mapped this merchant to a category
@@ -415,7 +448,9 @@ object ExpenseProcessingHelper {
             }
         }
 
-        finalCategory = OpenRouterCategorizer.normalizeCategory(finalCategory, effectiveMerchant, parsed.rawText)
+        if (!matchedCustomRule) {
+            finalCategory = OpenRouterCategorizer.normalizeCategory(finalCategory, effectiveMerchant, parsed.rawText)
+        }
 
         val lowerRaw = parsed.rawText.lowercase(Locale.US)
         val isSelfPayment = parsed.type == com.example.data.ExpenseType.SELF ||
@@ -506,6 +541,10 @@ object ExpenseProcessingHelper {
         )
 
         val insertedId = dao.insertExpense(entity)
+        if (insertedId <= 0L) {
+            Log.d(TAG, "Duplicate expense ignored by Room unique index, skipping alerts.")
+            return@withContext null
+        }
         val insertedExpense = entity.copy(id = insertedId)
 
         // Real-time alerts and guardrail checks (suppressed during batch sync to prevent notification storms & redundant I/O)
@@ -533,14 +572,14 @@ object ExpenseProcessingHelper {
             }
 
             // 2. Check category limit and trigger 80% / overshot alerts
-            checkCategoryLimitAlert(context, entity)
+            checkCategoryLimitAlert(context, insertedExpense)
 
             // 3. Proactive Velocity Pacing & Anomaly Guardrails
             if (prefs.isVelocityAlertsEnabled) {
-                checkVelocityPacingAlert(context, entity)
+                checkVelocityPacingAlert(context, insertedExpense)
             }
             if (prefs.isAnomalyAlertsEnabled) {
-                checkAnomalySpikeAlert(context, entity)
+                checkAnomalySpikeAlert(context, insertedExpense)
             }
 
             // 4. Check for possible duplicate spends within 120s window within ±20% amount
@@ -589,6 +628,9 @@ object ExpenseProcessingHelper {
     }
 
     suspend fun checkVelocityPacingAlert(context: Context, expense: ExpenseEntity) = withContext(Dispatchers.IO) {
+        val currentMonthKey = ExpenseEntity.formatMonthKey(System.currentTimeMillis())
+        if (expense.monthKey != currentMonthKey) return@withContext
+
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext
         val dao = app.database.expenseDao()
         val prefs = app.preferences
@@ -608,6 +650,7 @@ object ExpenseProcessingHelper {
     }
 
     suspend fun checkAnomalySpikeAlert(context: Context, expense: ExpenseEntity) = withContext(Dispatchers.IO) {
+        if (!expense.isCountableSpend) return@withContext
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext
         val dao = app.database.expenseDao()
         val prefs = app.preferences

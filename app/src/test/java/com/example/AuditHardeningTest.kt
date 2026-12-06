@@ -5,7 +5,6 @@ import com.example.receiver.SmsReceiver
 import com.example.util.DatabaseBackupHelper
 import com.example.util.ExcelExportHelper
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 

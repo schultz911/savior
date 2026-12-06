@@ -51,7 +51,7 @@ interface ExpenseDao {
     @Query("UPDATE expenses SET merchantOrRecipient = :newMerchant WHERE LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:oldMerchant))")
     suspend fun updateMerchantNameForMatching(oldMerchant: String, newMerchant: String)
 
-    @Query("SELECT SUM(CASE WHEN amount > refundedAmount THEN amount - refundedAmount ELSE 0.0 END) FROM expenses WHERE monthKey = :monthKey AND category = :category")
+    @Query("SELECT SUM(CASE WHEN amount > refundedAmount THEN amount - refundedAmount ELSE 0.0 END) FROM expenses WHERE monthKey = :monthKey AND category = :category AND isExcluded = 0 AND isReversal = 0 AND type != 'SELF' AND type != 'CREDIT_CARD'")
     suspend fun getTotalForCategoryInMonthSync(monthKey: String, category: String): Double?
 
     @Query("""

@@ -14,7 +14,6 @@ import com.example.MainActivity
 import com.example.R
 import com.example.SpendTrackerApplication
 import com.example.data.ExpenseEntity
-import com.example.data.ExpenseType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,48 +69,8 @@ class LiveExpenditureNotificationService : Service() {
 
                 val currency = prefs.currency
                 val budget = prefs.monthlyBudget
-                val blacklisted = prefs.getBlacklistedMerchants()
-                val normalizedBlacklist = blacklisted.map { it.trim().lowercase(Locale.US) }
-
-                var totalSpend = 0.0
-                var transfersSum = 0.0
-                var spendsSum = 0.0
-                var creditCardsSum = 0.0
-                var selfSum = 0.0
-
-                for (exp in currentMonthExpenses) {
-                    if (exp.isExcluded) {
-                        continue // Excluded transactions are omitted from total spend calculations
-                    }
-                    val normMerchant = exp.merchantOrRecipient.trim().lowercase(Locale.US)
-                    if (normalizedBlacklist.any { normMerchant.contains(it) || it.contains(normMerchant) }) {
-                        continue // Blacklisted merchants are simply ignored and not considered
-                    }
-
-                    val isSelf = exp.type == ExpenseType.SELF || exp.category.equals("Self", ignoreCase = true)
-                    val isCreditCard = exp.type == ExpenseType.CREDIT_CARD || exp.category.equals("Credit Card Bill", ignoreCase = true)
-
-                    // Net spend calculation: debit amount minus refunded / reversed amount
-                    val netAmount = (exp.amount - exp.refundedAmount).coerceAtLeast(0.0)
-
-                    if (isSelf) {
-                        selfSum += netAmount
-                    } else if (isCreditCard) {
-                        creditCardsSum += netAmount
-                    } else if (exp.isRefundOrReversal) {
-                        spendsSum -= exp.amount
-                        totalSpend -= exp.amount
-                    } else if (exp.type == ExpenseType.P2P) {
-                        transfersSum += netAmount
-                        totalSpend += netAmount
-                    } else {
-                        spendsSum += netAmount
-                        totalSpend += netAmount
-                    }
-                }
-
-                spendsSum = spendsSum.coerceAtLeast(0.0)
-                totalSpend = totalSpend.coerceAtLeast(0.0)
+                val normalizedBlacklist = com.example.engine.SpendLedger.normalizeBlacklist(prefs.getBlacklistedMerchants())
+                val totalSpend = com.example.engine.SpendLedger.summarizeNetSpend(currentMonthExpenses, normalizedBlacklist)
 
                 val totalFormatted = formatCurrency(totalSpend, currency)
                 val shortMonth = monthName.take(3)
@@ -192,9 +151,11 @@ class LiveExpenditureNotificationService : Service() {
         progress: Int,
         hasBudget: Boolean
     ): Notification {
-        val openAppIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
+        val openAppIntent = com.example.security.AppSecurityManager.signInternalIntent(
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+        )
         val pendingOpenIntent = PendingIntent.getActivity(
             context,
             0,
@@ -202,11 +163,13 @@ class LiveExpenditureNotificationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val addExpenseIntent = Intent(context, MainActivity::class.java).apply {
-            action = ACTION_ADD_SPEND
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(MainActivity.EXTRA_SHOW_MANUAL_ADD, true)
-        }
+        val addExpenseIntent = com.example.security.AppSecurityManager.signInternalIntent(
+            Intent(context, MainActivity::class.java).apply {
+                action = ACTION_ADD_SPEND
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_SHOW_MANUAL_ADD, true)
+            }
+        )
         val pendingAddExpenseIntent = PendingIntent.getActivity(
             context,
             2,
@@ -220,7 +183,11 @@ class LiveExpenditureNotificationService : Service() {
             PacingStatus.OVER_PACED -> SpendAlertManager.COLOR_ROSE
         }
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = SpendAlertManager.applyPrivateVisibility(
+            context,
+            NotificationCompat.Builder(context, CHANNEL_ID),
+            CHANNEL_ID
+        )
             .setSmallIcon(R.drawable.ic_stat_rupee)
             .setColor(accentColor)
             .setSubText("Live HUD")
@@ -315,6 +282,7 @@ class LiveExpenditureNotificationService : Service() {
                 val channel = NotificationChannel(CHANNEL_ID, name, importance).apply {
                     description = descriptionText
                     setShowBadge(false)
+                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 }
                 notificationManager.createNotificationChannel(channel)
             }
@@ -322,9 +290,8 @@ class LiveExpenditureNotificationService : Service() {
 
         fun updateLiveExpenditure(context: Context) {
             val request = androidx.work.OneTimeWorkRequestBuilder<NotificationRefreshWorker>().build()
-            // Serialize events, including an event arriving while a previous refresh is reading Room.
             androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
-                REFRESH_WORK_NAME, androidx.work.ExistingWorkPolicy.APPEND_OR_REPLACE, request
+                REFRESH_WORK_NAME, androidx.work.ExistingWorkPolicy.REPLACE, request
             )
         }
 

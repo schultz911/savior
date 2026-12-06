@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EventRepeat
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FilterListOff
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
@@ -56,13 +55,11 @@ import com.example.ui.AmountRange
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
 import com.example.ui.theme.SavioEmerald
-import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
 import com.example.ui.theme.SavioSlateBody
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
 import com.example.ui.theme.SavioSpendRose
-import com.example.ui.theme.SavioSpendRoseBg
 
 @Composable
 fun SearchFilterBar(
@@ -121,7 +118,7 @@ fun SearchFilterBar(
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = if (isGlobalSearch) "Search all-time spends..." else "Search merchant, amount, category...",
+                            text = if (isGlobalSearch) "Search all-time spends…" else "Search merchant, amount, category…",
                             style = MaterialTheme.typography.bodyMedium,
                             color = SavioSlateMuted
                         )
@@ -307,7 +304,7 @@ fun SearchFilterBar(
                         onClick = { onSelectAmountRange(AmountRange.UNDER_500) }
                     )
                     FilterChip(
-                        label = "$currency" + "500 - $currency" + "2K",
+                        label = "$currency" + "500–$currency" + "2K",
                         isSelected = selectedAmountRange == AmountRange.MID_500_2000,
                         onClick = { onSelectAmountRange(AmountRange.MID_500_2000) }
                     )

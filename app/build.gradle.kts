@@ -3,7 +3,6 @@ plugins {
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.roborazzi)
-  alias(libs.plugins.secrets)
 }
 
 android {
@@ -45,10 +44,14 @@ android {
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       val releaseSigning = signingConfigs.findByName("release")
+      val allowDebugReleaseSigning =
+        project.findProperty("allowDebugReleaseSigning")?.toString()?.toBoolean() == true
       signingConfig = if (releaseSigning != null && releaseSigning.storeFile?.exists() == true) {
         releaseSigning
-      } else {
+      } else if (allowDebugReleaseSigning) {
         signingConfigs.getByName("debugConfig")
+      } else {
+        null
       }
     }
     debug { signingConfig = signingConfigs.getByName("debugConfig") }
@@ -68,18 +71,14 @@ android {
   }
 }
 
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
-  implementation("androidx.biometric:biometric:1.2.0-alpha05")
-  implementation("androidx.fragment:fragment-ktx:1.8.6")
+  implementation(libs.androidx.biometric)
+  implementation(libs.androidx.fragment.ktx)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)

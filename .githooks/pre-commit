@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Fast local pre-commit guardrails matching .github/workflows/ci.yml.
+# Activate once per clone: git config core.hooksPath .githooks
+set -euo pipefail
+
+if grep -rn "Color(0x" app/src/main/java/com/example/ui/ app/src/main/java/com/example/MainActivity.kt | grep -v "Color.kt"; then
+  echo "ERROR: Hardcoded Color(0x...) literal found outside Color.kt"
+  exit 1
+fi
+
+if grep -rnE "⚠️|⚡|💳|🔀|🔍" app/src/main/java/com/example/service/ app/src/main/java/com/example/receiver/; then
+  echo "ERROR: Unicode emoji found in notification builder"
+  exit 1
+fi
+
+python3 - <<'PY'
+import os, re, sys
+broken = []
+for doc in ["README.md", "PRODUCT.md", "AGENTS.md", "DESIGN.md"]:
+    with open(doc, encoding="utf-8") as f:
+        for m in re.finditer(r"\[[^\]]+\]\(([^)#]+)(#[^)]+)?\)", f.read()):
+            target = m.group(1)
+            if target.startswith(("http://", "https://", "mailto:")):
+                continue
+            if not os.path.exists(target):
+                broken.append(f"{doc}: {target}")
+if broken:
+    print("ERROR: Broken relative markdown links:\n" + "\n".join(broken))
+    sys.exit(1)
+PY

@@ -48,10 +48,8 @@ import com.example.ui.models.DailyBurnDownData
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
 import com.example.ui.theme.GlassCardBorderSubtle
-import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
-import com.example.ui.theme.SavioSavingsGreen
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
 import com.example.ui.theme.SavioSlateSubtle
@@ -87,10 +85,10 @@ fun DailyBurnDownChart(
     }
 
     val isOverPaced = burnDownData.isOverPaced
-    val accentColor = if (isOverPaced) SavioSpendRose else SavioEmerald
+    val accentColor = if (isOverPaced) SavioSpendRose else com.example.ui.theme.SavioAccentText
     val statusBg = if (isOverPaced) SavioSpendRoseBg else SavioEmeraldContainer
     val statusBorder = if (isOverPaced) SavioSpendRoseBorder else SavioEmeraldBorder
-    val statusTextColor = if (isOverPaced) SavioSpendRose else SavioSavingsGreen
+    val statusTextColor = if (isOverPaced) SavioSpendRose else com.example.ui.theme.SavioAccentText
 
     val budget = burnDownData.monthlyBudget
     val currentSpend = burnDownData.currentCumulativeSpend

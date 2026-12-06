@@ -84,6 +84,7 @@ fun ManualAddExpenseDialog(
     var selectedType by remember { mutableStateOf(ExpenseType.MERCHANT) }
     var accountInfoInput by remember { mutableStateOf("Cash / Manual") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
 
     val paymentMethods = remember {
         listOf("Cash / Manual", "UPI", "Credit Card", "Debit Card", "Bank Account")
@@ -413,22 +414,26 @@ fun ManualAddExpenseDialog(
 
             // Save Transaction CTA
             Button(
+                enabled = !isSubmitting,
                 onClick = {
-                    val amt = amountInput.toDoubleOrNull()
+                    if (isSubmitting) return@Button
+                    val amt = com.example.util.InputValidation.parseSafeAmount(amountInput)
                     if (amt == null || amt <= 0.0) {
-                        errorMessage = "Enter a valid amount greater than 0."
+                        errorMessage = "Enter a valid amount between 1 and 100 Cr."
                         return@Button
                     }
-                    if (merchantInput.isBlank()) {
+                    val cleanMerchant = com.example.util.InputValidation.sanitizeUserText(merchantInput, 80)
+                    if (cleanMerchant.isBlank()) {
                         errorMessage = "Specify a merchant or payee name."
                         return@Button
                     }
+                    isSubmitting = true
                     onAddExpense(
                         amt,
-                        merchantInput.trim(),
+                        cleanMerchant,
                         selectedCategory,
                         selectedType,
-                        accountInfoInput.trim()
+                        com.example.util.InputValidation.sanitizeUserText(accountInfoInput, 48)
                     )
                 },
                 shape = RoundedCornerShape(13.dp),

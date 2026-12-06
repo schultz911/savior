@@ -5,7 +5,6 @@ import com.example.data.ExpenseType
 import com.example.data.InstrumentRuleEntity
 import com.example.ui.models.InstrumentType
 import java.util.Locale
-import java.util.regex.Pattern
 
 object InstrumentResolver {
 
@@ -21,6 +20,7 @@ object InstrumentResolver {
         RAW_BODY_CARD_AC_REGEX
     )
 
+    private val ACE_CARD_REGEX = Regex("""\baxis\s+ace\b|\bace\s+(?:credit\s+)?card\b""", RegexOption.IGNORE_CASE)
     private val REGEX_METACHARACTERS = charArrayOf('\\', '[', ']', '(', ')', '{', '}', '.', '*', '+', '?', '^', '$', '|')
     private val MARKER_REGEX_CACHE = java.util.concurrent.ConcurrentHashMap<String, Regex?>()
 
@@ -235,7 +235,7 @@ object InstrumentResolver {
             b.contains("rubyx") -> "Rubyx"
             b.contains("sapphiro") -> "Sapphiro"
             b.contains("onecard") -> "OneCard"
-            b.contains("ace") -> "ACE"
+            ACE_CARD_REGEX.containsMatchIn(b) -> "ACE"
             b.contains("magnus") -> "Magnus"
             b.contains("atlas") -> "Atlas"
             b.contains("swiggy hdfc") -> "Swiggy HDFC"
@@ -411,7 +411,7 @@ object InstrumentResolver {
         }
 
         return expense.accountInfo.contains(selectedAccount, ignoreCase = true) ||
-                selectedAccount.contains(expense.accountInfo, ignoreCase = true)
+                (expense.accountInfo.isNotBlank() && selectedAccount.contains(expense.accountInfo, ignoreCase = true))
     }
 
     /**

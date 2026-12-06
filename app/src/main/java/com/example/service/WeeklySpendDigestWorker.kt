@@ -15,7 +15,6 @@ import androidx.work.WorkerParameters
 import com.example.MainActivity
 import com.example.R
 import com.example.SpendTrackerApplication
-import com.example.data.ExpenseType
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -107,10 +106,12 @@ class WeeklySpendDigestWorker(
             }
 
             // Tap intent deep-links directly into Analytics Tab (tab index 1)
-            val tapIntent = Intent(applicationContext, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("extra_open_tab", 1)
-            }
+            val tapIntent = com.example.security.AppSecurityManager.signInternalIntent(
+                Intent(applicationContext, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra("extra_open_tab", 1)
+                }
+            )
             val pendingIntent = PendingIntent.getActivity(
                 applicationContext,
                 6001,
@@ -118,7 +119,11 @@ class WeeklySpendDigestWorker(
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val notif = NotificationCompat.Builder(applicationContext, SpendAlertManager.CHANNEL_ALERTS)
+            val notif = SpendAlertManager.applyPrivateVisibility(
+                applicationContext,
+                NotificationCompat.Builder(applicationContext, SpendAlertManager.CHANNEL_ALERTS),
+                SpendAlertManager.CHANNEL_ALERTS
+            )
                 .setSmallIcon(R.drawable.ic_stat_rupee)
                 .setColor(SpendAlertManager.COLOR_FOREST)
                 .setSubText("Digest")
@@ -145,7 +150,7 @@ class WeeklySpendDigestWorker(
     companion object {
         private const val TAG = "WeeklySpendDigestWorker"
         const val WORK_NAME = "savior_weekly_spend_digest_worker"
-        const val NOTIF_ID_WEEKLY_DIGEST = 6001
+        const val NOTIF_ID_WEEKLY_DIGEST = 8001
 
         fun calculateInitialDelayToSundayEvening(): Long {
             val now = Calendar.getInstance()

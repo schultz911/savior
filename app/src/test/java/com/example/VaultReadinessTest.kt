@@ -32,12 +32,21 @@ class VaultReadinessTest {
             val out = ByteArrayOutputStream()
             assertTrue(DatabaseBackupHelper.createEncryptedBackup(dao, prefs, "portable", out).isSuccess)
             val bytes = out.toByteArray()
+            assertArrayEquals("New exports must use SAV2 (120k PBKDF2)", DatabaseBackupHelper.MAGIC_HEADER_V2, bytes.copyOfRange(0, 4))
             dao.clearAll()
             assertTrue(DatabaseBackupHelper.restoreEncryptedBackup(ByteArrayInputStream(bytes), "portable", dao, prefs).isSuccess)
             assertEquals(original, dao.getAllExpensesSync().single().copy(id = 0L))
             dao.clearAll()
-            // Legacy payloads use the identical salt/IV/ciphertext envelope without SAV1.
-            assertTrue(DatabaseBackupHelper.restoreEncryptedBackup(ByteArrayInputStream(bytes.copyOfRange(4, bytes.size)), "portable", dao, prefs).isSuccess)
+            // Legacy SAV1 (10k PBKDF2) and un-headered envelopes remain backward-compatible.
+            val legacyJson = """{"version":2,"expenses":[{"smsId":733,"amount":1234.56,"currency":"₹","type":"MERCHANT","merchantOrRecipient":"Café \"店\" & Co","accountInfo":"Card ••4821","category":"Food & Dining","rawBody":"line1\nline2\\test\t₹","sender":"BANK","timestamp":1725700000000,"isRecurring":true,"refundedAmount":34.56,"isReversal":true,"isExcluded":true,"originalMerchant":"Original café"}]}"""
+            val legacyOut = ByteArrayOutputStream()
+            DatabaseBackupHelper.encryptPayload(legacyJson.toByteArray(Charsets.UTF_8), "portable", legacyOut, useV2 = false)
+            val legacyBytes = legacyOut.toByteArray()
+            assertArrayEquals(DatabaseBackupHelper.MAGIC_HEADER, legacyBytes.copyOfRange(0, 4))
+            assertTrue(DatabaseBackupHelper.restoreEncryptedBackup(ByteArrayInputStream(legacyBytes), "portable", dao, prefs).isSuccess)
+            assertEquals(original, dao.getAllExpensesSync().single().copy(id = 0L))
+            dao.clearAll()
+            assertTrue(DatabaseBackupHelper.restoreEncryptedBackup(ByteArrayInputStream(legacyBytes.copyOfRange(4, legacyBytes.size)), "portable", dao, prefs).isSuccess)
             assertEquals(original, dao.getAllExpensesSync().single().copy(id = 0L))
         } finally { db.close() }
     }

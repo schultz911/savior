@@ -1,6 +1,7 @@
 package com.example.security
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -9,8 +10,33 @@ import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 object AppSecurityManager {
+
+    private const val EXTRA_INTERNAL_INTENT_TOKEN = "com.example.savior.INTERNAL_INTENT_TOKEN"
+
+    private val processIntentToken: String by lazy {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /** Signs an internal PendingIntent/Intent so exported MainActivity can reject forged external extras. */
+    fun signInternalIntent(intent: Intent): Intent {
+        intent.putExtra(EXTRA_INTERNAL_INTENT_TOKEN, processIntentToken)
+        return intent
+    }
+
+    /** Returns true only when [intent] carries this process's unforgeable internal token. */
+    fun isTrustedInternalIntent(intent: Intent?): Boolean {
+        val candidate = intent?.getStringExtra(EXTRA_INTERNAL_INTENT_TOKEN) ?: return false
+        return MessageDigest.isEqual(
+            candidate.toByteArray(Charsets.UTF_8),
+            processIntentToken.toByteArray(Charsets.UTF_8)
+        )
+    }
 
     private val _isLocked = MutableStateFlow(false)
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()

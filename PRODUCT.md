@@ -30,7 +30,7 @@ Savior (Savio₹) parses transactional SMS messages locally on the user's phone,
 - Launcher and notification assets live at `app/src/main/res/mipmap-*/ic_savio_launcher.png` and `app/src/main/res/drawable/ic_savio_logo.xml`.
 
 ## Evidence on Hand
-- Production Android codebase (`app/src/main/java/com/example/`) with 107 unit tests (`app/src/test/`) and 24 Compose instrumented E2E tests (`app/src/androidTest/`).
+- Production Android codebase (`app/src/main/java/com/example/`) with 129 unit tests (`app/src/test/`) and 25 Compose instrumented E2E tests (`app/src/androidTest/`).
 - Project documentation in `README.md`, navigation index in `AGENTS.md`, design system in `DESIGN.md`, and archived optimization log in `docs/OPTIMIZATION_LOG.md`.
 - No user testimonials, external reviews, or benchmark claims are on hand; future copy must not fabricate them.
 
@@ -41,4 +41,4 @@ Savior (Savio₹) parses transactional SMS messages locally on the user's phone,
 - Fast resolution over passive logging: ambiguous events (unknown transfers, unseen instruments, duplicate spends, mismatched recurring bills) offer direct one-tap resolution flows that teach future runs.
 
 ## Accessibility & Inclusion
-- Meet standard Android accessibility expectations: WCAG 2.2 AA contrast, minimum 48dp touch targets, and clear TalkBack content descriptions across controls and financial summaries.
+- Meet standard Android accessibility expectations: WCAG 2.2 AA contrast in Light and Dark themes, minimum 48dp touch targets, reduced-motion fallbacks, and clear TalkBack content descriptions across controls and financial summaries.

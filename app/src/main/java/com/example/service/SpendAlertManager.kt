@@ -39,9 +39,26 @@ object SpendAlertManager {
             ).apply {
                 description = "Alerts for unrecognized transactions, 80% category budget warning, and overshoots"
                 enableVibration(true)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             }
             manager.createNotificationChannel(channel)
         }
+    }
+
+    internal fun applyPrivateVisibility(
+        context: Context,
+        builder: NotificationCompat.Builder,
+        channelId: String = CHANNEL_ALERTS
+    ): NotificationCompat.Builder {
+        val publicRedacted = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_rupee)
+            .setColor(COLOR_FOREST)
+            .setContentTitle("Savio₹")
+            .setContentText("Unlock to view ledger activity")
+            .build()
+        return builder
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicRedacted)
     }
 
     /**
@@ -58,7 +75,7 @@ object SpendAlertManager {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notifId = (NOTIF_ID_UNRECOGNIZED_BASE + (expenseId % 1000)).toInt()
 
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_ASSIGN_CATEGORY_EXPENSE_ID, expenseId)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
@@ -88,7 +105,7 @@ object SpendAlertManager {
 
         val formattedAmount = formatCurrency(amount, currency)
         val title = "$formattedAmount · $merchant"
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+        val notification = applyPrivateVisibility(context, NotificationCompat.Builder(context, CHANNEL_ALERTS))
             .setSmallIcon(R.drawable.ic_stat_rupee)
             .setColor(COLOR_FOREST)
             .setSubText("Tag")
@@ -129,7 +146,7 @@ object SpendAlertManager {
         val ratio = currentCategoryTotal / categoryLimit
         val notifId = NOTIF_ID_CATEGORY_LIMIT_BASE + Math.abs(category.hashCode()) % 1000
 
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
         }
@@ -146,7 +163,7 @@ object SpendAlertManager {
 
         if (ratio >= 1.0) {
             val overBy = formatCurrency(currentCategoryTotal - categoryLimit, currency)
-            val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            val notification = applyPrivateVisibility(context, NotificationCompat.Builder(context, CHANNEL_ALERTS))
                 .setSmallIcon(R.drawable.ic_stat_rupee)
                 .setColor(COLOR_ROSE)
                 .setSubText("Overshot")
@@ -170,7 +187,7 @@ object SpendAlertManager {
         } else if (ratio >= 0.80) {
             val pct = (ratio * 100).toInt().coerceIn(0, 100)
             val remainingFmt = formatCurrency((categoryLimit - currentCategoryTotal).coerceAtLeast(0.0), currency)
-            val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            val notification = applyPrivateVisibility(context, NotificationCompat.Builder(context, CHANNEL_ALERTS))
                 .setSmallIcon(R.drawable.ic_stat_rupee)
                 .setColor(COLOR_AMBER)
                 .setSubText("80% Limit")
@@ -233,7 +250,7 @@ object SpendAlertManager {
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val notifId = 4000 + Math.abs(bill.merchant.hashCode()) % 1000
 
-                val openIntent = Intent(context, MainActivity::class.java).apply {
+                val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
                 }
@@ -253,7 +270,7 @@ object SpendAlertManager {
                 val ordinalDay = formatOrdinal(bill.typicalDayOfMonth)
                 val title = "${bill.merchant} · $formattedAmt"
 
-                val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+                val notification = applyPrivateVisibility(context, NotificationCompat.Builder(context, CHANNEL_ALERTS))
                     .setSmallIcon(R.drawable.ic_stat_rupee)
                     .setColor(COLOR_AMBER)
                     .setSubText("Bill Due")
@@ -305,7 +322,7 @@ object SpendAlertManager {
         val notifId = (NOTIF_ID_DUPLICATE_BASE + (primaryExpense.id % 1000)).toInt()
 
         val duplicateIds = longArrayOf(primaryExpense.id, *duplicateExpenses.map { it.id }.toLongArray())
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_DUPLICATE_EXPENSE_IDS, duplicateIds)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
@@ -322,7 +339,7 @@ object SpendAlertManager {
         val merchant = primaryExpense.merchantOrRecipient
         val title = "$amt1Fmt & $amt2Fmt"
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+        val notification = applyPrivateVisibility(context, NotificationCompat.Builder(context, CHANNEL_ALERTS))
             .setSmallIcon(R.drawable.ic_stat_rupee)
             .setColor(COLOR_ROSE)
             .setSubText("Duplicate")
@@ -364,7 +381,7 @@ object SpendAlertManager {
         if (alertPrefs.getBoolean(alertKey, false)) return
 
         val notifId = (alertKey.hashCode() and 0x7FFFFFFF)
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID, expenseId)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_ANALYTICS)
@@ -389,7 +406,7 @@ object SpendAlertManager {
             "$merchant · Tap to configure"
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+        val notification = applyPrivateVisibility(context, NotificationCompat.Builder(context, CHANNEL_ALERTS))
             .setSmallIcon(R.drawable.ic_stat_rupee)
             .setColor(COLOR_FOREST)
             .setSubText("Instrument")
@@ -429,7 +446,7 @@ object SpendAlertManager {
         if (alertPrefs.getBoolean(alertKey, false)) return
 
         val notifId = (alertKey.hashCode() and 0x7FFFFFFF)
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID, expenseId)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
@@ -446,7 +463,7 @@ object SpendAlertManager {
         val title = if (cleanDest != null) "$amtFmt to $cleanDest" else "$amtFmt transfer"
         val shortText = "Name recipient or mark Self"
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+        val notification = applyPrivateVisibility(context, NotificationCompat.Builder(context, CHANNEL_ALERTS))
             .setSmallIcon(R.drawable.ic_stat_rupee)
             .setColor(COLOR_COBALT)
             .setSubText("Transfer")
@@ -497,7 +514,7 @@ object SpendAlertManager {
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_ANALYTICS)
             putExtra("extra_open_tab", 1)
@@ -520,7 +537,7 @@ object SpendAlertManager {
         val capFmt = formatCurrency(recommendedDailyCap, currency)
         val title = "+$overrunPct% · $currentSpentFmt"
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+        val notification = applyPrivateVisibility(context, NotificationCompat.Builder(context, CHANNEL_ALERTS))
             .setSmallIcon(R.drawable.ic_stat_rupee)
             .setColor(COLOR_AMBER)
             .setSubText("Velocity")
@@ -564,7 +581,7 @@ object SpendAlertManager {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notifId = (NOTIF_ID_ANOMALY_BASE + (expense.id % 1000)).toInt()
 
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = com.example.security.AppSecurityManager.signInternalIntent(Intent(context, MainActivity::class.java)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_ASSIGN_CATEGORY_EXPENSE_ID, expense.id)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
@@ -581,7 +598,7 @@ object SpendAlertManager {
         val multiplier = String.format(Locale.US, "%.1f", expense.amount / effectiveMedian)
         val title = "$amountFmt (${multiplier}×)"
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+        val notification = applyPrivateVisibility(context, NotificationCompat.Builder(context, CHANNEL_ALERTS))
             .setSmallIcon(R.drawable.ic_stat_rupee)
             .setColor(COLOR_ROSE)
             .setSubText("Spike")

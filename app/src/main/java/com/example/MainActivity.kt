@@ -4,22 +4,16 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -42,14 +36,11 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -68,8 +59,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -87,9 +76,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -184,6 +170,7 @@ class MainActivity : FragmentActivity() {
                     initialDuplicateExpenseIds = duplicateExpenseIdsState,
                     initialNavigateTab = initialNavigateTab,
                     onTabNavigated = { initialNavigateTab = null },
+                    onAssignHandled = { assignCategoryExpenseIdState = null },
                     onInstrumentIdentified = { identifyInstrumentExpenseIdState = null },
                     onTransferIdentified = { identifyTransferExpenseIdState = null },
                     onDuplicatesHandled = { duplicateExpenseIdsState = null }
@@ -227,39 +214,40 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(intent: android.content.Intent?) {
         if (intent != null) {
+            val isTrustedInternal = AppSecurityManager.isTrustedInternalIntent(intent)
             if (intent.action == ACTION_ADD_SPEND ||
                 intent.action == ACTION_ADD_CASH ||
                 intent.action == LiveExpenditureNotificationService.ACTION_ADD_SPEND ||
-                intent.getBooleanExtra(EXTRA_SHOW_MANUAL_ADD, false)) {
+                (isTrustedInternal && intent.getBooleanExtra(EXTRA_SHOW_MANUAL_ADD, false))) {
                 manualAddTrigger = System.currentTimeMillis()
             }
-            if (intent.action == ACTION_SYNC_SMS ||
-                intent.getBooleanExtra(EXTRA_TRIGGER_SYNC, false)) {
+            if (isTrustedInternal && (intent.action == ACTION_SYNC_SMS ||
+                intent.getBooleanExtra(EXTRA_TRIGGER_SYNC, false))) {
                 syncTrigger = System.currentTimeMillis()
             }
-            if (intent.hasExtra(EXTRA_ASSIGN_CATEGORY_EXPENSE_ID)) {
+            if (isTrustedInternal && intent.hasExtra(EXTRA_ASSIGN_CATEGORY_EXPENSE_ID)) {
                 assignCategoryExpenseIdState = intent.getLongExtra(EXTRA_ASSIGN_CATEGORY_EXPENSE_ID, -1L)
             }
-            if (intent.hasExtra(EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID)) {
+            if (isTrustedInternal && intent.hasExtra(EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID)) {
                 identifyInstrumentExpenseIdState = intent.getLongExtra(EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID, -1L)
                 initialNavigateTab = SavioScreenTab.ANALYTICS
             }
-            if (intent.hasExtra(EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID)) {
+            if (isTrustedInternal && intent.hasExtra(EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID)) {
                 identifyTransferExpenseIdState = intent.getLongExtra(EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID, -1L)
                 initialNavigateTab = SavioScreenTab.DASHBOARD
             }
-            if (intent.hasExtra(EXTRA_DUPLICATE_EXPENSE_IDS)) {
+            if (isTrustedInternal && intent.hasExtra(EXTRA_DUPLICATE_EXPENSE_IDS)) {
                 val ids = intent.getLongArrayExtra(EXTRA_DUPLICATE_EXPENSE_IDS)?.toList().orEmpty()
                 if (ids.isNotEmpty()) {
                     duplicateExpenseIdsState = ids
                     initialNavigateTab = SavioScreenTab.DASHBOARD
                 }
             }
-            if (intent.getIntExtra("extra_open_tab", -1) == 1 ||
+            if (isTrustedInternal && (intent.getIntExtra("extra_open_tab", -1) == 1 ||
                 intent.getStringExtra(EXTRA_NAVIGATE_TAB) == TAB_ANALYTICS ||
-                intent.getStringExtra("extra_open_tab") == "ANALYTICS") {
+                intent.getStringExtra("extra_open_tab") == "ANALYTICS")) {
                 initialNavigateTab = SavioScreenTab.ANALYTICS
-            } else if (intent.getStringExtra(EXTRA_NAVIGATE_TAB) == TAB_DASHBOARD) {
+            } else if (isTrustedInternal && intent.getStringExtra(EXTRA_NAVIGATE_TAB) == TAB_DASHBOARD) {
                 initialNavigateTab = SavioScreenTab.DASHBOARD
             }
         }
@@ -293,6 +281,7 @@ fun SpendTrackerScreen(
     initialDuplicateExpenseIds: List<Long>? = null,
     initialNavigateTab: SavioScreenTab? = null,
     onTabNavigated: () -> Unit = {},
+    onAssignHandled: () -> Unit = {},
     onInstrumentIdentified: () -> Unit = {},
     onTransferIdentified: () -> Unit = {},
     onDuplicatesHandled: () -> Unit = {},
@@ -331,8 +320,8 @@ fun SpendTrackerScreen(
     val isAppLocked by AppSecurityManager.isLocked.collectAsStateWithLifecycle()
     var biometricErrorMessage by remember { mutableStateOf<String?>(null) }
     var showLaunchSplash by rememberSaveable { mutableStateOf(true) }
-    val isBiometricOverlayVisible =
-        isAppLocked && isBiometricLockEnabled && !AppSecurityManager.isAwaitingActivityResult && !showLaunchSplash
+    val isVaultLocked = isAppLocked && isBiometricLockEnabled && !AppSecurityManager.isAwaitingActivityResult
+    val isBiometricOverlayVisible = isVaultLocked && !showLaunchSplash
 
     val selectedCategoryFilter by viewModel.selectedCategoryFilter.collectAsStateWithLifecycle()
     val selectedAmountRange by viewModel.selectedAmountRange.collectAsStateWithLifecycle()
@@ -347,14 +336,13 @@ fun SpendTrackerScreen(
     var showRecurringCommitmentsSheet by remember { mutableStateOf(false) }
 
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
-    var pendingBackupPassphrase by remember { mutableStateOf("") }
-    var pendingRestorePassphrase by remember { mutableStateOf("") }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
         AppSecurityManager.onActivityResultCompleted()
-        if (uri != null && pendingBackupPassphrase.isNotEmpty()) {
+        val passphrase = viewModel.pendingBackupPassphrase
+        if (uri != null && passphrase.isNotEmpty()) {
             coroutineScope.launch {
                 try {
                     val outputStream = context.contentResolver.openOutputStream(uri)
@@ -363,7 +351,7 @@ fun SpendTrackerScreen(
                         val res = DatabaseBackupHelper.createEncryptedBackup(
                             dao = app.database.expenseDao(),
                             preferences = app.preferences,
-                            passphrase = pendingBackupPassphrase,
+                            passphrase = passphrase,
                             outputStream = outputStream,
                             ruleDao = app.database.merchantRuleDao(),
                             instrumentRuleDao = app.database.instrumentRuleDao()
@@ -377,11 +365,11 @@ fun SpendTrackerScreen(
                 } catch (_: Exception) {
                     snackbarHostState.showSnackbar("Could not save backup file. Choose another folder and try again.")
                 } finally {
-                    pendingBackupPassphrase = ""
+                    viewModel.pendingBackupPassphrase = ""
                 }
             }
         } else {
-            pendingBackupPassphrase = ""
+            viewModel.pendingBackupPassphrase = ""
         }
     }
 
@@ -389,7 +377,8 @@ fun SpendTrackerScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         AppSecurityManager.onActivityResultCompleted()
-        if (uri != null && pendingRestorePassphrase.isNotEmpty()) {
+        val passphrase = viewModel.pendingRestorePassphrase
+        if (uri != null && passphrase.isNotEmpty()) {
             coroutineScope.launch {
                 try {
                     val inputStream = context.contentResolver.openInputStream(uri)
@@ -397,7 +386,7 @@ fun SpendTrackerScreen(
                         val app = context.applicationContext as SpendTrackerApplication
                         val res = DatabaseBackupHelper.restoreEncryptedBackup(
                             inputStream = inputStream,
-                            passphrase = pendingRestorePassphrase,
+                            passphrase = passphrase,
                             dao = app.database.expenseDao(),
                             preferences = app.preferences,
                             ruleDao = app.database.merchantRuleDao(),
@@ -405,6 +394,9 @@ fun SpendTrackerScreen(
                         )
                         if (res.isSuccess) {
                             viewModel.refreshPreferencesFromStore()
+                            if (app.preferences.isPersistentNotificationEnabled) {
+                                LiveExpenditureNotificationService.updateLiveExpenditure(app)
+                            }
                             snackbarHostState.showSnackbar("Restored ${res.getOrNull()} transactions from vault.")
                         } else {
                             snackbarHostState.showSnackbar("Could not unlock vault. Check your passphrase and file, then try again.")
@@ -413,11 +405,11 @@ fun SpendTrackerScreen(
                 } catch (_: Exception) {
                     snackbarHostState.showSnackbar("Could not read backup file. Pick a valid .savior vault and try again.")
                 } finally {
-                    pendingRestorePassphrase = ""
+                    viewModel.pendingRestorePassphrase = ""
                 }
             }
         } else {
-            pendingRestorePassphrase = ""
+            viewModel.pendingRestorePassphrase = ""
         }
     }
 
@@ -466,32 +458,32 @@ fun SpendTrackerScreen(
         selectedExpenseIds = emptySet()
     }
 
-    LaunchedEffect(manualAddTrigger) {
-        if (manualAddTrigger > 0L) {
+    LaunchedEffect(manualAddTrigger, isVaultLocked) {
+        if (!isVaultLocked && manualAddTrigger > 0L) {
             showManualAddDialog = true
             viewModel.setTab(SavioScreenTab.DASHBOARD)
         }
     }
 
-    LaunchedEffect(syncTrigger) {
-        if (syncTrigger > 0L) {
+    LaunchedEffect(syncTrigger, isVaultLocked) {
+        if (!isVaultLocked && syncTrigger > 0L) {
             viewModel.syncSmsInbox()
         }
     }
 
-    // Check if initialAssignExpenseId is provided from notification
-    LaunchedEffect(initialAssignExpenseId, currentMonthExpenses) {
-        if (initialAssignExpenseId != null && initialAssignExpenseId > 0) {
-            val found = currentMonthExpenses.find { it.id == initialAssignExpenseId }
-            if (found != null) {
-                assignCategoryTargetExpense = found
+    // Check if initialAssignExpenseId is provided from notification (cold-start safe, one-shot)
+    LaunchedEffect(initialAssignExpenseId, isVaultLocked) {
+        if (!isVaultLocked && initialAssignExpenseId != null && initialAssignExpenseId > 0) {
+            viewModel.getExpensesByIds(listOf(initialAssignExpenseId)) { found ->
+                found.firstOrNull()?.let { assignCategoryTargetExpense = it }
+                onAssignHandled()
             }
         }
     }
 
     // Check if initialIdentifyInstrumentExpenseId is provided from notification (cold-start safe)
-    LaunchedEffect(initialIdentifyInstrumentExpenseId) {
-        if (initialIdentifyInstrumentExpenseId != null && initialIdentifyInstrumentExpenseId > 0) {
+    LaunchedEffect(initialIdentifyInstrumentExpenseId, isVaultLocked) {
+        if (!isVaultLocked && initialIdentifyInstrumentExpenseId != null && initialIdentifyInstrumentExpenseId > 0) {
             viewModel.getExpensesByIds(listOf(initialIdentifyInstrumentExpenseId)) { found ->
                 val exp = found.firstOrNull()
                 if (exp != null) {
@@ -502,8 +494,8 @@ fun SpendTrackerScreen(
         }
     }
 
-    LaunchedEffect(initialIdentifyTransferExpenseId) {
-        if (initialIdentifyTransferExpenseId != null && initialIdentifyTransferExpenseId > 0) {
+    LaunchedEffect(initialIdentifyTransferExpenseId, isVaultLocked) {
+        if (!isVaultLocked && initialIdentifyTransferExpenseId != null && initialIdentifyTransferExpenseId > 0) {
             viewModel.getExpensesByIds(listOf(initialIdentifyTransferExpenseId)) { found ->
                 found.firstOrNull()?.let { identifyTransferTargetExpense = it }
                 onTransferIdentified()
@@ -511,9 +503,9 @@ fun SpendTrackerScreen(
         }
     }
 
-    LaunchedEffect(initialDuplicateExpenseIds) {
+    LaunchedEffect(initialDuplicateExpenseIds, isVaultLocked) {
         val ids = initialDuplicateExpenseIds
-        if (!ids.isNullOrEmpty()) {
+        if (!isVaultLocked && !ids.isNullOrEmpty()) {
             viewModel.getExpensesByIds(ids) { found ->
                 if (found.size >= 2) {
                     duplicateResolutionExpenses = found
@@ -523,8 +515,8 @@ fun SpendTrackerScreen(
         }
     }
 
-    LaunchedEffect(initialNavigateTab) {
-        if (initialNavigateTab != null) {
+    LaunchedEffect(initialNavigateTab, isVaultLocked) {
+        if (!isVaultLocked && initialNavigateTab != null) {
             viewModel.setTab(initialNavigateTab)
             onTabNavigated()
         }
@@ -631,7 +623,8 @@ fun SpendTrackerScreen(
                         coroutineScope.launch {
                             val result = snackbarHostState.showSnackbar(
                                 message = "Transaction deleted",
-                                actionLabel = "Undo"
+                                actionLabel = "Undo",
+                                duration = androidx.compose.material3.SnackbarDuration.Long
                             )
                             if (result == SnackbarResult.ActionPerformed) {
                                 viewModel.restoreExpenses(deletedItems)
@@ -876,26 +869,26 @@ fun SpendTrackerScreen(
                         onToggleWeeklyDigest = { viewModel.toggleWeeklyDigest(it) },
                         trailingMedianSpend = trailingMedianSpend,
                         onTriggerBackupExport = { passphrase ->
-                            pendingBackupPassphrase = passphrase
+                            viewModel.pendingBackupPassphrase = passphrase
                             AppSecurityManager.markAwaitingActivityResult()
                             try {
                                 exportBackupLauncher.launch(DatabaseBackupHelper.generateDefaultFileName())
                             } catch (e: Exception) {
                                 AppSecurityManager.onActivityResultCompleted()
-                                pendingBackupPassphrase = ""
+                                viewModel.pendingBackupPassphrase = ""
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar("Could not open file picker. Check device file manager and try again.")
                                 }
                             }
                         },
                         onTriggerBackupRestore = { passphrase ->
-                            pendingRestorePassphrase = passphrase
+                            viewModel.pendingRestorePassphrase = passphrase
                             AppSecurityManager.markAwaitingActivityResult()
                             try {
                                 restoreBackupLauncher.launch(arrayOf("*/*"))
                             } catch (e: Exception) {
                                 AppSecurityManager.onActivityResultCompleted()
-                                pendingRestorePassphrase = ""
+                                viewModel.pendingRestorePassphrase = ""
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar("Could not open file picker. Check device file manager and try again.")
                                 }
@@ -929,6 +922,10 @@ fun SpendTrackerScreen(
                                     instrumentRuleDao = app.database.instrumentRuleDao()
                                 )
                                 if (res.isSuccess) {
+                                    viewModel.refreshPreferencesFromStore()
+                                    if (app.preferences.isPersistentNotificationEnabled) {
+                                        LiveExpenditureNotificationService.updateLiveExpenditure(app)
+                                    }
                                     snackbarHostState.showSnackbar("Restored ${res.getOrNull()} transactions from latest snapshot.")
                                 } else {
                                     snackbarHostState.showSnackbar("Could not restore local snapshot. Exported .savior vaults can still be restored.")
@@ -1153,7 +1150,7 @@ fun SpendTrackerScreen(
                                     ExpenseFilter.SPENDS -> SavioSpendRose
                                     ExpenseFilter.TRANSFERS -> SavioTransferIndigo
                                     ExpenseFilter.CREDIT_CARDS -> com.example.ui.theme.SavioCreditViolet
-                                    ExpenseFilter.SELF -> SavioEmerald
+                                    ExpenseFilter.SELF -> com.example.ui.theme.SavioAccentText
                                 }
 
                                 FilterChip(
@@ -1209,7 +1206,7 @@ fun SpendTrackerScreen(
                                         Text(
                                             text = "ALL-TIME",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
-                                            color = SavioEmerald,
+                                            color = com.example.ui.theme.SavioAccentText,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
@@ -1272,18 +1269,57 @@ fun SpendTrackerScreen(
                                         modifier = Modifier.size(40.dp)
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
+                                    val hasActiveSearchOrFilters = searchQuery.isNotEmpty() ||
+                                        selectedFilter != ExpenseFilter.ALL ||
+                                        selectedCategoryFilter != null ||
+                                        selectedAmountRange != com.example.ui.AmountRange.ALL ||
+                                        onlyRecurringFilter
                                     Text(
-                                        text = if (searchQuery.isNotEmpty()) "No matching transactions found"
+                                        text = if (hasActiveSearchOrFilters) "No matching transactions found"
                                         else "No expenditures recorded for this month yet",
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                         color = SavioSlateDark
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Incoming bank messages will automatically appear here live.",
+                                        text = if (hasActiveSearchOrFilters) {
+                                            "Try clearing your search query or active filters."
+                                        } else {
+                                            "Incoming bank messages will appear here live, or add one manually."
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = SavioSlateMuted
                                     )
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    if (hasActiveSearchOrFilters) {
+                                        androidx.compose.material3.OutlinedButton(
+                                            onClick = {
+                                                viewModel.setSearchQuery("")
+                                                viewModel.setFilter(ExpenseFilter.ALL)
+                                                viewModel.clearAllFilters()
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(
+                                                text = "Reset Filters",
+                                                fontWeight = FontWeight.Bold,
+                                                color = com.example.ui.theme.SavioAccentText
+                                            )
+                                        }
+                                    } else {
+                                        androidx.compose.material3.Button(
+                                            onClick = { showManualAddDialog = true },
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                                containerColor = SavioEmerald,
+                                                contentColor = com.example.ui.theme.SavioOnAccent
+                                            ),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text("Add Expense", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1344,7 +1380,8 @@ fun SpendTrackerScreen(
 
                         items(
                             items = groupedDashboardExpenses,
-                            key = { "ledger_group_${it.dateKey}" }
+                            key = { "ledger_group_${it.dateKey}" },
+                            contentType = { "ledger_group" }
                         ) { group ->
                             LedgerDateSheet(
                                 group = group,
@@ -1391,6 +1428,8 @@ fun SpendTrackerScreen(
         }
     }
 
+    // Gate all separate-window Compose modals/dialogs behind !isVaultLocked so they can never render above BiometricLockOverlay
+    if (!isVaultLocked) {
     // Test SMS Simulator Bottom Sheet
     if (showTestSmsSheet) {
         TestSmsBottomSheet(
@@ -1534,7 +1573,8 @@ fun SpendTrackerScreen(
                                 coroutineScope.launch {
                                     val result = snackbarHostState.showSnackbar(
                                         message = "Deleted ${deletedItems.size} transaction${if (deletedItems.size == 1) "" else "s"}",
-                                        actionLabel = "Undo"
+                                        actionLabel = "Undo",
+                                        duration = androidx.compose.material3.SnackbarDuration.Long
                                     )
                                     if (result == SnackbarResult.ActionPerformed) {
                                         viewModel.restoreExpenses(deletedItems)
@@ -1610,6 +1650,7 @@ fun SpendTrackerScreen(
             }
         )
     }
+    }
 
     // Biometric App Lock Overlay
     BiometricLockOverlay(
@@ -1631,95 +1672,4 @@ fun SpendTrackerScreen(
         visible = showLaunchSplash,
         onFinished = { showLaunchSplash = false }
     )
-}
-
-/**
- * Creative Wad of Rupee Notes with a Superimposed Plus Badge
- * Overshoots the bottom bar with rich layers, gradients and depth.
- */
-@Composable
-fun CreativeRupeeWadAddButton(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(72.dp),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        // Stack of Rupee Banknotes (upper portion)
-        Box(
-            modifier = Modifier
-                .padding(top = 6.dp)
-                .size(width = 54.dp, height = 34.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            // Back note rotated -12 degrees
-            Surface(
-                modifier = Modifier
-                    .size(width = 46.dp, height = 28.dp)
-                    .rotate(-12f),
-                shape = RoundedCornerShape(5.dp),
-                color = com.example.ui.theme.SavioForestBg,
-                border = BorderStroke(0.8.dp, com.example.ui.theme.SavioPistachio.copy(alpha = 0.4f))
-            ) {}
-
-            // Mid note rotated +10 degrees
-            Surface(
-                modifier = Modifier
-                    .size(width = 48.dp, height = 28.dp)
-                    .rotate(10f),
-                shape = RoundedCornerShape(5.dp),
-                color = com.example.ui.theme.SavioForestSurface,
-                border = BorderStroke(0.8.dp, com.example.ui.theme.SavioPistachio.copy(alpha = 0.55f))
-            ) {}
-
-            // Front Note (straight, prominent ₹ banknote)
-            Surface(
-                modifier = Modifier
-                    .size(width = 52.dp, height = 30.dp),
-                shape = RoundedCornerShape(6.dp),
-                color = SavioEmerald,
-                border = BorderStroke(1.dp, com.example.ui.theme.SavioPistachio.copy(alpha = 0.7f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(com.example.ui.theme.SavioForestSurface, com.example.ui.theme.SavioForestBg)
-                            )
-                        )
-                        .padding(horizontal = 6.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Text(
-                        text = "₹",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            color = com.example.ui.theme.SavioPistachio,
-                            fontSize = 15.sp
-                        )
-                    )
-                }
-            }
-        }
-
-        // Circular Plus Button in the middle, overlapping the bottom edge of the note stack
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset(y = (-6).dp)
-                .size(34.dp)
-                .shadow(8.dp, CircleShape, ambientColor = SavioEmerald, spotColor = SavioEmerald)
-                .clip(CircleShape)
-                .background(Color.White)
-                .border(2.5.dp, SavioEmerald, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = "Add Spend",
-                tint = SavioEmerald,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
 }
