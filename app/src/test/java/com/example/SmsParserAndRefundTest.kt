@@ -20,6 +20,17 @@ import org.robolectric.annotation.Config
 class SmsParserAndRefundTest {
 
   @Test
+  fun distinctSmsIdsWithEqualAmountsRemainSeparate() = runBlocking {
+    val app = org.robolectric.RuntimeEnvironment.getApplication() as SpendTrackerApplication
+    val timestamp = System.currentTimeMillis()
+    val helper = com.example.service.ExpenseProcessingHelper
+    val first = com.example.sms.SmsParser.parse("INR 500.00 debited from A/c XX1234 at STORE via UPI. Ref 100001", "BANK")!!
+    assertNotNull(helper.processAndInsertExpense(app, first, "BANK", timestamp, 81001, isBatchSync = true))
+    val second = first.copy(rawText = first.rawText.replace("100001", "100002"))
+    assertNotNull(helper.processAndInsertExpense(app, second, "BANK", timestamp + 1000, 81002, isBatchSync = true))
+  }
+
+  @Test
   fun `test sms parser debits and spends`() {
     val chaseSms = "Your Chase card ending 4821 was charged $58.40 at WHOLE FOODS on Sep 04."
     val parsedChase = SmsParser.parse(chaseSms, "CHASE-ALERT")
