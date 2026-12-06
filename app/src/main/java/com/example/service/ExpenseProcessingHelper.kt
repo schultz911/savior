@@ -375,20 +375,9 @@ object ExpenseProcessingHelper {
             return@withContext null
         }
 
-        // 1. Content-based dedup: same sender + ±5s timestamp + same amount
-        val exists = dao.existsByContent(sender, timestamp, parsed.amount)
-        if (exists) return@withContext null
-
-        // 2. Raw-body fuzzy dedup for live SMS with smsId=0 that may race with syncInbox.
-        //    Matches identical message body from the same sender within the last 60 seconds.
-        if (smsId == 0L && parsed.rawText.length > 10) {
-            val sixtySecondsAgo = timestamp - 60_000L
-            val sixtySecondsAhead = timestamp + 60_000L
-            if (dao.existsByRawBody(parsed.rawText, sender, sixtySecondsAgo, sixtySecondsAhead)) {
-                Log.d(TAG, "Raw-body fuzzy dedup hit for sender=$sender, skipping duplicate.")
-                return@withContext null
-            }
-        }
+        if (parsed.rawText.length > 10 && dao.existsByRawBody(
+                parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId
+            )) return@withContext null
 
         val apiKey = prefs.openRouterApiKey.trim()
         val preferredCurrency = prefs.currency.ifEmpty { parsed.currency }

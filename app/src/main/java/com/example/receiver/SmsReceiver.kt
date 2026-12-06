@@ -39,7 +39,7 @@ class SmsReceiver : BroadcastReceiver() {
                     // Brief delay to allow telephony provider to commit SMS rows before querying smsId
                     delay(1_000L)
                     for (entry in grouped) {
-                        val smsId = resolveSmsId(context, entry.sender, entry.timestamp)
+                        val smsId = resolveSmsId(context, entry.sender, entry.body, entry.timestamp)
                         Log.d(TAG, "SmsReceiver: resolved smsId=$smsId for sender=${entry.sender}")
                         com.example.service.ExpenseProcessingHelper.processRawSms(
                             context = context,
@@ -65,19 +65,20 @@ class SmsReceiver : BroadcastReceiver() {
      * Searches within a ±10 second window of [timestamp] from [sender].
      * Returns 0L if not yet committed or permissions are missing.
      */
-    private fun resolveSmsId(context: Context, sender: String, timestamp: Long): Long {
+    private fun resolveSmsId(context: Context, sender: String, body: String, timestamp: Long): Long {
         return try {
             val windowMs = 10_000L
             val cursor = context.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
-                "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} <= ?",
-                arrayOf(sender, (timestamp - windowMs).toString(), (timestamp + windowMs).toString()),
+                "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.BODY} = ? AND ${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} <= ?",
+                arrayOf(sender, body, (timestamp - windowMs).toString(), (timestamp + windowMs).toString()),
                 "${Telephony.Sms.DATE} DESC"
             )
             cursor?.use {
                 if (it.moveToFirst()) {
-                    it.getLong(it.getColumnIndexOrThrow(Telephony.Sms._ID))
+                    val id = it.getLong(it.getColumnIndexOrThrow(Telephony.Sms._ID))
+                    if (it.moveToNext()) 0L else id
                 } else 0L
             } ?: 0L
         } catch (e: Exception) {
