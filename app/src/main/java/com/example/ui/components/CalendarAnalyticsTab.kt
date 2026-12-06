@@ -253,31 +253,34 @@ fun CalendarAnalyticsTab(
                 ExpenseFilter.SELF -> item.type == ExpenseType.SELF ||
                         item.category.equals("Self", ignoreCase = true)
             }
-            val matchesAccount = com.example.util.InstrumentResolver.matchesInstrument(
+            if (!matchesFilter) return@filter false
+            if (selectedAccount == null) return@filter true
+            com.example.util.InstrumentResolver.matchesInstrument(
                 item,
                 selectedAccount,
                 crossLinkMap,
                 instrumentRules
             )
-            matchesFilter && matchesAccount
         }
     }
 
-    val groupedDisplayedExpenses = remember(displayedExpenses, isBlacklistedMerchant) {
-        groupExpensesByDate(displayedExpenses) { merchant ->
-            isBlacklistedMerchant?.invoke(merchant) ?: false
-        }
+    val flatDisplayedEntries = remember(displayedExpenses, isBlacklistedMerchant) {
+        flattenLedgerGroups(
+            groupExpensesByDate(displayedExpenses) { merchant ->
+                isBlacklistedMerchant?.invoke(merchant) ?: false
+            }
+        )
     }
 
     LazyColumn(
         modifier = modifier
             .fillMaxWidth()
             .testTag("analytics_tab"),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.Top,
         contentPadding = PaddingValues(bottom = 96.dp)
     ) {
         // 1. Top Card: 12-Month Diverging Cash-Flow Ledger
-        item {
+        item(key = "analytics_12m_ledger", contentType = "analytics_card") {
             var yearMenuExpanded by remember { mutableStateOf(false) }
             val activeMonthCountByYear = remember(allExpenses) {
                 allExpenses
@@ -471,7 +474,7 @@ fun CalendarAnalyticsTab(
         }
 
         // 2. Selected Month Savings & Spend Summary Card
-        item {
+        item(key = "analytics_month_summary", contentType = "analytics_card") {
             val salaryPercent = if (monthlySalary > 0) {
                 ((selectedTotalSpend / monthlySalary) * 100).toInt()
             } else 0
@@ -482,6 +485,7 @@ fun CalendarAnalyticsTab(
                 border = BorderStroke(1.dp, GlassCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(top = 16.dp)
                     .testTag("selected_month_summary_card")
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -608,7 +612,7 @@ fun CalendarAnalyticsTab(
         }
 
         // 3 & 4. Daily Burn-Down Curve + Category-Wise Spends (2-column Row on >=768dp tablets, stacked on phones)
-        item {
+        item(key = "analytics_burndown_and_category", contentType = "analytics_card") {
             val isTabletWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 768
             var sortBySpike by remember { mutableStateOf(false) }
             val hasPrevMonthData = prevMonthExpenses.isNotEmpty()
@@ -690,7 +694,9 @@ fun CalendarAnalyticsTab(
 
             if (isTabletWidth && burnDownData != null) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.Top
                 ) {
@@ -703,7 +709,9 @@ fun CalendarAnalyticsTab(
                 }
             } else {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (burnDownData != null) {
@@ -719,24 +727,25 @@ fun CalendarAnalyticsTab(
 
         // 5. Multi-Account & Instrument Liquidity Intelligence
         if (instruments.isNotEmpty()) {
-            item {
+            item(key = "analytics_instruments", contentType = "analytics_card") {
                 InstrumentLiquidityCard(
                     instruments = instruments,
                     selectedAccount = selectedAccount,
                     onSelectAccount = onSelectAccount,
                     currency = currency,
                     onEditInstrument = onEditInstrument,
-                    registeredInstrumentNames = registeredInstrumentNames
+                    registeredInstrumentNames = registeredInstrumentNames,
+                    modifier = Modifier.padding(top = 16.dp)
                 )
             }
         }
 
         // 4. Transactions List Header with Filter Chips (Replaces Open Live Dashboard link)
-        item {
+        item(key = "analytics_tx_header", contentType = "list_header") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
+                    .padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 6.dp)
             ) {
                 Text(
                     text = "Transactions in ${ExpenseEntity.formatMonthDisplay(selectedMonthKey)} (${displayedExpenses.size})",
@@ -760,7 +769,7 @@ fun CalendarAnalyticsTab(
                             ExpenseFilter.SPENDS -> SavioSpendRose
                             ExpenseFilter.TRANSFERS -> SavioTransferIndigo
                             ExpenseFilter.CREDIT_CARDS -> com.example.ui.theme.SavioCreditViolet
-                            ExpenseFilter.SELF -> SavioEmerald
+                            ExpenseFilter.SELF -> com.example.ui.theme.SavioAccentText
                         }
 
                         FilterChip(
@@ -829,25 +838,40 @@ fun CalendarAnalyticsTab(
             }
         } else {
             items(
-                items = groupedDisplayedExpenses,
-                key = { "analytics_group_${it.dateKey}" },
-                contentType = { "ledger_group" }
-            ) { group ->
-                LedgerDateSheet(
-                    group = group,
-                    currency = currency
-                ) { expense ->
-                    val isUnregisteredInstrument = remember(expense.id, expense.accountInfo, instrumentRules) {
-                        com.example.util.InstrumentResolver.isUnidentified(expense, instrumentRules)
+                items = flatDisplayedEntries,
+                key = { "analytics_${it.stableKey}" },
+                contentType = { if (it is LedgerFlatEntry.Header) "date_header" else "expense_row" }
+            ) { entry ->
+                when (entry) {
+                    is LedgerFlatEntry.Header -> {
+                        LedgerDateHeader(
+                            label = entry.label,
+                            netSpend = entry.netSpend,
+                            currency = currency
+                        )
                     }
-                    TransactionItemCard(
-                        expense = expense,
-                        currency = currency,
-                        isBlacklisted = isBlacklistedMerchant?.invoke(expense.merchantOrRecipient) ?: false,
-                        isInstrumentUnregistered = isUnregisteredInstrument,
-                        actions = cardActions,
-                        inGroupedSheet = true
-                    )
+                    is LedgerFlatEntry.RowItem -> {
+                        val expense = entry.expense
+                        val isUnregisteredInstrument = remember(expense.id, expense.accountInfo, instrumentRules) {
+                            com.example.util.InstrumentResolver.isUnidentified(expense, instrumentRules)
+                        }
+                        val isRowBlacklisted = remember(expense.merchantOrRecipient, isBlacklistedMerchant) {
+                            isBlacklistedMerchant?.invoke(expense.merchantOrRecipient) ?: false
+                        }
+                        LedgerGroupedRow(
+                            isFirstInGroup = entry.isFirstInGroup,
+                            isLastInGroup = entry.isLastInGroup
+                        ) {
+                            TransactionItemCard(
+                                expense = expense,
+                                currency = currency,
+                                isBlacklisted = isRowBlacklisted,
+                                isInstrumentUnregistered = isUnregisteredInstrument,
+                                actions = cardActions,
+                                inGroupedSheet = true
+                            )
+                        }
+                    }
                 }
             }
         }

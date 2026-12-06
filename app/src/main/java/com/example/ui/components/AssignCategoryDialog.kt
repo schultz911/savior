@@ -396,7 +396,7 @@ internal fun ActionSheetInlineFieldRow(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                cursorBrush = SolidColor(SavioEmerald),
+                cursorBrush = SolidColor(com.example.ui.theme.SavioAccentText),
                 textStyle = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,

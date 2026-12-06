@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -119,12 +124,151 @@ private val sharedGroupDateWithYear = SimpleDateFormat("MMM dd, yyyy", Locale.US
 internal val sharedCardCalendar = Calendar.getInstance()
 internal val sharedReusableDate = Date()
 
+@androidx.compose.runtime.Immutable
 data class LedgerDateGroup(
     val dateKey: Int,
     val label: String,
     val netSpend: Double,
     val expenses: List<ExpenseEntity>
 )
+
+@androidx.compose.runtime.Immutable
+sealed interface LedgerFlatEntry {
+    val stableKey: String
+
+    @androidx.compose.runtime.Immutable
+    data class Header(
+        val dateKey: Int,
+        val label: String,
+        val netSpend: Double
+    ) : LedgerFlatEntry {
+        override val stableKey: String = "date_hdr_$dateKey"
+    }
+
+    @androidx.compose.runtime.Immutable
+    data class RowItem(
+        val dateKey: Int,
+        val expense: ExpenseEntity,
+        val isFirstInGroup: Boolean,
+        val isLastInGroup: Boolean
+    ) : LedgerFlatEntry {
+        override val stableKey: String = "tx_${expense.id}"
+    }
+}
+
+fun flattenLedgerGroups(groups: List<LedgerDateGroup>): List<LedgerFlatEntry> {
+    if (groups.isEmpty()) return emptyList()
+    val result = ArrayList<LedgerFlatEntry>(groups.sumOf { it.expenses.size + 1 })
+    for (group in groups) {
+        result.add(LedgerFlatEntry.Header(group.dateKey, group.label, group.netSpend))
+        val lastIdx = group.expenses.lastIndex
+        group.expenses.forEachIndexed { idx, expense ->
+            result.add(
+                LedgerFlatEntry.RowItem(
+                    dateKey = group.dateKey,
+                    expense = expense,
+                    isFirstInGroup = idx == 0,
+                    isLastInGroup = idx == lastIdx
+                )
+            )
+        }
+    }
+    return result
+}
+
+@Composable
+fun LedgerDateHeader(
+    label: String,
+    netSpend: Double,
+    currency: String,
+    modifier: Modifier = Modifier
+) {
+    val totalLabel = remember(netSpend, currency) {
+        val sym = if (currency.isNotBlank()) currency else "₹"
+        if (netSpend > 0.0) {
+            "-${sym}${sharedTransactionNumberFormatter.format(netSpend)}"
+        } else {
+            "${sym}0.00 net"
+        }
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                letterSpacing = 0.6.sp
+            ),
+            color = SavioSlateMuted
+        )
+        Text(
+            text = totalLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                fontFeatureSettings = "tnum"
+            ),
+            color = SavioSlateMuted
+        )
+    }
+}
+
+@Composable
+fun LedgerGroupedRow(
+    isFirstInGroup: Boolean,
+    isLastInGroup: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val topRadius = if (isFirstInGroup) 18.dp else 0.dp
+    val bottomRadius = if (isLastInGroup) 18.dp else 0.dp
+    val shape = RoundedCornerShape(
+        topStart = topRadius,
+        topEnd = topRadius,
+        bottomStart = bottomRadius,
+        bottomEnd = bottomRadius
+    )
+    val borderColor = GlassCardBorder
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = if (isLastInGroup) 6.dp else 0.dp)
+            .drawWithContent {
+                drawContent()
+                val strokePx = 1.dp.toPx()
+                val half = strokePx / 2f
+                val r = 18.dp.toPx()
+                val arcSize = Size(r * 2f - strokePx, r * 2f - strokePx)
+                val stroke = Stroke(strokePx)
+                val sideTop = if (isFirstInGroup) r else 0f
+                val sideBottom = if (isLastInGroup) size.height - r else size.height
+                drawLine(borderColor, Offset(half, sideTop), Offset(half, sideBottom), strokePx)
+                drawLine(borderColor, Offset(size.width - half, sideTop), Offset(size.width - half, sideBottom), strokePx)
+                if (isFirstInGroup) {
+                    drawLine(borderColor, Offset(r, half), Offset(size.width - r, half), strokePx)
+                    drawArc(borderColor, 180f, 90f, false, Offset(half, half), arcSize, style = stroke)
+                    drawArc(borderColor, 270f, 90f, false, Offset(size.width - r * 2f + half, half), arcSize, style = stroke)
+                } else {
+                    drawLine(borderColor, Offset(0f, half), Offset(size.width, half), strokePx)
+                }
+                if (isLastInGroup) {
+                    drawLine(borderColor, Offset(r, size.height - half), Offset(size.width - r, size.height - half), strokePx)
+                    drawArc(borderColor, 90f, 90f, false, Offset(half, size.height - r * 2f + half), arcSize, style = stroke)
+                    drawArc(borderColor, 0f, 90f, false, Offset(size.width - r * 2f + half, size.height - r * 2f + half), arcSize, style = stroke)
+                }
+            },
+        shape = shape,
+        color = GlassCardBg
+    ) {
+        content()
+    }
+}
 
 fun groupExpensesByDate(
     expenses: List<ExpenseEntity>,
@@ -181,71 +325,6 @@ fun groupExpensesByDate(
     }
 }
 
-@Composable
-fun LedgerDateSheet(
-    group: LedgerDateGroup,
-    currency: String,
-    modifier: Modifier = Modifier,
-    itemContent: @Composable (ExpenseEntity) -> Unit
-) {
-    val totalLabel = remember(group.netSpend, currency) {
-        val sym = if (currency.isNotBlank()) currency else "₹"
-        if (group.netSpend > 0.0) {
-            "-${sym}${sharedTransactionNumberFormatter.format(group.netSpend)}"
-        } else {
-            "${sym}0.00 net"
-        }
-    }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = group.label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    letterSpacing = 0.6.sp
-                ),
-                color = SavioSlateMuted
-            )
-            Text(
-                text = totalLabel,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = SavioSlateMuted
-            )
-        }
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = GlassCardBg,
-            border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder)
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                group.expenses.forEachIndexed { index, expense ->
-                    if (index > 0) {
-                        androidx.compose.material3.HorizontalDivider(
-                            thickness = 1.dp,
-                            color = GlassCardBorder
-                        )
-                    }
-                    itemContent(expense)
-                }
-            }
-        }
-    }
-}
-
 internal fun formatCardDate(timestamp: Long): String = synchronized(sharedCardCalendar) {
     sharedCardCalendar.timeInMillis = System.currentTimeMillis()
     val currentYear = sharedCardCalendar.get(Calendar.YEAR)
@@ -266,6 +345,7 @@ private data class SwipeActionStyle(
     val tint: Color
 )
 
+@androidx.compose.runtime.Immutable
 data class TransactionCardActions(
     val onDelete: (Long) -> Unit = {},
     val onAssignCategory: ((ExpenseEntity) -> Unit)? = null,
@@ -320,21 +400,47 @@ fun TransactionItemCard(
     val currentOnToggleRecurring by rememberUpdatedState(onToggleRecurring)
     val currentOnToggleExclude by rememberUpdatedState(onToggleExclude)
 
-    val dismissState = key(expense.id, expense.isRecurring, expense.isExcluded) {
+    // Optimistic local state so swipe actions update the card immediately on release while Room persists.
+    var isRecurringUi by remember(expense.id) { mutableStateOf(expense.isRecurring) }
+    var isExcludedUi by remember(expense.id) { mutableStateOf(expense.isExcluded) }
+    androidx.compose.runtime.LaunchedEffect(expense.id, expense.isRecurring) {
+        isRecurringUi = expense.isRecurring
+    }
+    androidx.compose.runtime.LaunchedEffect(expense.id, expense.isExcluded) {
+        isExcludedUi = expense.isExcluded
+    }
+
+    // Debounce duplicate confirmValueChange callbacks emitted during a single Material3 fling/settle cycle.
+    var lastSwipeTriggerMs by remember(expense.id) { mutableStateOf(0L) }
+
+    // Keep one stable SwipeToDismissBoxState per expense.id (never re-key on isRecurring/isExcluded)
+    // so rapid consecutive swipes never tear down AnchoredDraggable mid-gesture.
+    val dismissState = key(expense.id) {
         rememberSwipeToDismissBoxState(
             positionalThreshold = { totalDistance ->
                 minOf(with(density) { 48.dp.toPx() }, totalDistance * 0.25f)
             },
             confirmValueChange = { targetValue ->
+                val now = android.os.SystemClock.uptimeMillis()
                 when (targetValue) {
                     SwipeToDismissBoxValue.StartToEnd -> {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        currentOnToggleRecurring?.invoke(currentExpense.id, !currentExpense.isRecurring)
+                        if (now - lastSwipeTriggerMs >= 300L) {
+                            lastSwipeTriggerMs = now
+                            val nextRecurring = !isRecurringUi
+                            isRecurringUi = nextRecurring
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            currentOnToggleRecurring?.invoke(currentExpense.id, nextRecurring)
+                        }
                         false
                     }
                     SwipeToDismissBoxValue.EndToStart -> {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        currentOnToggleExclude?.invoke(currentExpense.id, !currentExpense.isExcluded)
+                        if (now - lastSwipeTriggerMs >= 300L) {
+                            lastSwipeTriggerMs = now
+                            val nextExcluded = !isExcludedUi
+                            isExcludedUi = nextExcluded
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            currentOnToggleExclude?.invoke(currentExpense.id, nextExcluded)
+                        }
                         false
                     }
                     else -> false
@@ -357,10 +463,10 @@ fun TransactionItemCard(
     }
 
     val (typeColor, typeBg, _) = if (isCreditReversal) {
-        Triple(SavioEmerald, SavioEmeraldContainer, Icons.Default.CheckCircle)
+        Triple(com.example.ui.theme.SavioAccentText, SavioEmeraldContainer, Icons.Default.CheckCircle)
     } else when (expense.type) {
         ExpenseType.P2P -> Triple(SavioTransferIndigo, SavioTransferIndigoBg, Icons.Default.SwapHoriz)
-        ExpenseType.SELF -> Triple(SavioEmerald, SavioEmeraldContainer, Icons.Default.AccountBalance)
+        ExpenseType.SELF -> Triple(com.example.ui.theme.SavioAccentText, SavioEmeraldContainer, Icons.Default.AccountBalance)
         ExpenseType.CREDIT_CARD -> Triple(SavioCreditViolet, SavioCreditVioletBg, Icons.Default.CreditCard)
         ExpenseType.MERCHANT -> Triple(SavioSpendRose, SavioSpendRoseBg, Icons.Default.CreditCard)
     }
@@ -372,7 +478,23 @@ fun TransactionItemCard(
         enableDismissFromStartToEnd = !isSelectionMode && onToggleRecurring != null,
         enableDismissFromEndToStart = !isSelectionMode && onToggleExclude != null,
         backgroundContent = {
-            val direction = dismissState.dismissDirection
+            // Derive swipe direction in derivedStateOf so backgroundContent only recomposes
+            // on direction transitions rather than on every dragged pixel at 120Hz.
+            val direction by remember(dismissState) {
+                derivedStateOf {
+                    val liveOffset = try {
+                        dismissState.requireOffset()
+                    } catch (_: Exception) {
+                        0f
+                    }
+                    when {
+                        dismissState.dismissDirection != SwipeToDismissBoxValue.Settled -> dismissState.dismissDirection
+                        liveOffset > 1f -> SwipeToDismissBoxValue.StartToEnd
+                        liveOffset < -1f -> SwipeToDismissBoxValue.EndToStart
+                        else -> SwipeToDismissBoxValue.Settled
+                    }
+                }
+            }
             val alignment = when (direction) {
                 SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
                 SwipeToDismissBoxValue.EndToStart -> Alignment.CenterEnd
@@ -380,7 +502,7 @@ fun TransactionItemCard(
             }
             val style = when (direction) {
                 SwipeToDismissBoxValue.StartToEnd -> {
-                    if (expense.isRecurring) {
+                    if (isRecurringUi) {
                         SwipeActionStyle(
                             bgColor = SavioSpendRoseBg,
                             icon = Icons.Default.EventBusy,
@@ -397,7 +519,7 @@ fun TransactionItemCard(
                     }
                 }
                 SwipeToDismissBoxValue.EndToStart -> {
-                    if (expense.isExcluded) {
+                    if (isExcludedUi) {
                         SwipeActionStyle(
                             bgColor = SavioEmeraldContainer,
                             icon = Icons.Default.CheckCircle,
@@ -472,7 +594,7 @@ fun TransactionItemCard(
         modifier = modifier.fillMaxWidth()
     ) {
         val itemShape = if (inGroupedSheet) RoundedCornerShape(0.dp) else RoundedCornerShape(18.dp)
-        val isIgnored = expense.isExcluded || isBlacklisted
+        val isIgnored = isExcludedUi || isBlacklisted
         val showTransferChip = !isSelectionMode && onIdentifyTransfer != null && SmsParser.isUnknownAccountTransfer(expense)
         val isUncategorized = expense.category.equals("Uncategorized", ignoreCase = true)
 
@@ -577,7 +699,7 @@ fun TransactionItemCard(
                                 modifier = Modifier.weight(1f, fill = false)
                             )
 
-                            if (expense.isExcluded) {
+                            if (isExcludedUi) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
                                     color = SavioBlacklistBg,
@@ -778,12 +900,14 @@ fun TransactionItemCard(
                             }
                         }
 
-                        if (expense.isRecurring) {
+                        if (isRecurringUi) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = SavioTransferIndigoBg,
                                 modifier = Modifier.clickable {
-                                    onToggleRecurring?.invoke(expense.id, !expense.isRecurring)
+                                    val nextRecurring = !isRecurringUi
+                                    isRecurringUi = nextRecurring
+                                    onToggleRecurring?.invoke(expense.id, nextRecurring)
                                 }
                             ) {
                                 Row(

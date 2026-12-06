@@ -19,6 +19,8 @@ object ExpenseProcessingHelper {
     private const val MAX_PLAUSIBLE_AMOUNT = 10_000_000.0
     private val RAW_NUMBER_REGEX = Regex("""\d[\d,]*(?:\.\d{1,2})?""")
 
+    internal var cloudParserOverride: (suspend (String, String, String, String) -> com.example.ai.AiParsedTransaction?)? = null
+
     /**
      * Cross-checks an AI-extracted amount against finite bounds and numeric tokens actually present in [rawText]
      * to prevent prompt-injected or hallucinated amounts from corrupting the ledger.
@@ -71,97 +73,39 @@ object ExpenseProcessingHelper {
             return@withContext null
         }
 
-        // Local parser candidate (Tier 1: deterministic offline engine)
+        // Local parser candidate for timestamp extraction, refund corroboration, and offline fallback
         val localParsed = SmsParser.parse(rawText, sender)
 
         val effectiveTimestamp = if (timestamp > 0L) timestamp else (localParsed?.parsedTimestamp ?: SmsParser.extractDateTime(rawText) ?: System.currentTimeMillis())
 
-        // 1. Tier 1: Deterministic Local Regex Parser first (100% offline, <1ms).
-        //    Ambiguous categories still fall back to Tier 2 AICore / Tier 3 OpenRouter inside processAndInsertExpense().
-        if (localParsed != null) {
-            if (localParsed.isRefund && localParsed.amount > 0.0) {
-                return@withContext handleRefund(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync)
-            }
-            if (localParsed.isExpense && SmsParser.isSpecificMerchant(localParsed.title)) {
-                return@withContext processAndInsertExpense(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
-            }
-        }
-
-        // 2. Tier 2: On-Device AI (Android AICore / Gemini Nano) for unrecognized SMS formats or generic merchants
-        if (AiCoreCategorizer.isAiCoreAvailable(context)) {
-            val nanoParsed = AiCoreCategorizer.parseSmsTransaction(
-                context = context,
-                rawText = rawText,
-                sender = sender
-            )
-            if (nanoParsed != null) {
-                if (nanoParsed.isRefund && isValidAiAmount(nanoParsed.amount, rawText) && localParsed?.isRefund == true) {
-                    val specificNano = nanoParsed.merchant.takeIf { SmsParser.isSpecificMerchant(it) }
-                    val specificLocal = localParsed.title.takeIf { SmsParser.isSpecificMerchant(it) }
-                    val refundMerchant = specificNano ?: specificLocal ?: "Refund / Reversal"
-                    val refundParsed = com.example.sms.ParsedSms(
-                        amount = nanoParsed.amount,
-                        currency = nanoParsed.currency,
-                        type = nanoParsed.type,
-                        title = refundMerchant,
-                        accountInfo = nanoParsed.accountInfo,
-                        category = "Refund",
-                        isExpense = false,
-                        rawText = rawText,
-                        isRefund = true
-                    )
-                    return@withContext handleRefund(context, refundParsed, sender, effectiveTimestamp, smsId, isBatchSync)
-                }
-
-                if (!nanoParsed.isExpense) {
-                    if (nanoParsed.classification.equals("other", ignoreCase = true) && localParsed?.isExpense == true) {
-                        Log.d(TAG, "AICore returned OTHER while local parser matched expense, falling through.")
-                    } else {
-                        Log.d(TAG, "SMS classified by AICore as non-expense (${nanoParsed.classification}), ignoring (len=${rawText.length})")
-                        return@withContext null
-                    }
-                } else if (isValidAiAmount(nanoParsed.amount, rawText)) {
-                    val parsed = ParsedSms(
-                        amount = nanoParsed.amount,
-                        currency = nanoParsed.currency,
-                        type = nanoParsed.type,
-                        title = nanoParsed.merchant,
-                        accountInfo = nanoParsed.accountInfo,
-                        category = nanoParsed.category,
-                        isExpense = true,
-                        rawText = rawText
-                    )
-                    return@withContext processAndInsertExpense(context, parsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
-                }
-            }
-        }
-
-        // 3. Tier 3: Optional Cloud AI (OpenRouter) fallback only when local parser & AICore could not resolve
+        // 1. Cloud AI (OpenRouter) when the user has opted in with an API key — validates spend vs spam/promo/credit
+        //    and extracts exact merchant/recipient names (with token-grounded amount & local refund corroboration).
         if (apiKey.isNotEmpty()) {
-            val aiParsed = OpenRouterCategorizer.parseSmsTransaction(
-                rawText = rawText,
-                sender = sender,
-                apiKey = apiKey,
-                model = prefs.openRouterModel
-            )
+            val aiParsed = cloudParserOverride?.invoke(rawText, sender, apiKey, prefs.openRouterModel)
+                ?: OpenRouterCategorizer.parseSmsTransaction(
+                    rawText = rawText,
+                    sender = sender,
+                    apiKey = apiKey,
+                    model = prefs.openRouterModel
+                )
             if (aiParsed != null) {
                 if (aiParsed.isRefund && isValidAiAmount(aiParsed.amount, rawText) && localParsed?.isRefund == true) {
-                    val specificAi = aiParsed.merchant.takeIf { SmsParser.isSpecificMerchant(it) }
-                    val specificLocal = localParsed.title.takeIf { SmsParser.isSpecificMerchant(it) }
-                    val refundMerchant = specificAi ?: specificLocal ?: "Refund / Reversal"
-                    Log.d(TAG, "SMS classified by Cloud AI as REFUND from '$refundMerchant', routing to handleRefund.")
-                    val refundParsed = com.example.sms.ParsedSms(
-                        amount = aiParsed.amount,
-                        currency = aiParsed.currency,
-                        type = aiParsed.type,
-                        title = refundMerchant,
-                        accountInfo = aiParsed.accountInfo,
-                        category = "Refund",
-                        isExpense = false,
-                        rawText = rawText,
-                        isRefund = true
+                    val refundParsed = buildRefundParsedSms(
+                        aiMerchant = aiParsed.merchant,
+                        aiAmount = aiParsed.amount,
+                        aiCurrency = aiParsed.currency,
+                        aiType = aiParsed.type,
+                        aiAccountInfo = aiParsed.accountInfo,
+                        localParsed = localParsed,
+                        rawText = rawText
                     )
+                    Log.d(TAG, "SMS classified by Cloud AI as REFUND from '${refundParsed.title}', routing to handleRefund.")
                     return@withContext handleRefund(context, refundParsed, sender, effectiveTimestamp, smsId, isBatchSync)
+                }
+
+                if (localParsed?.isRefund == true && localParsed.amount > 0.0) {
+                    Log.d(TAG, "Local parser detected confirmed refund where Cloud AI classified as non-expense/credit, routing to handleRefund.")
+                    return@withContext handleRefund(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync)
                 }
 
                 if (!aiParsed.isExpense) {
@@ -185,11 +129,90 @@ object ExpenseProcessingHelper {
             }
         }
 
-        // 4. Final fallback: accept generic localParsed expense if AI tiers were unavailable or returned null
-        if (localParsed != null && localParsed.isExpense) {
-            return@withContext processAndInsertExpense(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
+        // 2. On-Device AI (Android AICore / Gemini Nano) fallback if OpenRouter is empty or unavailable
+        if (AiCoreCategorizer.isAiCoreAvailable(context)) {
+            val nanoParsed = AiCoreCategorizer.parseSmsTransaction(
+                context = context,
+                rawText = rawText,
+                sender = sender
+            )
+            if (nanoParsed != null) {
+                if (nanoParsed.isRefund && isValidAiAmount(nanoParsed.amount, rawText) && localParsed?.isRefund == true) {
+                    val refundParsed = buildRefundParsedSms(
+                        aiMerchant = nanoParsed.merchant,
+                        aiAmount = nanoParsed.amount,
+                        aiCurrency = nanoParsed.currency,
+                        aiType = nanoParsed.type,
+                        aiAccountInfo = nanoParsed.accountInfo,
+                        localParsed = localParsed,
+                        rawText = rawText
+                    )
+                    return@withContext handleRefund(context, refundParsed, sender, effectiveTimestamp, smsId, isBatchSync)
+                }
+
+                if (localParsed?.isRefund == true && localParsed.amount > 0.0) {
+                    Log.d(TAG, "Local parser detected confirmed refund where AICore classified as non-expense/credit, routing to handleRefund.")
+                    return@withContext handleRefund(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync)
+                }
+
+                if (!nanoParsed.isExpense) {
+                    if (nanoParsed.classification.equals("other", ignoreCase = true) && localParsed?.isExpense == true) {
+                        Log.d(TAG, "AICore returned OTHER while local parser matched expense, falling through to local parser.")
+                    } else {
+                        Log.d(TAG, "SMS classified by AICore as non-expense (${nanoParsed.classification}), ignoring (len=${rawText.length})")
+                        return@withContext null
+                    }
+                } else if (isValidAiAmount(nanoParsed.amount, rawText)) {
+                    val parsed = ParsedSms(
+                        amount = nanoParsed.amount,
+                        currency = nanoParsed.currency,
+                        type = nanoParsed.type,
+                        title = nanoParsed.merchant,
+                        accountInfo = nanoParsed.accountInfo,
+                        category = nanoParsed.category,
+                        isExpense = true,
+                        rawText = rawText
+                    )
+                    return@withContext processAndInsertExpense(context, parsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
+                }
+            }
+        }
+
+        // 3. Deterministic Local Regex Parser (100% offline fallback)
+        if (localParsed != null) {
+            if (localParsed.isRefund) {
+                return@withContext handleRefund(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync)
+            }
+            if (localParsed.isExpense) {
+                return@withContext processAndInsertExpense(context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync, preloadedRules, preloadedInstrumentRules)
+            }
         }
         return@withContext null
+    }
+
+    private fun buildRefundParsedSms(
+        aiMerchant: String,
+        aiAmount: Double,
+        aiCurrency: String,
+        aiType: com.example.data.ExpenseType,
+        aiAccountInfo: String,
+        localParsed: ParsedSms,
+        rawText: String
+    ): ParsedSms {
+        val specificAi = aiMerchant.takeIf { SmsParser.isSpecificMerchant(it) }
+        val specificLocal = localParsed.title.takeIf { SmsParser.isSpecificMerchant(it) }
+        val refundMerchant = specificAi ?: specificLocal ?: "Refund / Reversal"
+        return ParsedSms(
+            amount = aiAmount,
+            currency = aiCurrency,
+            type = aiType,
+            title = refundMerchant,
+            accountInfo = aiAccountInfo,
+            category = "Refund",
+            isExpense = false,
+            rawText = rawText,
+            isRefund = true
+        )
     }
 
     /**

@@ -270,7 +270,7 @@ fun TestSmsBottomSheet(
                                     selectedSample = null
                                 },
                                 singleLine = true,
-                                cursorBrush = SolidColor(SavioEmerald),
+                                cursorBrush = SolidColor(com.example.ui.theme.SavioAccentText),
                                 textStyle = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.5.sp,
@@ -328,7 +328,7 @@ fun TestSmsBottomSheet(
                         },
                         minLines = 3,
                         maxLines = 5,
-                        cursorBrush = SolidColor(SavioEmerald),
+                        cursorBrush = SolidColor(com.example.ui.theme.SavioAccentText),
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
@@ -470,9 +470,9 @@ private fun LiveParsedPreviewBlock(
                 else -> "Merchant Spend"
             }
             val amountColor = when {
-                parsed.isRefund -> SavioEmerald
+                parsed.isRefund -> com.example.ui.theme.SavioAccentText
                 parsed.type == ExpenseType.P2P -> SavioTransferIndigo
-                parsed.type == ExpenseType.SELF -> SavioEmerald
+                parsed.type == ExpenseType.SELF -> com.example.ui.theme.SavioAccentText
                 parsed.type == ExpenseType.CREDIT_CARD -> SavioCreditViolet
                 else -> SavioSpendRose
             }

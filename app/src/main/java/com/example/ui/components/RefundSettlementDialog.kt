@@ -241,7 +241,7 @@ fun RefundSettlementDialog(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 12.sp
                                 ),
-                                color = if (isSelectedPreset) SavioEmerald else SavioSlateDark,
+                                color = if (isSelectedPreset) com.example.ui.theme.SavioAccentText else SavioSlateDark,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -252,7 +252,7 @@ fun RefundSettlementDialog(
                                     fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = if (isSelectedPreset) SavioEmerald else SavioSlateMuted,
+                                color = if (isSelectedPreset) com.example.ui.theme.SavioAccentText else SavioSlateMuted,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -361,7 +361,7 @@ fun RefundSettlementDialog(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = if (netRemaining == 0.0) SavioEmerald else SavioSlateDark
+                            color = if (netRemaining == 0.0) com.example.ui.theme.SavioAccentText else SavioSlateDark
                         )
                     }
                 }

@@ -203,7 +203,7 @@ fun ManualAddExpenseDialog(
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = if (isSel) SavioEmerald else SavioSlateDark,
+                                color = if (isSel) com.example.ui.theme.SavioAccentText else SavioSlateDark,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -266,7 +266,7 @@ fun ManualAddExpenseDialog(
                                 },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                cursorBrush = SolidColor(SavioEmerald),
+                                cursorBrush = SolidColor(com.example.ui.theme.SavioAccentText),
                                 textStyle = MaterialTheme.typography.titleMedium.copy(
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.ExtraBold,

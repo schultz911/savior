@@ -224,7 +224,7 @@ private fun SettingsNumericInlineRow(
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    cursorBrush = SolidColor(SavioEmerald),
+                    cursorBrush = SolidColor(com.example.ui.theme.SavioAccentText),
                     textStyle = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -911,7 +911,7 @@ internal fun AiEngineActionSheet(
         AiEngineTier.LOCAL_RULES -> GlassCardBorder
     }
     val badgeFg = when (aiEngineTier) {
-        AiEngineTier.CLOUD_OPENROUTER -> SavioEmerald
+        AiEngineTier.CLOUD_OPENROUTER -> com.example.ui.theme.SavioAccentText
         AiEngineTier.ON_DEVICE_AICORE -> SavioTransferIndigo
         AiEngineTier.LOCAL_RULES -> SavioSlateBody
     }

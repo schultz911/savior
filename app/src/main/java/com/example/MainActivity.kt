@@ -102,9 +102,12 @@ import com.example.ui.components.RecurringCommitmentsSheet
 import com.example.ui.components.SettingsScreen
 import com.example.ui.components.SpendBreakupPieChartCard
 import com.example.ui.components.TestSmsBottomSheet
-import com.example.ui.components.LedgerDateSheet
+import com.example.ui.components.LedgerDateHeader
+import com.example.ui.components.LedgerFlatEntry
+import com.example.ui.components.LedgerGroupedRow
 import com.example.ui.components.TransactionCardActions
 import com.example.ui.components.TransactionItemCard
+import com.example.ui.components.flattenLedgerGroups
 import com.example.ui.components.groupExpensesByDate
 import com.example.ui.theme.GlassBackground
 import com.example.ui.theme.GlassCardBg
@@ -964,6 +967,17 @@ fun SpendTrackerScreen(
                 val instrumentSummaries by viewModel.instrumentSummaries.collectAsStateWithLifecycle()
                 val instrumentRules by viewModel.allInstrumentRules.collectAsStateWithLifecycle()
                 val selectedAccountFilter by viewModel.selectedAccountFilter.collectAsStateWithLifecycle()
+                val registeredInstrumentNames = remember(instrumentRules) {
+                    instrumentRules.map { it.canonicalName }.toSet()
+                }
+                val normalizedAnalyticsBlacklist = remember(blacklistedMerchants) {
+                    com.example.engine.SpendLedger.normalizeBlacklist(blacklistedMerchants)
+                }
+                val isBlacklistedLookup = remember(normalizedAnalyticsBlacklist) {
+                    { merchant: String ->
+                        com.example.engine.SpendLedger.isBlacklisted(merchant, normalizedAnalyticsBlacklist)
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -995,40 +1009,51 @@ fun SpendTrackerScreen(
                                 editingInstrumentRule = com.example.util.InstrumentResolver.draftRuleFromAccountInfo(accountInfo)
                             }
                         },
-                        registeredInstrumentNames = instrumentRules.map { it.canonicalName }.toSet(),
+                        registeredInstrumentNames = registeredInstrumentNames,
                         onSelectMonth = { viewModel.selectMonth(it) },
                         onNavigateToDashboard = { viewModel.setTab(SavioScreenTab.DASHBOARD) },
                         onDeleteMonth = { viewModel.deleteMonthData(it) },
                         cardActions = sharedCardActions,
-                        isBlacklistedMerchant = { viewModel.isBlacklistedMerchant(it, blacklistedMerchants) }
+                        isBlacklistedMerchant = isBlacklistedLookup
                     )
                 }
             }
 
             SavioScreenTab.DASHBOARD -> {
                 val allInstrumentRulesForDashboard by viewModel.allInstrumentRules.collectAsStateWithLifecycle()
-                val firstUnknownTransfer = currentMonthExpenses.firstOrNull {
-                    com.example.sms.SmsParser.isUnknownAccountTransfer(it)
+                val normalizedDashboardBlacklist = remember(blacklistedMerchants) {
+                    com.example.engine.SpendLedger.normalizeBlacklist(blacklistedMerchants)
                 }
-                val firstUnregisteredInstrument = currentMonthExpenses.firstOrNull {
-                    com.example.util.InstrumentResolver.isUnidentified(it, allInstrumentRulesForDashboard)
-                }
-                val queuedActionLabel = when {
-                    firstUnknownTransfer != null -> "Transfer →"
-                    firstUnregisteredInstrument != null -> {
-                        val sfx = com.example.util.InstrumentResolver.extractSuffix(
-                            firstUnregisteredInstrument.accountInfo,
-                            firstUnregisteredInstrument.rawBody
-                        )
-                        if (!sfx.isNullOrBlank()) "••$sfx →" else "Card →"
+                val firstUnknownTransfer = remember(currentMonthExpenses) {
+                    currentMonthExpenses.firstOrNull {
+                        com.example.sms.SmsParser.isUnknownAccountTransfer(it)
                     }
-                    else -> null
+                }
+                val firstUnregisteredInstrument = remember(currentMonthExpenses, allInstrumentRulesForDashboard) {
+                    currentMonthExpenses.firstOrNull {
+                        com.example.util.InstrumentResolver.isUnidentified(it, allInstrumentRulesForDashboard)
+                    }
+                }
+                val queuedActionLabel = remember(firstUnknownTransfer, firstUnregisteredInstrument) {
+                    when {
+                        firstUnknownTransfer != null -> "Transfer →"
+                        firstUnregisteredInstrument != null -> {
+                            val sfx = com.example.util.InstrumentResolver.extractSuffix(
+                                firstUnregisteredInstrument.accountInfo,
+                                firstUnregisteredInstrument.rawBody
+                            )
+                            if (!sfx.isNullOrBlank()) "••$sfx →" else "Card →"
+                        }
+                        else -> null
+                    }
                 }
 
-                val groupedDashboardExpenses = remember(filteredExpenses, blacklistedMerchants) {
-                    groupExpensesByDate(filteredExpenses) { merchant ->
-                        viewModel.isBlacklistedMerchant(merchant, blacklistedMerchants)
-                    }
+                val flatDashboardEntries = remember(filteredExpenses, normalizedDashboardBlacklist) {
+                    flattenLedgerGroups(
+                        groupExpensesByDate(filteredExpenses) { merchant ->
+                            com.example.engine.SpendLedger.isBlacklisted(merchant, normalizedDashboardBlacklist)
+                        }
+                    )
                 }
 
                 LazyColumn(
@@ -1037,13 +1062,14 @@ fun SpendTrackerScreen(
                         .padding(top = innerPadding.calculateTopPadding())
                         .background(GlassBackground),
                     contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.Top
                 ) {
                     // Split-Canvas Deep Banknote Forest Top Half + 28dp Rising Warm Ivory Sheet Lip
-                    item(key = "forest_split_hero") {
+                    item(key = "forest_split_hero", contentType = "hero") {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(bottom = 14.dp)
                                 .background(com.example.ui.theme.SavioForestBg)
                         ) {
                             Column(
@@ -1100,8 +1126,8 @@ fun SpendTrackerScreen(
                     }
 
                     // AI Category Spend Breakup Pie Chart & Limits Card
-                    item {
-                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    item(key = "spend_breakup_pie", contentType = "pie_chart") {
+                        Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
                             SpendBreakupPieChartCard(
                                 expenses = currentMonthExpenses,
                                 currency = currency,
@@ -1120,8 +1146,8 @@ fun SpendTrackerScreen(
                     }
 
                     // Permissions & Inbox Sync Banner
-                    item {
-                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    item(key = "permissions_banner", contentType = "banner") {
+                        Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
                             PermissionsBanner(
                                 hasSmsPermissions = hasSmsPermissions,
                                 hasNotificationPermission = hasNotificationPermission,
@@ -1134,7 +1160,7 @@ fun SpendTrackerScreen(
                     }
 
                     // In-Memory Search & Multi-Parametric Filter Bar
-                    item {
+                    item(key = "search_filter_bar", contentType = "search_bar") {
                         SearchFilterBar(
                             searchQuery = searchQuery,
                             onSearchQueryChange = { viewModel.setSearchQuery(it) },
@@ -1151,17 +1177,17 @@ fun SpendTrackerScreen(
                             onToggleGlobalSearch = { viewModel.toggleGlobalSearch(it) },
                             onClearAllFilters = { viewModel.clearAllFilters() },
                             currency = currency,
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
                         )
                     }
 
                     // Transaction Type Filters (All, Spends, Transfers, Credit Cards, Self)
-                    item {
+                    item(key = "type_filter_chips", contentType = "filter_chips") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp),
+                                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ExpenseFilter.entries.forEach { filter ->
@@ -1203,11 +1229,11 @@ fun SpendTrackerScreen(
                     }
 
                     // Transaction List Header
-                    item {
+                    item(key = "tx_list_header", contentType = "list_header") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
+                                .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1380,7 +1406,7 @@ fun SpendTrackerScreen(
                                             ) {
                                                 Text(
                                                     text = if (selectedExpenseIds.size == filteredExpenses.size) "Clear" else "Select All",
-                                                    color = SavioEmerald,
+                                                    color = com.example.ui.theme.SavioAccentText,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                             }
@@ -1400,39 +1426,55 @@ fun SpendTrackerScreen(
                         }
 
                         items(
-                            items = groupedDashboardExpenses,
-                            key = { "ledger_group_${it.dateKey}" },
-                            contentType = { "ledger_group" }
-                        ) { group ->
-                            LedgerDateSheet(
-                                group = group,
-                                currency = currency,
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            ) { expense ->
-                                val isUnregisteredInstrument = remember(expense.id, expense.accountInfo, allInstrumentRulesForDashboard) {
-                                    com.example.util.InstrumentResolver.isUnidentified(expense, allInstrumentRulesForDashboard)
+                            items = flatDashboardEntries,
+                            key = { it.stableKey },
+                            contentType = { if (it is LedgerFlatEntry.Header) "date_header" else "expense_row" }
+                        ) { entry ->
+                            when (entry) {
+                                is LedgerFlatEntry.Header -> {
+                                    LedgerDateHeader(
+                                        label = entry.label,
+                                        netSpend = entry.netSpend,
+                                        currency = currency,
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    )
                                 }
-                                TransactionItemCard(
-                                    expense = expense,
-                                    currency = currency,
-                                    isBlacklisted = viewModel.isBlacklistedMerchant(expense.merchantOrRecipient, blacklistedMerchants),
-                                    isSelectionMode = isSelectionMode,
-                                    isSelected = expense.id in selectedExpenseIds,
-                                    onToggleSelect = {
-                                        selectedExpenseIds = if (expense.id in selectedExpenseIds) {
-                                            selectedExpenseIds - expense.id
-                                        } else {
-                                            selectedExpenseIds + expense.id
-                                        }
-                                    },
-                                    onEnterSelectionMode = {
-                                        isSelectionMode = true
-                                        selectedExpenseIds = selectedExpenseIds + expense.id
-                                    },
-                                    actions = sharedCardActions,
-                                    isInstrumentUnregistered = isUnregisteredInstrument,
-                                    inGroupedSheet = true
-                                )
+                                is LedgerFlatEntry.RowItem -> {
+                                    val expense = entry.expense
+                                    val isUnregisteredInstrument = remember(expense.id, expense.accountInfo, allInstrumentRulesForDashboard) {
+                                        com.example.util.InstrumentResolver.isUnidentified(expense, allInstrumentRulesForDashboard)
+                                    }
+                                    val isRowBlacklisted = remember(expense.merchantOrRecipient, normalizedDashboardBlacklist) {
+                                        com.example.engine.SpendLedger.isBlacklisted(expense.merchantOrRecipient, normalizedDashboardBlacklist)
+                                    }
+                                    LedgerGroupedRow(
+                                        isFirstInGroup = entry.isFirstInGroup,
+                                        isLastInGroup = entry.isLastInGroup,
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    ) {
+                                        TransactionItemCard(
+                                            expense = expense,
+                                            currency = currency,
+                                            isBlacklisted = isRowBlacklisted,
+                                            isSelectionMode = isSelectionMode,
+                                            isSelected = expense.id in selectedExpenseIds,
+                                            onToggleSelect = {
+                                                selectedExpenseIds = if (expense.id in selectedExpenseIds) {
+                                                    selectedExpenseIds - expense.id
+                                                } else {
+                                                    selectedExpenseIds + expense.id
+                                                }
+                                            },
+                                            onEnterSelectionMode = {
+                                                isSelectionMode = true
+                                                selectedExpenseIds = selectedExpenseIds + expense.id
+                                            },
+                                            actions = sharedCardActions,
+                                            isInstrumentUnregistered = isUnregisteredInstrument,
+                                            inGroupedSheet = true
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

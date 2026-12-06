@@ -109,7 +109,7 @@ fun SearchFilterBar(
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = "Search",
-                    tint = if (searchQuery.isNotBlank()) SavioEmerald else SavioSlateMuted,
+                    tint = if (searchQuery.isNotBlank()) com.example.ui.theme.SavioAccentText else SavioSlateMuted,
                     modifier = Modifier.size(20.dp)
                 )
 
@@ -133,7 +133,7 @@ fun SearchFilterBar(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
                         ),
-                        cursorBrush = SolidColor(SavioEmerald),
+                        cursorBrush = SolidColor(com.example.ui.theme.SavioAccentText),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                         modifier = Modifier
@@ -171,7 +171,7 @@ fun SearchFilterBar(
                         Icon(
                             imageVector = Icons.Default.Tune,
                             contentDescription = "Filters",
-                            tint = if (isSearchExpanded || hasActiveFilters) SavioEmerald else SavioSlateDark,
+                            tint = if (isSearchExpanded || hasActiveFilters) com.example.ui.theme.SavioAccentText else SavioSlateDark,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -181,7 +181,7 @@ fun SearchFilterBar(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(SavioEmerald)
+                                .background(com.example.ui.theme.SavioAccentText)
                                 .align(Alignment.TopEnd)
                         )
                     }

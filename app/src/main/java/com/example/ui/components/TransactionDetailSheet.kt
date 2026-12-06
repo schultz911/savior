@@ -668,7 +668,7 @@ internal fun TransactionDetailBottomSheet(
                     ) {
                         Text(
                             text = if (isBlacklisted) "Unblacklist Merchant" else "Blacklist Merchant",
-                            color = if (isBlacklisted) SavioEmerald else SavioSlateBody,
+                            color = if (isBlacklisted) com.example.ui.theme.SavioAccentText else SavioSlateBody,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
                             maxLines = 1
@@ -788,7 +788,7 @@ private fun DetailQuickActionTile(
         color = if (isActive) SavioEmeraldContainer else GlassSurfaceTranslucent,
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            if (isActive) SavioEmerald else GlassCardBorder
+            if (isActive) com.example.ui.theme.SavioAccentText else GlassCardBorder
         ),
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -804,7 +804,7 @@ private fun DetailQuickActionTile(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isActive) SavioEmerald else SavioSlateDark,
+                tint = if (isActive) com.example.ui.theme.SavioAccentText else SavioSlateDark,
                 modifier = Modifier.size(18.dp)
             )
             Text(
@@ -813,7 +813,7 @@ private fun DetailQuickActionTile(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 ),
-                color = if (isActive) SavioEmerald else SavioSlateDark,
+                color = if (isActive) com.example.ui.theme.SavioAccentText else SavioSlateDark,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

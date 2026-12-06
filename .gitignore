@@ -16,5 +16,8 @@
 local.properties
 .env
 debug.keystore
+*.keystore
+*.jks
+*.apk
 Open Design/
 .open-design/

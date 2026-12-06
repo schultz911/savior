@@ -10,7 +10,7 @@ Local-first SMS expense tracker for Android.
 [![Room](https://img.shields.io/badge/Room_DB-v7_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Tests](https://img.shields.io/badge/Tests-140_Unit_+_26_E2E_Passed-brightgreen)](#building-and-testing)
+[![Tests](https://img.shields.io/badge/Tests-146_Unit_+_26_E2E_Passed-brightgreen)](#building-and-testing)
 
 [Features](#features) |
 [Architecture](#architecture) |
@@ -164,10 +164,11 @@ Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during bat
 └─────────────────────────────────────────────────────────────┘
 ```
 
-1. Local database snapshots are sealed with AES-256 keys generated inside Android Keystore so keys cannot be extracted from app storage.
-2. Biometric lock checks authentication on resume and clears session state on timeout or backgrounding.
-3. Portable vault exports derive keys with PBKDF2 (10,000 iterations, random salt) and encrypt GZIP-compressed JSON with AES-256-GCM and SHA-256 verification.
-4. The manifest declares no advertising IDs, analytics services, or location permissions.
+1. Local database snapshots are sealed with AES-256 keys generated inside Android Keystore so keys cannot be extracted from app storage. Once a device-bound snapshot exists internally, shared external storage is no longer scanned.
+2. Biometric lock evaluates lock state before initial composition, unmounts financial screens and modals while locked, and clears session state on timeout or backgrounding.
+3. Portable vault exports derive keys with `SAV2` PBKDF2-HMAC-SHA256 (120,000 iterations, random salt; `SAV1` backward-compatible on restore) and encrypt GZIP-compressed JSON with AES-256-GCM and bounded decompression limits.
+4. All notifications set `VISIBILITY_PRIVATE` with redacted lock-screen summaries, and internal notification taps route through a non-exported trampoline activity.
+5. The manifest declares `allowBackup="false"`, `usesCleartextTraffic="false"`, and no advertising IDs, analytics services, or location permissions.
 
 ## Project structure
 
@@ -175,15 +176,18 @@ Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during bat
 ```text
 savior/
 ├── .github/workflows/ci.yml               # CI guardrails, unit tests, lint, Roborazzi, APKs
-├── .github/workflows/release.yml          # Tag-triggered signed GitHub Release workflow
+├── .github/workflows/release.yml          # Tag-triggered signed GitHub Release + SHA256SUMS
+├── .githooks/pre-commit                   # Local Zero-Hex, Zero-Emoji, and link guardrails
 ├── app/
+│   ├── schemas/                           # Exported Room DB schemas (v7)
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── AndroidManifest.xml        # Permissions, services, receivers, queries
 │   │   │   ├── java/com/example/
-│   │   │   │   ├── MainActivity.kt        # Compose host, navigation, modal sheets
+│   │   │   │   ├── MainActivity.kt        # Compose host, fail-closed lock, navigation, modals
+│   │   │   │   ├── InternalNotificationRouterActivity.kt # Non-exported notification trampoline
 │   │   │   │   ├── SpendTrackerApplication.kt # App lifecycle and WorkManager setup
-│   │   │   │   ├── ai/                    # AICore and OpenRouter categorizers
+│   │   │   │   ├── ai/                    # AICore, OpenRouter client/categorizer, session guard
 │   │   │   │   ├── data/                  # Room v7 DB, entities, DAOs, repository, prefs
 │   │   │   │   ├── engine/                # SpendLedger and RecurringDetectionEngine
 │   │   │   │   ├── receiver/              # BootReceiver, CategoryActionReceiver, SmsReceiver
@@ -192,17 +196,21 @@ savior/
 │   │   │   │   ├── sms/                   # SmsParser, SmsReader, ParsedSms, sample data
 │   │   │   │   ├── ui/
 │   │   │   │   │   ├── ExpenseViewModel.kt
-│   │   │   │   │   ├── components/        # Cards, charts, sheets, floating nav bar, settings
+│   │   │   │   │   ├── components/        # Cards, charts, analytics, settings & action sheets
 │   │   │   │   │   └── theme/             # Color.kt (Light/Dark LocalSavioColors), Type.kt, Theme.kt
 │   │   │   │   └── util/                  # Backup vaults, Excel export, Formatters, InputValidation, InstrumentResolver
 │   │   │   └── res/                       # Fonts (Host Grotesk), drawables, mipmaps, themes
-│   │   ├── test/                          # 129 unit, Robolectric, and Roborazzi tests
-│   │   └── androidTest/                   # 25 Compose instrumented E2E tests (SaviorE2eTest.kt)
-│   └── build.gradle.kts                   # App module build config
-├── docs/OPTIMIZATION_LOG.md               # Archived optimization and sanitization log
+│   │   ├── test/                          # 146 unit, Robolectric, and Roborazzi tests
+│   │   └── androidTest/                   # 26 Compose instrumented E2E tests
+│   └── build.gradle.kts                   # App module build config (v3.0 / versionCode 33)
+├── docs/
+│   ├── CODEMAPS/                          # Token-lean architecture, UI, data, dependency maps
+│   ├── adr/                               # Architecture Decision Records (0001-0003)
+│   └── OPTIMIZATION_LOG.md                # Archived optimization and sanitization log
 ├── gradle/libs.versions.toml              # Dependency version catalog
 ├── AGENTS.md                              # Repo navigation index and guardrails
 ├── DESIGN.md                              # Banknote Forest Split design tokens and patterns
+├── GLOSSARY.md                            # Canonical domain vocabulary
 ├── PRODUCT.md                             # Product scope, principles, and constraints
 ├── build.gradle.kts                       # Root Gradle config
 └── settings.gradle.kts                    # Gradle settings
@@ -230,7 +238,7 @@ cd savior
 <!-- AUTO-GENERATED: env-vars -->
 | Variable | Required | Description | Example |
 | :--- | :--- | :--- | :--- |
-| `KEYSTORE_PATH` | No | Path to release upload keystore (`app/build.gradle.kts` falls back to `my-upload-key.jks`, then `debug.keystore`). | `/path/to/upload-key.jks` |
+| `KEYSTORE_PATH` | No | Path to release upload keystore (`app/build.gradle.kts` checks `my-upload-key.jks`, or `debug.keystore` only when `-PallowDebugReleaseSigning=true` is passed). | `/path/to/upload-key.jks` |
 | `STORE_PASSWORD` | No | Release keystore password when signing with a custom release keystore. | `your-store-password` |
 | `KEY_PASSWORD` | No | Release key alias (`upload`) password when signing with a custom release keystore. | `your-key-password` |
 <!-- END AUTO-GENERATED: env-vars -->
@@ -250,8 +258,8 @@ OpenRouter API keys can be entered directly inside the app under Settings > AI C
 | :--- | :--- |
 | `./gradlew assembleDebug` | Build debug APK (`app/build/outputs/apk/debug/app-debug.apk`). |
 | `./gradlew assembleRelease` | Build minified, resource-shrunk release APK (`app/build/outputs/apk/release/app-release.apk`). |
-| `./gradlew testDebugUnitTest` | Run all 129 unit and Robolectric tests. |
-| `./gradlew connectedDebugAndroidTest` | Run all 25 Compose instrumented E2E tests on a connected device or emulator. |
+| `./gradlew testDebugUnitTest` | Run all 146 unit and Robolectric tests. |
+| `./gradlew connectedDebugAndroidTest` | Run all 26 Compose instrumented E2E tests on a connected device or emulator. |
 | `./gradlew verifyRoborazziDebug` | Check Roborazzi Compose screenshot regressions. |
 <!-- END AUTO-GENERATED: commands -->
 

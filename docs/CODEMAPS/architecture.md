@@ -1,0 +1,36 @@
+<!-- Generated: 2026-12-06 | Files scanned: 69 | Token estimate: ~520 -->
+# Architecture Codemap
+
+Single-module local-first Android app (`app/`, API 24-36, Jetpack Compose, Room DB v7, v3.0 / `versionCode = 33`).
+
+## Data Flow
+
+```text
+SMS Broadcast (SmsReceiver) / Inbox Sync (SmsCatchUpWorker -> SmsReader)
+  -> SmsParser.isCandidateFinancialSms (drops OTPs, personal SMS, and loan-disbursal spam via isPromoOrLoanSpam while allowing real loan EMI debits)
+  -> ExpenseProcessingHelper.processRawSms
+       Opt-in Cloud: OpenRouterCategorizer (when user configures API key, circuit-breaker guarded)
+       On-device AI: AiCoreCategorizer (when OpenRouter is unconfigured or unavailable)
+       Offline fallback: SmsParser + MerchantRuleDao + remembered category (<1 ms offline)
+       Guards: isValidAiAmount (token-grounded) + local refund corroboration and fallback
+  -> ExpenseRepository -> Room (AppDatabase v7)
+  -> ExpenseViewModel (synchronous filterExpensesSync + Dispatchers.Default aggregations) -> Compose UI
+  -> SpendAlertManager / LiveExpenditureNotificationService / WeeklySpendDigestWorker
+```
+
+## Entry Points and Boundaries
+
+- `SpendTrackerApplication.kt`: Initializes Room, `ExpensePreferences`, `ExpenseRepository`, notification channels, and deferred WorkManager schedules.
+- `MainActivity.kt` (`exported=true`): Applies `FLAG_SECURE` and `AppSecurityManager.onAppForegrounded()` before `setContent`; unmounts `Scaffold` and modals when locked.
+- `InternalNotificationRouterActivity.kt` (`exported=false`): Trampoline for notification `PendingIntent`s; signs forwarded intents with a per-process `SecureRandom` token.
+- `SmsReceiver.kt` (`exported=true`, `permission=BROADCAST_SMS`): Groups multi-part PDUs and runs bounded 8.5 s `goAsync()` ingestion.
+- `BootReceiver.kt` (`exported=true`): Restores Live HUD on `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`.
+- `CategoryActionReceiver.kt` (`exported=false`): Handles 1-tap notification category actions and saves merchant rules.
+- `LiveExpenditureNotificationService.kt` (`exported=false`): Renders the ongoing Live HUD via `NotificationRefreshWorker`.
+
+## Core Engines
+
+- `engine/SpendLedger.kt`: Single source of truth for `Net Spend`, refund offsets, blacklist exclusions, and `classifyBudgetPacing`.
+- `engine/RecurringDetectionEngine.kt`: Predicts monthly `RecurringCommitment` rows from manually flagged transactions.
+- `util/InstrumentResolver.kt`: Normalizes card/account strings and matches `InstrumentRuleEntity` with safe-regex checks.
+- `util/InputValidation.kt`: Safe amount parsing, surrogate-safe text sanitization, and ReDoS-safe regex validation.

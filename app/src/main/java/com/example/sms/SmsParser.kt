@@ -10,10 +10,29 @@ object SmsParser {
         """\b(otp|one[- ]time\s+password|one[- ]time\s+passcode|verification\s+code|passcode|login\s+code|auth(?:entication)?\s+code|security\s+code|secret\s+code)\b"""
     )
 
-    // Negative keywords: Non-expenditures, OTPs, incoming credits, ads, intimations
+    private val PROMO_LOAN_EXCLUSION_REGEX = Regex(
+        """\b(loan\s+(?:disbursed|approved|sanctioned|offer|limit)|disbursal\s+of|avail\s+(?:now|loan)|get\s+loan|pre-approved|zero\s+processing\s+fee|apply\s+now|congratulations|click\s+here|claim\s+your|cash\s+prize|discount\s+on)\b"""
+    )
+
+    private val CONDITIONAL_LOAN_REGEX = Regex(
+        """\b(personal\s+loan|instant\s+loan|credit\s+line)\b"""
+    )
+
+    private val LOAN_REPAYMENT_CUE_REGEX = Regex(
+        """\b(debited|emi|repayment|auto[- ]?debit|ecs|nach|paid\s+(?:for|towards)|deducted)\b"""
+    )
+
+    private fun isPromoOrLoanSpam(lower: String): Boolean {
+        if (PROMO_LOAN_EXCLUSION_REGEX.containsMatchIn(lower)) return true
+        if (CONDITIONAL_LOAN_REGEX.containsMatchIn(lower) && !LOAN_REPAYMENT_CUE_REGEX.containsMatchIn(lower)) {
+            return true
+        }
+        return false
+    }
+
+    // Negative keywords: Non-expenditures, OTPs, incoming salary/deposit credits
     private val EXCLUSION_PATTERNS = listOf(
         Pattern.compile("(?i)\\b(otp|one time password|verification code|security code|is your code|secret code)\\b"),
-        Pattern.compile("(?i)\\b(pre-approved|apply now|congratulations|click here|claim your|loan offer|discount on|cash prize)\\b"),
         Pattern.compile("(?i)\\b(salary credited|deposited)\\b")
     )
 
@@ -258,14 +277,17 @@ object SmsParser {
             return null
         }
 
-        // Check for exclusions (OTP, loans, pure deposits)
+        val lower = cleanBody.lowercase(Locale.US)
+
+        // Check for exclusions (OTP, promo/loan spam, pure deposits)
+        if (isPromoOrLoanSpam(lower)) {
+            return null
+        }
         for (pattern in EXCLUSION_PATTERNS) {
             if (pattern.matcher(cleanBody).find()) {
                 return null
             }
         }
-
-        val lower = cleanBody.lowercase(Locale.US)
 
         // 1. Check for Credit Reversal & Refund (only confirmed settled refunds)
         val isRefund = !isRefundIntimationOrPending(cleanBody) &&
@@ -640,9 +662,9 @@ object SmsParser {
         val clean = smsBody.trim()
         if (clean.length < 10) return false
 
-        // Unconditionally exclude OTPs, passcodes, and verification/login codes
+        // Unconditionally exclude OTPs, passcodes, verification/login codes, and promotional loan disbursal spam
         val lower = clean.lowercase(Locale.US)
-        if (OTP_EXCLUSION_REGEX.containsMatchIn(lower)) {
+        if (OTP_EXCLUSION_REGEX.containsMatchIn(lower) || isPromoOrLoanSpam(lower)) {
             return false
         }
 

@@ -5,6 +5,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.util.Locale
 
+@androidx.compose.runtime.Immutable
 @Entity(
     tableName = "instrument_rules",
     indices = [Index(value = ["last4"])]

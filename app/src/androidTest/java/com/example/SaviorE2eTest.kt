@@ -30,7 +30,6 @@ import com.example.ui.components.DailyBurnDownChart
 import com.example.ui.components.DuplicateSpendResolutionSheet
 import com.example.ui.components.InstrumentEditorSheet
 import com.example.ui.components.InstrumentLiquidityCard
-import com.example.ui.components.LedgerDateSheet
 import com.example.ui.components.ManualAddExpenseDialog
 import com.example.ui.components.MerchantDetailSheet
 import com.example.ui.components.RecurringCommitmentsSheet
@@ -256,22 +255,38 @@ class SaviorE2eTest {
             timestamp = now - 60_000L
         )
         val groups = groupExpensesByDate(listOf(tx1, tx2)) { false }
+        val flatEntries = com.example.ui.components.flattenLedgerGroups(groups)
         var assignedId = -1L
 
         composeRule.setContent {
             MyApplicationTheme {
-                LedgerDateSheet(
-                    group = groups.first(),
-                    currency = "₹"
-                ) { expense ->
-                    TransactionItemCard(
-                        expense = expense,
-                        currency = "₹",
-                        actions = TransactionCardActions(
-                            onAssignCategory = { assignedId = it.id }
-                        ),
-                        inGroupedSheet = true
-                    )
+                androidx.compose.foundation.layout.Column {
+                    flatEntries.forEach { entry ->
+                        when (entry) {
+                            is com.example.ui.components.LedgerFlatEntry.Header -> {
+                                com.example.ui.components.LedgerDateHeader(
+                                    label = entry.label,
+                                    netSpend = entry.netSpend,
+                                    currency = "₹"
+                                )
+                            }
+                            is com.example.ui.components.LedgerFlatEntry.RowItem -> {
+                                com.example.ui.components.LedgerGroupedRow(
+                                    isFirstInGroup = entry.isFirstInGroup,
+                                    isLastInGroup = entry.isLastInGroup
+                                ) {
+                                    TransactionItemCard(
+                                        expense = entry.expense,
+                                        currency = "₹",
+                                        actions = TransactionCardActions(
+                                            onAssignCategory = { assignedId = it.id }
+                                        ),
+                                        inGroupedSheet = true
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

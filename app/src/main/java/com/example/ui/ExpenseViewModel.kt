@@ -291,40 +291,68 @@ class ExpenseViewModel(
         FilterCriteria(f, q, c, a, r)
     }
 
-    val filteredExpenses: StateFlow<List<ExpenseEntity>> = _isGlobalSearch
-        .flatMapLatest { isGlobal ->
-            if (isGlobal) allExpenses else currentMonthExpenses
+    internal fun filterExpensesSync(
+        expenses: List<ExpenseEntity>,
+        filter: ExpenseFilter,
+        query: String,
+        categoryFilter: String?,
+        amountRange: AmountRange,
+        onlyRecurring: Boolean
+    ): List<ExpenseEntity> {
+        if (expenses.isEmpty()) return emptyList()
+        val hasQuery = query.isNotBlank()
+        val queryHasDigit = hasQuery && query.any { it.isDigit() }
+        if (filter == ExpenseFilter.ALL &&
+            !hasQuery &&
+            categoryFilter == null &&
+            amountRange == AmountRange.ALL &&
+            !onlyRecurring
+        ) {
+            return expenses
         }
-        .combine(filterCriteria) { expenses, criteria ->
-        expenses.filter { item ->
-            val matchesFilter = when (criteria.filter) {
+        return expenses.filter { item ->
+            val matchesFilter = when (filter) {
                 ExpenseFilter.ALL -> true
                 ExpenseFilter.SPENDS -> isMerchantSpend(item)
                 ExpenseFilter.TRANSFERS -> isTransfer(item)
                 ExpenseFilter.CREDIT_CARDS -> isCreditCard(item)
                 ExpenseFilter.SELF -> isSelf(item)
             }
-            val matchesQuery = if (criteria.query.isBlank()) true else {
-                item.merchantOrRecipient.contains(criteria.query, ignoreCase = true) ||
-                        item.accountInfo.contains(criteria.query, ignoreCase = true) ||
-                        item.category.contains(criteria.query, ignoreCase = true) ||
-                        item.rawBody.contains(criteria.query, ignoreCase = true) ||
-                        item.amount.toString().contains(criteria.query) ||
-                        item.monthKey.contains(criteria.query, ignoreCase = true)
-            }
-            val matchesCategory = criteria.categoryFilter == null || item.category.equals(criteria.categoryFilter, ignoreCase = true)
-            val matchesAmount = when (criteria.amountRange) {
+            if (!matchesFilter) return@filter false
+            if (onlyRecurring && !item.isRecurring) return@filter false
+            if (categoryFilter != null && !item.category.equals(categoryFilter, ignoreCase = true)) return@filter false
+            val matchesAmount = when (amountRange) {
                 AmountRange.ALL -> true
                 AmountRange.UNDER_500 -> item.amount < 500.0
                 AmountRange.MID_500_2000 -> item.amount in 500.0..2000.0
                 AmountRange.OVER_2000 -> item.amount > 2000.0
             }
-            val matchesRecurring = !criteria.onlyRecurring || item.isRecurring
-
-            matchesFilter && matchesQuery && matchesCategory && matchesAmount && matchesRecurring
+            if (!matchesAmount) return@filter false
+            if (!hasQuery) return@filter true
+            item.merchantOrRecipient.contains(query, ignoreCase = true) ||
+                item.accountInfo.contains(query, ignoreCase = true) ||
+                item.category.contains(query, ignoreCase = true) ||
+                item.rawBody.contains(query, ignoreCase = true) ||
+                (queryHasDigit && item.amount.toString().contains(query)) ||
+                item.monthKey.contains(query, ignoreCase = true)
         }
     }
-        .flowOn(Dispatchers.Default)
+
+    // Runs without Dispatchers.Default thread-hop so filter chip taps update on the exact same 120Hz frame
+    val filteredExpenses: StateFlow<List<ExpenseEntity>> = _isGlobalSearch
+        .flatMapLatest { isGlobal ->
+            if (isGlobal) allExpenses else currentMonthExpenses
+        }
+        .combine(filterCriteria) { expenses, criteria ->
+            filterExpensesSync(
+                expenses = expenses,
+                filter = criteria.filter,
+                query = criteria.query,
+                categoryFilter = criteria.categoryFilter,
+                amountRange = criteria.amountRange,
+                onlyRecurring = criteria.onlyRecurring
+            )
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -812,6 +840,7 @@ class ExpenseViewModel(
             repository.updateIsExcluded(id, isExcluded)
             val msg = if (isExcluded) "Transaction excluded from spend." else "Transaction included in spend."
             _syncFeedback.value = msg
+            LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
         }
     }
 

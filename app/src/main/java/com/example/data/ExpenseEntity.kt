@@ -10,6 +10,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@androidx.compose.runtime.Immutable
 @Entity(
     tableName = "expenses",
     indices = [
@@ -71,19 +72,23 @@ data class ExpenseEntity(
         get() = !isExcluded && !isRefundOrReversal && !isSelfTransfer && !isCreditCardBill
 
     companion object {
+        private val monthDisplayCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
         fun formatMonthKey(epochMillis: Long): String {
             val sdf = SimpleDateFormat("yyyy-MM", Locale.US)
             return sdf.format(Date(epochMillis))
         }
 
         fun formatMonthDisplay(monthKey: String): String {
-            return try {
-                val parser = SimpleDateFormat("yyyy-MM", Locale.US)
-                val formatter = SimpleDateFormat("MMMM yyyy", Locale.US)
-                val date = parser.parse(monthKey)
-                if (date != null) formatter.format(date) else monthKey
-            } catch (e: Exception) {
-                monthKey
+            return monthDisplayCache.computeIfAbsent(monthKey) { key ->
+                try {
+                    val parser = SimpleDateFormat("yyyy-MM", Locale.US)
+                    val formatter = SimpleDateFormat("MMMM yyyy", Locale.US)
+                    val date = parser.parse(key)
+                    if (date != null) formatter.format(date) else key
+                } catch (e: Exception) {
+                    key
+                }
             }
         }
     }

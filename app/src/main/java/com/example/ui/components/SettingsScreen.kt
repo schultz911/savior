@@ -990,7 +990,7 @@ internal fun SettingsNavRow(
                 }
                 val fg = when {
                     trailingBadgeWarning -> SavioGoldNotes
-                    trailingBadgePositive -> SavioEmerald
+                    trailingBadgePositive -> com.example.ui.theme.SavioAccentText
                     else -> SavioSlateBody
                 }
                 Surface(
