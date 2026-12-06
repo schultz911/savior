@@ -17,7 +17,7 @@ import java.util.Locale
         Index(value = ["monthKey"]),
         Index(value = ["timestamp"]),
         Index(value = ["smsId"]),
-        Index(value = ["sender", "timestamp", "amount"], unique = true)
+        Index(value = ["sender", "timestamp", "amount", "smsId"], unique = true)
     ]
 )
 @TypeConverters(ExpenseTypeConverter::class)
@@ -44,8 +44,14 @@ data class ExpenseEntity(
     @ColumnInfo(name = "isExcluded", defaultValue = "0")
     val isExcluded: Boolean = false,
     @ColumnInfo(name = "originalMerchant", defaultValue = "")
-    val originalMerchant: String = ""
+    val originalMerchant: String = "",
+    val sourceAmount: Double? = null,
+    val sourceCurrency: String? = null,
+    val sourceRefundedAmount: Double? = null
 ) {
+    val isConversionPending: Boolean
+        get() = amount == 0.0 && (sourceAmount ?: 0.0) > 0.0
+
     val netAmount: Double
         get() = (amount - refundedAmount).coerceAtLeast(0.0)
 

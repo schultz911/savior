@@ -414,6 +414,7 @@ fun SpendTrackerScreen(
                         )
                         if (res.isSuccess) {
                             viewModel.refreshPreferencesFromStore()
+                            app.refreshDisplayAmounts()
                             if (app.preferences.isPersistentNotificationEnabled) {
                                 LiveExpenditureNotificationService.updateLiveExpenditure(app)
                             }
@@ -950,6 +951,7 @@ fun SpendTrackerScreen(
                                 )
                                 if (res.isSuccess) {
                                     viewModel.refreshPreferencesFromStore()
+                                    app.refreshDisplayAmounts()
                                     if (app.preferences.isPersistentNotificationEnabled) {
                                         LiveExpenditureNotificationService.updateLiveExpenditure(app)
                                     }
@@ -1674,7 +1676,7 @@ fun SpendTrackerScreen(
             },
             text = {
                 Text(
-                    text = "This will replace transactions imported from this month’s SMS inbox. Earlier months and manual entries will be kept.\n\nDo you wish to proceed?",
+                    text = "This will replace transactions imported from this month’s SMS inbox. Earlier months, manual entries, and recorded refunds will be kept.\n\nDo you wish to proceed?",
                     style = MaterialTheme.typography.bodyMedium,
                     color = SavioSlateMuted
                 )

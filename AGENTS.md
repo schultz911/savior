@@ -3,7 +3,7 @@
 Historical optimization and sanitization logs (114 KB) are archived in [docs/OPTIMIZATION_LOG.md](docs/OPTIMIZATION_LOG.md).
 
 ## Source-of-truth docs
-- Product and constraints: [PRODUCT.md](PRODUCT.md) (local-first Android personal finance tracker, API 24 to 36, Jetpack Compose, Material 3, Room DB v7, AES-256-GCM `.savior` vault, no cloud lock-in).
+- Product and constraints: [PRODUCT.md](PRODUCT.md) (local-first Android personal finance tracker, API 24 to 36, Jetpack Compose, Material 3, Room DB v8, AES-256-GCM `.savior` vault, no cloud lock-in).
 - Domain vocabulary and decisions: [GLOSSARY.md](GLOSSARY.md) (canonical terms for `Transaction`, `Spend`, `Net Spend`, `Instrument`, `Vault`, `Local Snapshot`) and [docs/adr/](docs/adr/).
 - Design system and tokens: [DESIGN.md](DESIGN.md) (Banknote Forest Split Light `#0D3B2E` + `#FAF9F5` and Deep Forest-Charcoal Dark `#0A1410` + `#12211B` via `LocalSavioColors`, `Host Grotesk`, `tnum` tabular numerals, Flat-By-Default, Action-Sheet Stack, Icon-Free Ledger Ticker notifications).
 - Theme tokens: `app/src/main/java/com/example/ui/theme/Color.kt`, `Type.kt`, `Theme.kt`.

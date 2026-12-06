@@ -24,12 +24,13 @@ class SmsCatchUpWorker(
     override suspend fun doWork(): Result {
         Log.d(TAG, "SmsCatchUpWorker running background sync check...")
         try {
+            val app = applicationContext as? SpendTrackerApplication ?: return Result.success()
+            app.exchangeRates.refresh(app.database.expenseDao(), app.preferences)
             if (!SmsReader.hasReadSmsPermission(applicationContext)) {
                 Log.d(TAG, "SmsCatchUpWorker: SMS permissions not granted, skipping.")
                 return Result.success()
             }
 
-            val app = applicationContext as? SpendTrackerApplication ?: return Result.success()
             val insertedCount = app.repository.syncInbox()
             Log.d(TAG, "SmsCatchUpWorker completed. Ingested $insertedCount missed messages.")
             return Result.success()

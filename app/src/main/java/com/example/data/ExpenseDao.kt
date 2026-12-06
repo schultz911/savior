@@ -24,6 +24,20 @@ interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE monthKey = :monthKey ORDER BY timestamp DESC")
     suspend fun getExpensesForMonthSync(monthKey: String): List<ExpenseEntity>
 
+    @Query("SELECT * FROM expenses WHERE currency != :displayCurrency OR (amount = 0 AND sourceAmount > 0) OR (sourceCurrency IS NULL AND smsId > 0)")
+    suspend fun getExpensesNeedingConversion(displayCurrency: String): List<ExpenseEntity>
+
+    @Query("""
+        UPDATE expenses SET currency = :newCurrency, amount = :newAmount, refundedAmount = :newRefund,
+            sourceAmount = :sourceAmount, sourceCurrency = :sourceCurrency, sourceRefundedAmount = :sourceRefund
+        WHERE id = :id AND currency = :previousCurrency AND amount = :previousAmount AND refundedAmount = :previousRefund
+    """)
+    suspend fun updateConversion(
+        id: Long, previousCurrency: String, previousAmount: Double, previousRefund: Double,
+        newCurrency: String, newAmount: Double, newRefund: Double,
+        sourceAmount: Double, sourceCurrency: String, sourceRefund: Double
+    )
+
     @Query("SELECT DISTINCT monthKey FROM expenses ORDER BY monthKey DESC")
     fun getAllMonthKeys(): Flow<List<String>>
 
@@ -61,48 +75,68 @@ interface ExpenseDao {
         SELECT * FROM expenses 
         WHERE timestamp >= :minTimestamp 
         AND timestamp <= :maxTimestamp 
-        AND isReversal = 0 AND isExcluded = 0 AND amount - refundedAmount >= :amount 
+        AND isReversal = 0 AND isExcluded = 0 AND COALESCE(sourceAmount, amount) - COALESCE(sourceRefundedAmount, refundedAmount) >= :amount
         AND LOWER(category) NOT IN ('refund', 'reimbursement', 'self', 'credit card bill')
         AND type != 'SELF'
         AND type != 'CREDIT_CARD'
+        AND (:currencies IS NULL OR INSTR(:currencies, '|' || UPPER(COALESCE(sourceCurrency, currency)) || '|') > 0)
         AND (LENGTH(:merchantKeyword) >= 2 AND (
             LOWER(merchantOrRecipient) LIKE '%' || LOWER(:merchantKeyword) || '%'
             OR LOWER(:merchantKeyword) LIKE '%' || LOWER(merchantOrRecipient) || '%'
         ))
         ORDER BY 
-        CASE WHEN ABS(amount - :amount) < 0.01 THEN 0 ELSE 1 END,
+        CASE WHEN ABS(COALESCE(sourceAmount, amount) - :amount) < 0.01 THEN 0 ELSE 1 END,
         timestamp DESC 
-        LIMIT 1
+        LIMIT 2
     """)
-    suspend fun findMatchingDebitByMerchant(
+    suspend fun getRefundCandidatesByMerchant(
         merchantKeyword: String,
         amount: Double,
         minTimestamp: Long,
-        maxTimestamp: Long
-    ): ExpenseEntity?
+        maxTimestamp: Long,
+        currencies: String?
+    ): List<ExpenseEntity>
 
     @Query("""
         SELECT * FROM expenses 
         WHERE timestamp >= :minTimestamp 
           AND timestamp <= :maxTimestamp 
-          AND isReversal = 0 AND isExcluded = 0 AND amount - refundedAmount >= :amount 
+          AND isReversal = 0 AND isExcluded = 0 AND COALESCE(sourceAmount, amount) - COALESCE(sourceRefundedAmount, refundedAmount) >= :amount
           AND LOWER(category) NOT IN ('refund', 'reimbursement', 'self', 'credit card bill')
           AND type != 'SELF'
           AND type != 'CREDIT_CARD'
-          AND ABS(amount - :amount) < 0.01
+        AND (:currencies IS NULL OR INSTR(:currencies, '|' || UPPER(COALESCE(sourceCurrency, currency)) || '|') > 0)
+          AND ABS(COALESCE(sourceAmount, amount) - :amount) < 0.01
         ORDER BY timestamp DESC 
-        LIMIT 1
+        LIMIT 2
     """)
-    suspend fun findMatchingDebitByAmount(
+    suspend fun getRefundCandidatesByAmount(
         amount: Double,
         minTimestamp: Long,
-        maxTimestamp: Long
-    ): ExpenseEntity?
+        maxTimestamp: Long,
+        currencies: String?
+    ): List<ExpenseEntity>
+
+    suspend fun findMatchingDebitByMerchant(
+        merchantKeyword: String, amount: Double, minTimestamp: Long, maxTimestamp: Long,
+        currencies: String? = null
+    ): ExpenseEntity? {
+        val candidates = getRefundCandidatesByMerchant(merchantKeyword, amount, minTimestamp, maxTimestamp, currencies)
+        val first = candidates.firstOrNull() ?: return null
+        val second = candidates.getOrNull(1) ?: return first
+        val firstExact = kotlin.math.abs((first.sourceAmount ?: first.amount) - amount) < 0.01
+        val secondExact = kotlin.math.abs((second.sourceAmount ?: second.amount) - amount) < 0.01
+        return first.takeIf { firstExact && !secondExact }
+    }
+
+    suspend fun findMatchingDebitByAmount(
+        amount: Double, minTimestamp: Long, maxTimestamp: Long, currencies: String? = null
+    ): ExpenseEntity? = getRefundCandidatesByAmount(amount, minTimestamp, maxTimestamp, currencies).singleOrNull()
 
     @Query("""
         SELECT COUNT(*) > 0 FROM expenses 
         WHERE isReversal = 1 
-          AND ABS(amount - :amount) < 0.01 
+          AND ABS(COALESCE(sourceAmount, amount) - :amount) < 0.01
           AND (
             rawBody = :rawBody AND LENGTH(:rawBody) > 5
             AND timestamp BETWEEN :minTimestamp AND :maxTimestamp
@@ -118,10 +152,10 @@ interface ExpenseDao {
         maxTimestamp: Long
     ): Boolean
 
-    @Query("UPDATE expenses SET refundedAmount = MIN(amount, refundedAmount + :refundAmount) WHERE id = :id")
+    @Query("UPDATE expenses SET refundedAmount = MIN(amount, refundedAmount + CASE WHEN sourceAmount > 0 THEN :refundAmount * amount / sourceAmount ELSE :refundAmount END), sourceRefundedAmount = CASE WHEN sourceAmount IS NULL THEN NULL ELSE MIN(sourceAmount, COALESCE(sourceRefundedAmount, 0) + :refundAmount) END WHERE id = :id")
     suspend fun applyRefund(id: Long, refundAmount: Double)
 
-    @Query("UPDATE expenses SET refundedAmount = :refundAmount WHERE id = :id")
+    @Query("UPDATE expenses SET refundedAmount = :refundAmount, sourceRefundedAmount = CASE WHEN sourceAmount > 0 AND amount > 0 THEN :refundAmount * sourceAmount / amount ELSE sourceRefundedAmount END WHERE id = :id")
     suspend fun setRefundedAmount(id: Long, refundAmount: Double)
 
     @Query("SELECT * FROM expenses WHERE timestamp >= :sinceTimestamp ORDER BY timestamp DESC")
@@ -169,8 +203,8 @@ interface ExpenseDao {
     @Query("DELETE FROM expenses WHERE monthKey = :monthKey")
     suspend fun deleteExpensesForMonth(monthKey: String): Int
 
-    @Query("DELETE FROM expenses WHERE monthKey = :monthKey AND smsId > 0")
-    suspend fun deleteInboxExpensesForMonth(monthKey: String)
+    @Query("DELETE FROM expenses WHERE monthKey = :monthKey AND smsId > 0 AND isReversal = 0 AND COALESCE(sourceRefundedAmount, refundedAmount) = 0 AND LOWER(category) NOT IN ('refund', 'reimbursement')")
+    suspend fun deleteUnsettledInboxExpensesForMonth(monthKey: String)
 
     @Query("DELETE FROM expenses")
     suspend fun clearAll()

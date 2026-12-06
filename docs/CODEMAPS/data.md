@@ -6,7 +6,7 @@ All financial records remain on-device (`android:allowBackup="false"`, full excl
 ## Room Database (`app/src/main/java/com/example/data/AppDatabase.kt`)
 
 - Schema version: `7` (exported JSON at `app/schemas/com.example.data.AppDatabase/7.json`).
-- Migrations: `MIGRATION_1_2` through `MIGRATION_6_7` (fail-loud; no destructive fallback; verified against real SQLite in `ProductionAuditFixesTest`).
+- Migrations: `MIGRATION_1_2` through `MIGRATION_7_8` (fail-loud; no destructive fallback; verified against real SQLite in `ProductionAuditFixesTest`).
 - Entities and DAOs:
   - `ExpenseEntity` (`expenses`, indexed on `smsId`, `timestamp`) -> `ExpenseDao`
   - `MerchantRuleEntity` (`merchant_rules`, unique index on `merchantPattern`) -> `MerchantRuleDao`

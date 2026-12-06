@@ -28,6 +28,22 @@ class QueryReadinessTest {
         } finally { db.close() }
     }
 
+    @Test fun rescanReplacementKeepsHistoryManualRowsAndSettlements() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java).build()
+        try {
+            val dao = db.expenseDao()
+            dao.insertExpenses(listOf(
+                ExpenseEntity(smsId = 1, amount = 100.0, monthKey = "2026-11", timestamp = 1),
+                ExpenseEntity(smsId = 2, amount = 200.0, monthKey = "2026-12", timestamp = 2),
+                ExpenseEntity(amount = 300.0, monthKey = "2026-12", timestamp = 3),
+                ExpenseEntity(smsId = 4, amount = 400.0, refundedAmount = 40.0, monthKey = "2026-12", timestamp = 4),
+                ExpenseEntity(smsId = 5, amount = 40.0, isReversal = true, monthKey = "2026-12", timestamp = 5)
+            ))
+            dao.deleteUnsettledInboxExpensesForMonth("2026-12")
+            assertEquals(setOf(0L, 1L, 4L, 5L), dao.getAllExpensesSync().map { it.smsId }.toSet())
+        } finally { db.close() }
+    }
+
     @Test fun inboxQueryWithoutAProviderFailsRatherThanReturningAnEmptyLedger() {
         val application = ApplicationProvider.getApplicationContext<android.app.Application>()
         org.robolectric.Shadows.shadowOf(application).grantPermissions(android.Manifest.permission.READ_SMS)

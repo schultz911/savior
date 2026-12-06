@@ -435,11 +435,15 @@ class ExpenseRepository(
             val insertedCount = if (replaceCurrentMonth) {
                 val app = context.applicationContext as com.example.SpendTrackerApplication
                 app.database.withTransaction {
-                    expenseDao.deleteInboxExpensesForMonth(ExpenseEntity.formatMonthKey(scanStartedAt))
+                    // Existing refunds may already adjust a purchase from a different month.
+                    expenseDao.deleteUnsettledInboxExpensesForMonth(ExpenseEntity.formatMonthKey(scanStartedAt))
                     importMessages()
                 }
             } else importMessages()
             preferences.lastSyncTimestamp = scanStartedAt
+            if (insertedCount > 0) {
+                (context.applicationContext as? com.example.SpendTrackerApplication)?.refreshDisplayAmounts()
+            }
             if ((insertedCount > 0 || replaceCurrentMonth) && preferences.isPersistentNotificationEnabled) {
                 LiveExpenditureNotificationService.updateLiveExpenditure(context)
             }

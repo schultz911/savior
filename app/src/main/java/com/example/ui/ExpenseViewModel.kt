@@ -974,6 +974,7 @@ class ExpenseViewModel(
     fun updateCurrency(currency: String) {
         preferences.currency = currency
         _currency.value = currency
+        (getApplication<Application>() as? com.example.SpendTrackerApplication)?.refreshDisplayAmounts()
         val context = getApplication<Application>().applicationContext
         if (_isPersistentNotificationEnabled.value) {
             LiveExpenditureNotificationService.updateLiveExpenditure(context)

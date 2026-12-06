@@ -104,6 +104,9 @@ object ExcelExportHelper {
                     w.write("""    <Cell><Data ss:Type="String">Month Key</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Sender</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Raw SMS</Data></Cell>"""); w.newLine()
+                    w.write("""    <Cell><Data ss:Type="String">Original Amount</Data></Cell>"""); w.newLine()
+                    w.write("""    <Cell><Data ss:Type="String">Original Currency</Data></Cell>"""); w.newLine()
+                    w.write("""    <Cell><Data ss:Type="String">Conversion Status</Data></Cell>"""); w.newLine()
                     w.write("""   </Row>"""); w.newLine()
 
                     // Rows — streamed one at a time, never buffered in memory
@@ -128,12 +131,21 @@ object ExcelExportHelper {
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanMerchant</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanType</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanCategory</Data></Cell>"""); w.newLine()
-                        w.write("""    <Cell ss:StyleID="Amount"><Data ss:Type="Number">${String.format(Locale.US, "%.2f", item.amount)}</Data></Cell>"""); w.newLine()
+                        if (item.isConversionPending) {
+                            w.write("<Cell/>")
+                        } else {
+                            w.write("""    <Cell ss:StyleID="Amount"><Data ss:Type="Number">${String.format(Locale.US, "%.2f", item.amount)}</Data></Cell>""")
+                        }
+                        w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanCurrency</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanAccount</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanMonthKey</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanSender</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanBody</Data></Cell>"""); w.newLine()
+                        w.write("""    <Cell ss:StyleID="Amount"><Data ss:Type="Number">${String.format(Locale.US, "%.2f", item.sourceAmount ?: item.amount)}</Data></Cell>"""); w.newLine()
+                        w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">${sanitizeCellText(item.sourceCurrency ?: item.currency)}</Data></Cell>"""); w.newLine()
+                        if (item.isConversionPending) w.write("""    <Cell><Data ss:Type="String">Pending</Data></Cell>""")
+                        w.newLine()
                         w.write("""   </Row>"""); w.newLine()
                     }
 

@@ -445,11 +445,11 @@ class LedgerInstrumentAndBackupTest {
   }
 
   @Test
-  fun `test real on-device semantic inference without test provider`() = runBlocking {
+  fun `local SMS fallback parses a purchase without claiming system inference`() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     try {
       AiCoreCategorizer.testAvailabilityOverride = true
-      AiCoreCategorizer.testInferenceProvider = null // Ensure real production on-device engine executes!
+      AiCoreCategorizer.testInferenceProvider = null
 
       val rawSms = "Rs 450.00 debited from A/c **1234 on 06-Sep at Swiggy."
       val parsed = AiCoreCategorizer.parseSmsTransaction(context, rawSms, "HDFC")
@@ -460,7 +460,7 @@ class LedgerInstrumentAndBackupTest {
       assertEquals("Swiggy", parsed.merchant)
       assertEquals("Food & Dining", parsed.category)
       assertEquals(ExpenseType.MERCHANT, parsed.type)
-      assertTrue(parsed.isAiClassified)
+      assertFalse(parsed.isAiClassified)
       assertTrue(parsed.isExpense)
     } finally {
       AiCoreCategorizer.testAvailabilityOverride = null

@@ -18,7 +18,7 @@ import org.robolectric.RuntimeEnvironment
 class ProductionAuditFixesTest {
 
     @Test
-    fun roomMigrations1Through7ExecuteCleanlyOnRealSqliteAndPreserveRows() {
+    fun roomMigrations1Through8ExecuteCleanlyOnRealSqliteAndPreserveRows() {
         val context = RuntimeEnvironment.getApplication()
         val dbName = "migration_verify_test_${System.nanoTime()}.db"
         val config = SupportSQLiteOpenHelper.Configuration.builder(context)
@@ -70,7 +70,8 @@ class ProductionAuditFixesTest {
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
-                AppDatabase.MIGRATION_6_7
+                AppDatabase.MIGRATION_6_7,
+                AppDatabase.MIGRATION_7_8
             )
             for (migration in migrations) {
                 migration.migrate(db)

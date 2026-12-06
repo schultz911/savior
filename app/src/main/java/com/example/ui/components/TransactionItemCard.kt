@@ -452,7 +452,9 @@ fun TransactionItemCard(
     val numberFormatter = sharedTransactionNumberFormatter
     val effectiveCurrency = if (currency.isNotBlank()) currency else expense.currency
     val isCreditReversal = expense.isRefundOrReversal
-    val formattedAmount = if (isCreditReversal) {
+    val formattedAmount = if (expense.isConversionPending) {
+        "${expense.sourceCurrency}${numberFormatter.format(expense.sourceAmount ?: 0.0)} · Conversion pending"
+    } else if (isCreditReversal) {
         "+${effectiveCurrency}${numberFormatter.format(expense.amount)}"
     } else {
         "-${effectiveCurrency}${numberFormatter.format(expense.amount)}"

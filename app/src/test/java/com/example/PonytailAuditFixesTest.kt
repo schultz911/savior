@@ -199,10 +199,13 @@ class PonytailAuditFixesTest {
                 rawText = sms,
                 sender = "HDFC-CARD",
                 timestamp = System.currentTimeMillis(),
-                smsId = 9001L
+                smsId = 9001L,
+                isBatchSync = true
             )
             assertNotNull("USD SMS must not be dropped when AICore is enabled", entity)
-            assertEquals(20.0, entity!!.amount, 0.01)
+            assertEquals(20.0, entity!!.sourceAmount ?: 0.0, 0.01)
+            assertEquals("$", entity.sourceCurrency)
+            assertTrue(entity.isConversionPending)
         } finally {
             AiCoreCategorizer.testAvailabilityOverride = null
             AiCoreCategorizer.testInferenceProvider = null

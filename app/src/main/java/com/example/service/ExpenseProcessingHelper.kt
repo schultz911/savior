@@ -269,18 +269,24 @@ object ExpenseProcessingHelper {
 
             val hasSpecificMerchant = SmsParser.isSpecificMerchant(parsed.title)
 
+            val sourceCode = com.example.data.ExchangeRates.code(parsed.currency)
+            val sourceLabels = listOf(parsed.currency.uppercase(Locale.US), sourceCode, prefs.currency)
+                .filter { it.isNotEmpty() && com.example.data.ExchangeRates.code(it) == sourceCode }
+                .joinToString("|", "|", "|")
             val matching: ExpenseEntity? = if (hasSpecificMerchant) {
                 dao.findMatchingDebitByMerchant(
                     merchantKeyword = parsed.title.trim(),
                     amount = parsed.amount,
                     minTimestamp = minTimestamp,
-                    maxTimestamp = maxTimestamp
+                    maxTimestamp = maxTimestamp,
+                    currencies = sourceLabels
                 )
             } else {
                 dao.findMatchingDebitByAmount(
                     amount = parsed.amount,
                     minTimestamp = minTimestamp,
-                    maxTimestamp = maxTimestamp
+                    maxTimestamp = maxTimestamp,
+                    currencies = sourceLabels
                 )
             }
 
@@ -314,10 +320,10 @@ object ExpenseProcessingHelper {
             Log.d(TAG, "Recording refund transaction of ${parsed.amount} from '$effectiveMerchant'")
             // When a matching debit is found, its refundedAmount is already reduced via applyRefund(),
             // so mark the settled refund trail row excluded to avoid subtracting the refund twice.
-            val refundEntity = ExpenseEntity(
+            val refundEntity = app.exchangeRates.withCachedRate(ExpenseEntity(
                 smsId = smsId,
                 amount = parsed.amount,
-                currency = preferredCurrency,
+                currency = parsed.currency,
                 type = effectiveType,
                 merchantOrRecipient = effectiveMerchant,
                 originalMerchant = refundOriginal,
@@ -329,7 +335,7 @@ object ExpenseProcessingHelper {
                 refundedAmount = 0.0,
                 isReversal = true,
                 isExcluded = (matching != null)
-            )
+            ), preferredCurrency)
             val id = dao.insertExpense(refundEntity)
             if (id <= 0L) {
                 Log.d(TAG, "Duplicate refund ignored by Room unique index, skipping applyRefund.")
@@ -343,6 +349,7 @@ object ExpenseProcessingHelper {
             refundEntity.copy(id = id)
         } ?: return@withContext null
 
+        if (!isBatchSync && resultExpense.isConversionPending) app.refreshDisplayAmounts()
         if (!isBatchSync && prefs.isPersistentNotificationEnabled) {
             LiveExpenditureNotificationService.updateLiveExpenditure(context)
         }
@@ -542,10 +549,10 @@ object ExpenseProcessingHelper {
         )
         val finalAccountInfo = matchedInstrumentRule?.canonicalName ?: parsed.accountInfo
 
-        val entity = ExpenseEntity(
+        val entity = app.exchangeRates.withCachedRate(ExpenseEntity(
             smsId = smsId,
             amount = parsed.amount,
-            currency = preferredCurrency,
+            currency = parsed.currency,
             type = resolvedType,
             merchantOrRecipient = effectiveMerchant,
             originalMerchant = firstParsedMerchant,
@@ -554,17 +561,24 @@ object ExpenseProcessingHelper {
             rawBody = parsed.rawText,
             sender = sender,
             timestamp = timestamp
-        )
+        ), preferredCurrency)
 
-        val insertedId = dao.insertExpense(entity)
+        val insertedId = app.database.withTransaction {
+            if (smsId > 0 && dao.existsBySmsId(smsId)) return@withTransaction -1L
+            if (parsed.rawText.length > 10 && dao.existsByRawBody(
+                    parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId
+                )) return@withTransaction -1L
+            dao.insertExpense(entity)
+        }
         if (insertedId <= 0L) {
             Log.d(TAG, "Duplicate expense ignored by Room unique index, skipping alerts.")
             return@withContext null
         }
         val insertedExpense = entity.copy(id = insertedId)
+        if (!isBatchSync && insertedExpense.isConversionPending) app.refreshDisplayAmounts()
 
         // Real-time alerts and guardrail checks (suppressed during batch sync to prevent notification storms & redundant I/O)
-        if (!isBatchSync) {
+        if (!isBatchSync && !insertedExpense.isConversionPending) {
             val isUnknownTransfer = SmsParser.isUnknownAccountTransfer(insertedExpense)
 
             // 1. Unknown-account transfer alert (takes precedence over generic unrecognized spend)

@@ -7,7 +7,7 @@ Local-first SMS expense tracker for Android.
 [![Platform](https://img.shields.io/badge/Platform-Android_7.0+_(API_24--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Room](https://img.shields.io/badge/Room_DB-v7_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
+[![Room](https://img.shields.io/badge/Room_DB-v8_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Tests](https://img.shields.io/badge/Tests-147_Unit_+_26_E2E_Passed-brightgreen)](#building-and-testing)
@@ -89,7 +89,7 @@ All notifications use an icon-free Ledger Ticker layout: no right-side large ico
 - Biometric app lock via `BiometricPrompt` (Fingerprint, Face Unlock, or Device PIN/Pattern) with configurable timeouts (Immediate, 30s, 1m, 5m).
 - Portable `.savior` backup vaults compressed with GZIP and encrypted with AES-256-GCM using `SAV2` PBKDF2-HMAC-SHA256 key derivation (120,000 iterations, with `SAV1` backward-compatible restore). Exports require a passphrase of at least 8 characters; restores verify magic headers, payload bounds, and authentication tags.
 - Off-main-thread multi-tab Excel export (`.xls`) shared via Android `FileProvider`.
-- No analytics SDKs, no ads, `allowBackup="false"`, and no network calls unless you configure an OpenRouter API key.
+- No analytics SDKs, no ads, and `allowBackup="false"`. When conversion is needed, Savior requests public [Frankfurter reference rates](https://frankfurter.dev/) using only the currency pair and transaction date. Foreign amounts stay pending until a rate is available. OpenRouter requires an API key.
 
 ## Architecture
 
@@ -114,7 +114,7 @@ graph TD
 
     subgraph DataLayer ["3. STORAGE & SECURITY"]
         Rules --> Repo
-        Repo --> RoomDB[(Room SQLite DB v7)]
+        Repo --> RoomDB[(Room SQLite DB v8)]
         Repo --> Prefs[ExpensePreferences]
         RoomDB -. Keystore .- SnapSec[SnapshotSecretStore]
         RoomDB -. Backup/Restore .- Vault[AES-256-GCM Backup Vault]
@@ -156,7 +156,7 @@ Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during bat
 ├─────────────────────────────────────────────────────────────┤
 │   [ Biometric Lock Screen: Fingerprint / Face / PIN ]       │
 ├─────────────────────────────────────────────────────────────┤
-│   Room Database (v7)  │   Device Snapshot Secret            │
+│   Room Database (v8)  │   Device Snapshot Secret            │
 │   (SQLite on Flash)   │   (Android Keystore Hardware Key)   │
 ├───────────────────────┴─────────────────────────────────────┤
 │   Encrypted Vault Export:                                   │
@@ -179,7 +179,7 @@ savior/
 ├── .github/workflows/release.yml          # Tag-triggered signed GitHub Release + SHA256SUMS
 ├── .githooks/pre-commit                   # Local Zero-Hex, Zero-Emoji, and link guardrails
 ├── app/
-│   ├── schemas/                           # Exported Room DB schemas (v7)
+│   ├── schemas/                           # Exported Room DB schemas (v8)
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── AndroidManifest.xml        # Permissions, services, receivers, queries
@@ -188,7 +188,7 @@ savior/
 │   │   │   │   ├── InternalNotificationRouterActivity.kt # Non-exported notification trampoline
 │   │   │   │   ├── SpendTrackerApplication.kt # App lifecycle and WorkManager setup
 │   │   │   │   ├── ai/                    # AICore, OpenRouter client/categorizer, session guard
-│   │   │   │   ├── data/                  # Room v7 DB, entities, DAOs, repository, prefs
+│   │   │   │   ├── data/                  # Room v8 DB, entities, DAOs, repository, prefs
 │   │   │   │   ├── engine/                # SpendLedger and RecurringDetectionEngine
 │   │   │   │   ├── receiver/              # BootReceiver, CategoryActionReceiver, SmsReceiver
 │   │   │   │   ├── security/              # AppSecurityManager and SnapshotSecretStore

@@ -1,0 +1,130 @@
+package com.example.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import java.io.IOException
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+internal class ExchangeRates(context: Context) {
+    private val cache = context.getSharedPreferences("reference_exchange_rates", Context.MODE_PRIVATE)
+    private val refreshMutex = Mutex()
+    private val client = OkHttpClient.Builder().callTimeout(4, TimeUnit.SECONDS).build()
+
+    fun withCachedRate(expense: ExpenseEntity, displayCurrency: String): ExpenseEntity {
+        val from = code(expense.sourceCurrency ?: expense.currency)
+        val to = code(displayCurrency)
+        val rate = if (from == to) 1.0 else cachedRate(key(expense.timestamp, from, to))
+        return project(expense, displayCurrency, rate)
+    }
+
+    suspend fun refresh(dao: ExpenseDao, preferences: ExpensePreferences) = withContext(Dispatchers.IO) {
+        refreshMutex.withLock {
+            val target = preferences.currency
+            val quote = code(target)
+            val attempts = mutableMapOf<String, Double?>()
+            for (expense in dao.getExpensesNeedingConversion(target)) {
+                if (preferences.currency != target) break
+                // Older builds stored the parsed number under the display label.
+                val legacySource = if (expense.sourceCurrency == null && expense.smsId > 0) {
+                    com.example.sms.SmsParser.parse(expense.rawBody, expense.sender)?.takeIf {
+                        kotlin.math.abs(it.amount - expense.amount) < 0.00000001 && code(it.currency).isNotEmpty()
+                    }?.currency
+                } else null
+                val original = if (legacySource == null) expense else expense.copy(sourceCurrency = legacySource)
+                val base = code(original.sourceCurrency ?: original.currency)
+                val cacheKey = key(expense.timestamp, base, quote)
+                val rate = if (base == quote) 1.0 else {
+                    cachedRate(cacheKey) ?: if (attempts.containsKey(cacheKey)) {
+                        attempts[cacheKey]
+                    } else {
+                        val date = cacheKey.substringBefore('/')
+                        fetch(base, quote, date).also { attempts[cacheKey] = it }
+                    }
+                }
+                val converted = project(original, target, rate)
+                if (converted != expense && preferences.currency == target) {
+                    dao.updateConversion(
+                        expense.id, expense.currency, expense.amount, expense.refundedAmount,
+                        target, converted.amount, converted.refundedAmount,
+                        checkNotNull(converted.sourceAmount), checkNotNull(converted.sourceCurrency),
+                        checkNotNull(converted.sourceRefundedAmount)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun fetch(base: String, quote: String, date: String): Double? {
+        if (base.length != 3 || quote.length != 3) return null
+        val request = Request.Builder()
+            .url("https://api.frankfurter.dev/v2/rates?base=$base&quotes=$quote&date=$date")
+            .build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val json = JSONArray(response.body?.string() ?: return null).optJSONObject(0) ?: return null
+                if (json.optString("base") != base || json.optString("quote") != quote) return null
+                json.optDouble("rate").takeIf { it.isFinite() && it > 0.0 }?.also { rate ->
+                    cache.edit().putLong("$date/$base/$quote", rate.toBits()).apply()
+                }
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: org.json.JSONException) {
+            null
+        }
+    }
+
+    private fun cachedRate(key: String): Double? =
+        Double.fromBits(cache.getLong(key, 0L)).takeIf { it.isFinite() && it > 0.0 }
+
+    private fun key(timestamp: Long, base: String, quote: String): String {
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestamp))
+        return "$day/$base/$quote"
+    }
+
+    companion object {
+        fun code(label: String): String = when (label.trim()) {
+            "₹", "Rs", "Rs." -> "INR"
+            "$", "US$" -> "USD"
+            "€" -> "EUR"
+            "£" -> "GBP"
+            "CA$" -> "CAD"
+            "AU$" -> "AUD"
+            "¥" -> "JPY"
+            else -> label.trim().uppercase(Locale.US).takeIf {
+                it.length == 3 && it.all { letter -> letter in 'A'..'Z' }
+            }.orEmpty()
+        }
+
+        fun project(expense: ExpenseEntity, displayCurrency: String, rate: Double?): ExpenseEntity {
+            val sourceAmount = expense.sourceAmount ?: expense.amount
+            val sourceCurrency = expense.sourceCurrency ?: expense.currency
+            val sourceRefund = expense.sourceRefundedAmount ?: expense.refundedAmount
+            fun convert(amount: Double): Double {
+                if (rate == null || !rate.isFinite() || rate <= 0.0) return 0.0
+                return BigDecimal.valueOf(amount).multiply(BigDecimal.valueOf(rate))
+                    .setScale(8, RoundingMode.HALF_UP).toDouble()
+            }
+            return expense.copy(
+                amount = convert(sourceAmount),
+                currency = displayCurrency,
+                refundedAmount = convert(sourceRefund),
+                sourceAmount = sourceAmount,
+                sourceCurrency = sourceCurrency,
+                sourceRefundedAmount = sourceRefund
+            )
+        }
+    }
+}

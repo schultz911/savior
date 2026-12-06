@@ -1,7 +1,7 @@
 <!-- Generated: 2026-12-06 | Files scanned: 69 | Token estimate: ~520 -->
 # Architecture Codemap
 
-Single-module local-first Android app (`app/`, API 24-36, Jetpack Compose, Room DB v7, v3.0 / `versionCode = 33`).
+Single-module local-first Android app (`app/`, API 24-36, Jetpack Compose, Room DB v8, v3.0 / `versionCode = 33`).
 
 ## Data Flow
 
@@ -13,7 +13,7 @@ SMS Broadcast (SmsReceiver) / Inbox Sync (SmsCatchUpWorker -> SmsReader)
        On-device AI: AiCoreCategorizer (when OpenRouter is unconfigured or unavailable)
        Offline fallback: SmsParser + MerchantRuleDao + remembered category (<1 ms offline)
        Guards: isValidAiAmount (token-grounded) + local refund corroboration and fallback
-  -> ExpenseRepository -> Room (AppDatabase v7)
+  -> ExpenseRepository -> Room (AppDatabase v8)
   -> ExpenseViewModel (synchronous filterExpensesSync + Dispatchers.Default aggregations) -> Compose UI
   -> SpendAlertManager / LiveExpenditureNotificationService / WeeklySpendDigestWorker
 ```

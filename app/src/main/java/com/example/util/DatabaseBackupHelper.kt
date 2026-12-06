@@ -142,6 +142,9 @@ object DatabaseBackupHelper {
                             json.name("isReversal").value(exp.isReversal)
                             json.name("isExcluded").value(exp.isExcluded)
                             json.name("originalMerchant").value(exp.originalMerchant.ifEmpty { exp.merchantOrRecipient })
+                            exp.sourceAmount?.let { json.name("sourceAmount").value(it) }
+                            exp.sourceCurrency?.let { json.name("sourceCurrency").value(it) }
+                            exp.sourceRefundedAmount?.let { json.name("sourceRefundedAmount").value(it) }
                             json.endObject()
                         }
                         json.endArray()
@@ -279,7 +282,10 @@ object DatabaseBackupHelper {
                         refundedAmount = requireSafeAmount(obj.optDouble("refundedAmount", 0.0), "refundedAmount"),
                         isReversal = obj.optBoolean("isReversal", false),
                         isExcluded = obj.optBoolean("isExcluded", false),
-                        originalMerchant = obj.optString("originalMerchant", obj.optString("merchantOrRecipient", "Unknown"))
+                        originalMerchant = obj.optString("originalMerchant", obj.optString("merchantOrRecipient", "Unknown")),
+                        sourceAmount = if (obj.has("sourceAmount")) requireSafeAmount(obj.getDouble("sourceAmount"), "sourceAmount") else null,
+                        sourceCurrency = if (obj.has("sourceCurrency")) obj.getString("sourceCurrency") else null,
+                        sourceRefundedAmount = if (obj.has("sourceRefundedAmount")) requireSafeAmount(obj.getDouble("sourceRefundedAmount"), "sourceRefundedAmount") else null
                     )
                 )
             }

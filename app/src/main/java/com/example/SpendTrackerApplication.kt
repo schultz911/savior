@@ -17,6 +17,17 @@ class SpendTrackerApplication : Application(), androidx.work.Configuration.Provi
     override val workManagerConfiguration: androidx.work.Configuration
         get() = androidx.work.Configuration.Builder().build()
 
+    internal val exchangeRates by lazy { com.example.data.ExchangeRates(this) }
+
+    internal fun refreshDisplayAmounts() {
+        appScope.launch {
+            exchangeRates.refresh(database.expenseDao(), preferences)
+            if (preferences.isPersistentNotificationEnabled) {
+                LiveExpenditureNotificationService.updateLiveExpenditure(this@SpendTrackerApplication)
+            }
+        }
+    }
+
     lateinit var database: AppDatabase
         private set
 
@@ -51,6 +62,7 @@ class SpendTrackerApplication : Application(), androidx.work.Configuration.Provi
 
         // Defer WorkManager SQLite scheduling and live notification sync off the cold-start main thread
         appScope.launch {
+            refreshDisplayAmounts()
             com.example.service.SmsCatchUpWorker.schedule(this@SpendTrackerApplication)
             com.example.service.WeeklySpendDigestWorker.schedule(this@SpendTrackerApplication)
 
