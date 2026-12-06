@@ -24,9 +24,9 @@ Local-first SMS expense tracker for Android.
 
 Savior (Savio₹) is a local-first personal finance tracker for Android, built with Jetpack Compose and Material 3.
 
-All financial data stays on your device. Savior reads transactional SMS messages from Indian banks, UPI apps, and credit card issuers, parses debits and refunds locally, and tracks spending without bank logins or cloud sync.
+Savior stores your ledger on your device. Savior reads transactional SMS messages from Indian banks, UPI apps, and credit card issuers, parses debits and refunds locally, and tracks spending without bank logins or cloud sync.
 
-Categorization runs in three tiers: local regex and user rules first, on-device Android AICore / Gemini Nano when available, and optional cloud fallback via OpenRouter with your own API key.
+Categorization runs in three tiers: optional OpenRouter classification with your own API key, then on-device AICore when available and local rules as fallback. OpenRouter receives eligible bank alerts in full, including the sender and any account details or payment references in the message.
 
 ## Features
 
@@ -144,7 +144,7 @@ Root screens in `MainActivity.kt` isolate high-frequency `allExpenses` updates f
 | :--- | :--- | :--- | :--- | :--- |
 | Tier 1 | Deterministic local engine | `< 1 ms` | None | Matches compiled regexes, custom merchant rules, and saved category memory. |
 | Tier 2 | On-device AICore | `~ 150 ms` | None | Runs NPU models (`com.google.android.aicore` or `com.samsung.android.rubin.app`) on supported hardware. |
-| Tier 3 | Cloud OpenRouter LLM | `~ 600 ms` | HTTPS | Sends ambiguous merchant snippets to `anthropic/claude-haiku-5.5` (or your chosen model) via OpenRouter. |
+| Tier 3 | Cloud OpenRouter LLM | `~ 600 ms` | HTTPS | Sends the full text and sender of eligible bank SMS to `anthropic/claude-haiku-5.5` (or your chosen model) via OpenRouter. |
 
 Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during batch scans, enforce cooldown timers on rate limits, and cache resolved merchants in SQLite so future messages stay on Tier 1.
 

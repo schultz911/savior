@@ -977,6 +977,12 @@ internal fun AiEngineActionSheet(
                 .testTag("openrouter_api_key_input")
         )
 
+        Text(
+            text = "Adding a key sends eligible bank alerts to OpenRouter for classification. Requests include the sender and full SMS, including any account details or payment references in the message.",
+            style = MaterialTheme.typography.bodySmall,
+            color = SavioSlateBody
+        )
+
         cloudFailureMessage?.let { msg ->
             Column {
                 Text(text = msg, style = MaterialTheme.typography.bodySmall, color = SavioSlateMuted)
