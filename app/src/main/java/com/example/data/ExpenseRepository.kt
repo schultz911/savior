@@ -118,13 +118,18 @@ class ExpenseRepository(
             category.equals("Transfers", ignoreCase = true) -> ExpenseType.P2P
             else -> ExpenseType.MERCHANT
         }
-        expenseDao.updateCategoryAndType(expenseId, category, newType)
+        val merchant = target?.merchantOrRecipient?.trim().orEmpty()
+        val effectiveAlias = if (!alias.isNullOrBlank()) alias.trim() else ""
+        val isGenericMerchant = merchant.isBlank() ||
+            merchant.equals("Unknown", ignoreCase = true) ||
+            merchant.equals("Unknown Merchant", ignoreCase = true)
 
-        val matchedMerchant = if (target != null && target.merchantOrRecipient.isNotBlank()) {
-            val merchant = target.merchantOrRecipient.trim()
-            val effectiveAlias = if (!alias.isNullOrBlank()) alias.trim() else ""
-            preferences.saveMerchantCategory(merchant, category)
-            if (saveAsRule) {
+        expenseDao.restoreVaultRows {
+            expenseDao.updateCategoryAndType(expenseId, category, newType)
+            if (effectiveAlias.isNotBlank() && !effectiveAlias.equals(merchant, ignoreCase = true)) {
+                expenseDao.updateMerchantName(expenseId, effectiveAlias)
+            }
+            if (saveAsRule && !isGenericMerchant) {
                 merchantRuleDao?.insertRule(
                     MerchantRuleEntity(
                         merchantPattern = merchant,
@@ -134,12 +139,17 @@ class ExpenseRepository(
                         createdAt = System.currentTimeMillis()
                     )
                 )
+                expenseDao.updateCategoryAndTypeForMerchant(merchant, category, newType)
+                if (effectiveAlias.isNotBlank() && !effectiveAlias.equals(merchant, ignoreCase = true)) {
+                    expenseDao.updateMerchantNameForMatching(merchant, effectiveAlias)
+                }
             }
-            expenseDao.updateCategoryAndTypeForMerchant(merchant, category, newType)
-            if (effectiveAlias.isNotBlank() && !effectiveAlias.equals(merchant, ignoreCase = true)) {
-                expenseDao.updateMerchantName(expenseId, effectiveAlias)
-                expenseDao.updateMerchantNameForMatching(merchant, effectiveAlias)
-            }
+            emptyList()
+        }
+        val matchedMerchant = if (saveAsRule && !isGenericMerchant) {
+            preferences.saveMerchantCategory(merchant, category)
+            merchant
+        } else if (!isGenericMerchant) {
             merchant
         } else {
             null
@@ -253,7 +263,8 @@ class ExpenseRepository(
     }
 
     suspend fun getExpensesByIds(ids: List<Long>): List<ExpenseEntity> = withContext(Dispatchers.IO) {
-        if (ids.isEmpty()) emptyList() else expenseDao.getExpensesByIds(ids)
+        if (ids.isEmpty()) emptyList()
+        else ids.chunked(500).flatMap { expenseDao.getExpensesByIds(it) }.sortedByDescending { it.timestamp }
     }
 
     suspend fun deleteExpenses(ids: List<Long>) = withContext(Dispatchers.IO) {

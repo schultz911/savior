@@ -103,21 +103,22 @@ object LedgerAnalyticsCalculator {
                 DaySpendPoint(
                     dayOfMonth = d,
                     daySpent = spentToday,
-                    cumulativeSpend = runningCumulative,
+                    cumulativeSpend = runningCumulative.coerceAtLeast(0.0),
                     targetPacingSpend = targetDailySlope * d
                 )
             )
         }
 
-        val burnRate = if (currentDay > 0) runningCumulative / currentDay else 0.0
+        val clampedCumulative = runningCumulative.coerceAtLeast(0.0)
+        val burnRate = if (currentDay > 0) clampedCumulative / currentDay else 0.0
         val projected = burnRate * daysInMonth
-        val overPaced = budget > 0 && runningCumulative > (targetDailySlope * currentDay)
+        val overPaced = budget > 0 && clampedCumulative > (targetDailySlope * currentDay)
 
         return DailyBurnDownData(
             points = points,
             currentDay = currentDay,
             daysInMonth = daysInMonth,
-            currentCumulativeSpend = runningCumulative,
+            currentCumulativeSpend = clampedCumulative,
             monthlyBudget = budget,
             projectedMonthEndSpend = projected,
             isOverPaced = overPaced,

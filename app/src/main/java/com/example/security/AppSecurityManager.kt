@@ -47,18 +47,30 @@ object AppSecurityManager {
     var isAwaitingActivityResult: Boolean = false
 
     @Volatile
+    private var awaitingActivityResultStartedAt: Long = 0L
+
+    @Volatile
+    private var isBackgrounded: Boolean = false
+
+    @Volatile
     private var lastActivityResultCompletionTimestamp: Long = 0L
 
     @Volatile
     private var isPromptActive: Boolean = false
 
+    private const val AWAITING_RESULT_TTL_MS = 60_000L
+
     fun markAwaitingActivityResult() {
         isAwaitingActivityResult = true
-        lastBackgroundTimestamp = android.os.SystemClock.elapsedRealtime()
+        val now = android.os.SystemClock.elapsedRealtime()
+        awaitingActivityResultStartedAt = now
+        lastBackgroundTimestamp = now
     }
 
     fun onActivityResultCompleted() {
         isAwaitingActivityResult = false
+        awaitingActivityResultStartedAt = 0L
+        isBackgrounded = false
         val now = android.os.SystemClock.elapsedRealtime()
         lastActivityResultCompletionTimestamp = now
         lastBackgroundTimestamp = now
@@ -97,10 +109,23 @@ object AppSecurityManager {
         }
 
         val now = android.os.SystemClock.elapsedRealtime()
-        if (isAwaitingActivityResult || (lastActivityResultCompletionTimestamp > 0L && now - lastActivityResultCompletionTimestamp < 3000L)) {
+        val withinAwaitingGrace = isAwaitingActivityResult &&
+            awaitingActivityResultStartedAt > 0L &&
+            (now - awaitingActivityResultStartedAt) < AWAITING_RESULT_TTL_MS
+        if (withinAwaitingGrace || (lastActivityResultCompletionTimestamp > 0L && now - lastActivityResultCompletionTimestamp < 3000L)) {
             // Returning from permission dialog, SAF file picker, or activity result initiated inside app
             isAwaitingActivityResult = false
+            awaitingActivityResultStartedAt = 0L
+            isBackgrounded = false
             lastBackgroundTimestamp = now
+            return
+        }
+        if (isAwaitingActivityResult) {
+            // Picker grace period expired — lock on return
+            isAwaitingActivityResult = false
+            awaitingActivityResultStartedAt = 0L
+            isBackgrounded = false
+            _isLocked.value = true
             return
         }
 
@@ -110,6 +135,12 @@ object AppSecurityManager {
             return
         }
 
+        if (!isBackgrounded) {
+            // Configuration change (rotation / dark mode) while continuously in foreground
+            return
+        }
+
+        isBackgrounded = false
         val elapsedSeconds = (now - lastBackgroundTimestamp) / 1000
         if (elapsedSeconds >= lockTimeoutSeconds) {
             _isLocked.value = true
@@ -118,6 +149,7 @@ object AppSecurityManager {
 
     fun onAppBackgrounded() {
         if (!isAwaitingActivityResult) {
+            isBackgrounded = true
             lastBackgroundTimestamp = android.os.SystemClock.elapsedRealtime()
         }
     }
@@ -129,6 +161,7 @@ object AppSecurityManager {
     fun unlock() {
         _isLocked.value = false
         isPromptActive = false
+        isBackgrounded = false
         lastBackgroundTimestamp = android.os.SystemClock.elapsedRealtime()
     }
 

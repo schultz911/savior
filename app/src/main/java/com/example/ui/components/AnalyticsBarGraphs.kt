@@ -286,7 +286,7 @@ fun TwelveMonthStackedBarGraph(
                                 )
 
                                 val barColor = if (isPositive) {
-                                    if (isSelected) SavioForestBg else SavioChartPalette[1]
+                                    if (isSelected) com.example.ui.theme.SavioAccentText else SavioChartPalette[1]
                                 } else {
                                     if (isSelected) SavioSpendRose else SavioSpendRose.copy(alpha = 0.68f)
                                 }
@@ -480,9 +480,12 @@ fun TwelveMonthStackedBarGraph(
                             monthPendingDeletion = null
                             onDeleteMonth?.invoke(keyToDelete)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = SavioSpendRose)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
                     ) {
-                        Text("Delete Month", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Delete Month", fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
@@ -522,33 +525,23 @@ fun CategoryWiseBarGraph(
     }
 
     val prevCategoryTotals = remember(prevMonthExpenses, isBlacklistedMerchant) {
-        val nonExcluded = prevMonthExpenses.filter {
-            !it.isExcluded &&
-            (isBlacklistedMerchant == null || !isBlacklistedMerchant(it.merchantOrRecipient)) &&
-            it.type != ExpenseType.SELF &&
-            !it.category.equals("Self", ignoreCase = true) &&
-            it.type != ExpenseType.CREDIT_CARD &&
-            !it.category.equals("Credit Card Bill", ignoreCase = true)
-        }
-        nonExcluded.groupBy { it.category.ifBlank { "General Spend" } }
-            .mapValues { (_, list) -> list.sumOf { it.effectiveSpendAmount }.coerceAtLeast(0.0) }
+        val eligible = if (isBlacklistedMerchant != null) {
+            prevMonthExpenses.filter { !isBlacklistedMerchant(it.merchantOrRecipient) }
+        } else prevMonthExpenses
+        com.example.engine.SpendLedger.categoryBreakdown(eligible, emptySet())
+            .mapValues { (_, pair) -> pair.first }
     }
 
     val baseCategories = remember(expenses, isBlacklistedMerchant) {
-        val nonExcluded = expenses.filter {
-            !it.isExcluded &&
-            (isBlacklistedMerchant == null || !isBlacklistedMerchant(it.merchantOrRecipient)) &&
-            it.type != ExpenseType.SELF &&
-            !it.category.equals("Self", ignoreCase = true) &&
-            it.type != ExpenseType.CREDIT_CARD &&
-            !it.category.equals("Credit Card Bill", ignoreCase = true)
-        }
-        nonExcluded.groupBy { it.category.ifBlank { "General Spend" } }
-            .map { (cat, list) ->
+        val eligible = if (isBlacklistedMerchant != null) {
+            expenses.filter { !isBlacklistedMerchant(it.merchantOrRecipient) }
+        } else expenses
+        com.example.engine.SpendLedger.categoryBreakdown(eligible, emptySet())
+            .map { (cat, pair) ->
                 CategorySpendBarItem(
                     category = cat,
-                    amount = list.sumOf { it.effectiveSpendAmount }.coerceAtLeast(0.0),
-                    count = list.size
+                    amount = pair.first,
+                    count = pair.second
                 )
             }
             .filter { it.amount > 0.0 }

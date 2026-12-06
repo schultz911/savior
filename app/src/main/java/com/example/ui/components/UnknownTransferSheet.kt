@@ -292,7 +292,10 @@ fun UnknownTransferSheet(
                     onResolve(isSelf, effectiveName, matchPattern.trim(), saveRule && matchPattern.isNotBlank())
                 },
                 enabled = isSelf || displayName.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = if (isSelf) SavioEmerald else SavioTransferIndigo),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isSelf) SavioEmerald else SavioTransferIndigo,
+                    contentColor = if (isSelf) com.example.ui.theme.SavioOnAccent else MaterialTheme.colorScheme.onError
+                ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -300,7 +303,6 @@ fun UnknownTransferSheet(
             ) {
                 Text(
                     text = if (isSelf) "Save as Self Transfer" else "Save Recipient",
-                    color = com.example.ui.theme.SavioOnAccent,
                     fontWeight = FontWeight.Bold
                 )
             }

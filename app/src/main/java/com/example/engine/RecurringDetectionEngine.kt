@@ -34,7 +34,7 @@ object RecurringDetectionEngine {
         if (validExpenses.isEmpty()) return emptyList()
 
         val cal = Calendar.getInstance()
-        val normalizedIgnored = ignoredMerchants.map { it.trim().lowercase(Locale.US) }
+        val normalizedIgnored = ignoredMerchants.map { it.trim().lowercase(Locale.US) }.filter { it.isNotBlank() }
 
         // Strictly only track manually tagged transactions as recurring
         val recurringCandidates = validExpenses.filter { exp ->
@@ -82,7 +82,7 @@ object RecurringDetectionEngine {
                 // Reference past month: latest month before currentMonthKey where this merchant had bills
                 val latestPastMonth = pastMerchantBills.map { it.monthKey }.maxOrNull() ?: continue
                 val referenceBills = pastMerchantBills.filter { it.monthKey == latestPastMonth }
-                    .sortedByDescending { it.timestamp }
+                    .sortedBy { it.timestamp }
 
                 // If current month has fewer settled payments than the reference month, the remaining are upcoming
                 if (currentCount < referenceBills.size) {

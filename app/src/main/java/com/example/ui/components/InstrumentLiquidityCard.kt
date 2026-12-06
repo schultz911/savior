@@ -251,7 +251,7 @@ fun InstrumentLiquidityCard(
                     val cardBg = if (isDarkCard) SavioForestBg else GlassSurfaceTranslucent
                     val cardBorder = when {
                         isSelected && isDarkCard -> BorderStroke(2.dp, SavioPistachio)
-                        isSelected -> BorderStroke(2.dp, SavioForestBg)
+                        isSelected -> BorderStroke(2.dp, com.example.ui.theme.SavioAccentText)
                         isDarkCard -> BorderStroke(1.dp, SavioForestBg)
                         else -> BorderStroke(1.dp, GlassCardBorder)
                     }

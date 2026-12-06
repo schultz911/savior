@@ -687,6 +687,7 @@ class ExpenseViewModel(
 
     fun selectMonth(monthKey: String) {
         _selectedMonthKey.value = monthKey
+        _selectedAccountFilter.value = null
     }
 
     fun updateSalary(salary: Double) {
@@ -1031,9 +1032,6 @@ class ExpenseViewModel(
 
     fun setSearchExpanded(expanded: Boolean) {
         _isSearchExpanded.value = expanded
-        if (!expanded) {
-            _searchQuery.value = ""
-        }
     }
 
     fun clearAllFilters() {

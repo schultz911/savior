@@ -464,8 +464,10 @@ object ExpenseProcessingHelper {
                     finalCategory = nanoResult.category
                 }
             } else {
-                // Local fallback logic: if local category is General Spend, treat as unrecognized
-                if (parsed.category.equals("General Spend", ignoreCase = true) ||
+                // Local fallback logic: if local/cloud category is General Spend, Payment, or Uncategorized, treat as unrecognized
+                if (finalCategory.isBlank() ||
+                    finalCategory.equals("Uncategorized", ignoreCase = true) ||
+                    parsed.category.equals("General Spend", ignoreCase = true) ||
                     parsed.category.equals("Payment", ignoreCase = true)
                 ) {
                     finalCategory = "Uncategorized"
@@ -479,18 +481,23 @@ object ExpenseProcessingHelper {
         }
 
         val lowerRaw = parsed.rawText.lowercase(Locale.US)
-        val isSelfPayment = parsed.type == com.example.data.ExpenseType.SELF ||
+        val isSelfPayment = !matchedCustomRule && (
+                parsed.type == com.example.data.ExpenseType.SELF ||
                 finalCategory.equals("Self", ignoreCase = true) ||
                 lowerRaw.contains("to own account") || lowerRaw.contains("self transfer") ||
                 lowerRaw.contains("transferred to your own") || lowerRaw.contains("linked account") ||
-                lowerRaw.contains("between your accounts") || lowerRaw.contains("to self") ||
-                lowerRaw.contains("transfer to self") || lowerRaw.contains("paid to self") ||
+                lowerRaw.contains("between your accounts") ||
+                Regex("""\b(?:transfer\s+|paid\s+)?to\s+self(?!\s*(?:care|checkout|-))\b""").containsMatchIn(lowerRaw) ||
                 lowerRaw.contains("to own a/c") || lowerRaw.contains("to self a/c") ||
                 lowerRaw.contains("to my account")
+        )
 
-        val isExplicitCardPurchase = (lowerRaw.contains(" at ") || lowerRaw.contains(" swiped ") ||
+        val isExplicitCardPurchase = (Regex("""(?i)\bat\s+(?!\d{1,2}[:.]\d{2}\b)""").containsMatchIn(lowerRaw) ||
+                lowerRaw.contains(" swiped ") ||
                 lowerRaw.contains(" spent on card ") || lowerRaw.contains(" purchase ")) &&
-                !lowerRaw.contains("towards") && !lowerRaw.contains("bill") && !lowerRaw.contains("cred")
+                !lowerRaw.contains("towards") && !lowerRaw.contains("bill") && !lowerRaw.contains("cred") &&
+                !lowerRaw.contains("card dues") && !lowerRaw.contains("autopay for card") &&
+                !lowerRaw.contains("card repayment") && !lowerRaw.contains("payment received")
 
         val isCreditCardPayment = !isExplicitCardPurchase && (
                 parsed.type == com.example.data.ExpenseType.CREDIT_CARD ||
@@ -682,6 +689,8 @@ object ExpenseProcessingHelper {
     }
 
     suspend fun checkCategoryLimitAlert(context: Context, expense: ExpenseEntity) = withContext(Dispatchers.IO) {
+        val currentMonthKey = ExpenseEntity.formatMonthKey(System.currentTimeMillis())
+        if (expense.monthKey != currentMonthKey || !expense.isCountableSpend) return@withContext
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext
         val dao = app.database.expenseDao()
         val prefs = app.preferences
@@ -695,6 +704,16 @@ object ExpenseProcessingHelper {
                 dao.getExpensesForMonthSync(monthKey), ledger.normalizeBlacklist(prefs.getBlacklistedMerchants())
             )
             val totalSpentInCat = totals[category]?.first ?: 0.0
+            val ratio = totalSpentInCat / limit
+            val tier = when {
+                ratio >= 1.0 -> "100"
+                ratio >= 0.8 -> "80"
+                else -> return@withContext
+            }
+            val alertPrefs = context.getSharedPreferences("savior_spend_alerts", Context.MODE_PRIVATE)
+            val dedupKey = "cat_${monthKey}_${category.lowercase(Locale.US)}_$tier"
+            if (alertPrefs.getBoolean(dedupKey, false)) return@withContext
+            SpendAlertManager.recordAlertKey(alertPrefs, dedupKey)
             SpendAlertManager.checkAndNotifyCategoryLimit(
                 context = context,
                 category = category,

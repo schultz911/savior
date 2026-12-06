@@ -290,7 +290,12 @@ object DatabaseBackupHelper {
                 val expense = if (pendingConversion) {
                     com.example.data.ExchangeRates.project(restored, restored.currency, rate = null)
                 } else restored
-                entitiesToInsert.add(if (preserveDeviceSmsIds) expense else expense.copy(smsId = 0L))
+                val targetSmsId = when {
+                    preserveDeviceSmsIds -> expense.smsId
+                    pendingConversion -> -(i + 1L)
+                    else -> 0L
+                }
+                entitiesToInsert.add(expense.copy(smsId = targetSmsId))
             }
 
             val insertedIds = try {
@@ -390,14 +395,8 @@ object DatabaseBackupHelper {
         val iterations = if (useV2) ITERATIONS_V2 else ITERATIONS
         val header = if (useV2) MAGIC_HEADER_V2 else MAGIC_HEADER
 
-        // Derive key and clear password chars from memory immediately
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_LENGTH_BITS)
-        val secretKey = try {
-            SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
-        } finally {
-            spec.clearPassword()
-        }
+        // Derive key (PBKDF2WithHmacSHA256 on API 26+, RFC 2898 HmacSHA256 fallback on API 24-25)
+        val secretKey = deriveAesKey(passphrase, salt, iterations)
 
         val cipher = Cipher.getInstance(ALGORITHM)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(TAG_LENGTH_BITS, iv))
@@ -463,14 +462,8 @@ object DatabaseBackupHelper {
         val ciphertextOffset = byteBuffer.position()
         val ciphertextLength = byteBuffer.remaining()
 
-        // Derive key
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_LENGTH_BITS)
-        val secretKey = try {
-            SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
-        } finally {
-            spec.clearPassword()
-        }
+        // Derive key (PBKDF2WithHmacSHA256 on API 26+, RFC 2898 HmacSHA256 fallback on API 24-25)
+        val secretKey = deriveAesKey(passphrase, salt, iterations)
 
         val cipher = Cipher.getInstance(ALGORITHM)
         cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(TAG_LENGTH_BITS, iv))
@@ -518,6 +511,56 @@ object DatabaseBackupHelper {
         getSnapshotsDirectory(context), context.getExternalFilesDir(null)?.let { File(it, "snapshots") }
     ).distinctBy { it.absolutePath }
 
+    private fun deriveAesKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_LENGTH_BITS)
+            return try {
+                SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+            } finally {
+                spec.clearPassword()
+            }
+        }
+        return SecretKeySpec(pbkdf2HmacSha256Fallback(passphrase, salt, iterations, KEY_LENGTH_BITS / 8), "AES")
+    }
+
+    /** RFC 2898 PBKDF2-HMAC-SHA256 fallback for Android API 24-25 where SecretKeyFactory lacks PBKDF2WithHmacSHA256. */
+    internal fun pbkdf2HmacSha256Fallback(
+        passphrase: String,
+        salt: ByteArray,
+        iterations: Int,
+        keyLengthBytes: Int
+    ): ByteArray {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        val passwordBytes = passphrase.toByteArray(Charsets.UTF_8)
+        try {
+            mac.init(SecretKeySpec(passwordBytes, "HmacSHA256"))
+            val hLen = mac.macLength
+            val blocks = (keyLengthBytes + hLen - 1) / hLen
+            val output = ByteArray(blocks * hLen)
+            val blockIndex = ByteArray(4)
+            for (i in 1..blocks) {
+                blockIndex[0] = (i ushr 24).toByte()
+                blockIndex[1] = (i ushr 16).toByte()
+                blockIndex[2] = (i ushr 8).toByte()
+                blockIndex[3] = i.toByte()
+                mac.update(salt)
+                var u = mac.doFinal(blockIndex)
+                val t = u.copyOf()
+                for (c in 1 until iterations) {
+                    u = mac.doFinal(u)
+                    for (j in t.indices) {
+                        t[j] = (t[j].toInt() xor u[j].toInt()).toByte()
+                    }
+                }
+                System.arraycopy(t, 0, output, (i - 1) * hLen, hLen)
+            }
+            return output.copyOf(keyLengthBytes)
+        } finally {
+            passwordBytes.fill(0)
+        }
+    }
+
     private fun isDeviceSnapshot(file: File) = file.name.startsWith(DEVICE_SNAPSHOT_PREFIX)
 
     internal fun migrateLegacySnapshot(source: File, directory: File, secret: String, legacyPassphrase: String): File {
@@ -557,7 +600,7 @@ object DatabaseBackupHelper {
                 com.example.security.SnapshotSecretStore(context).readOrCreate(existing.none { isDeviceSnapshot(it) })
             } else passphrase
             val prefix = if (deviceBound) DEVICE_SNAPSHOT_PREFIX else "savior_snapshot_"
-            val snapshotFile = File(dir, prefix + java.util.UUID.randomUUID() + ".savior")
+            val snapshotFile = File(dir, "${prefix}${System.currentTimeMillis()}_${java.util.UUID.randomUUID()}.savior")
             val pending = File(dir, snapshotFile.name + ".partial")
             try {
                 FileOutputStream(pending).use { out ->
@@ -566,9 +609,11 @@ object DatabaseBackupHelper {
                 FileInputStream(pending).use { decryptPayload(it, secret, false) }
                 check(pending.renameTo(snapshotFile)) { "Could not publish local snapshot." }
             } finally { pending.delete() }
-            // Prune only the same kind of snapshot after verification. Other recovery files stay intact.
-            listLocalSnapshots(context).filter { isDeviceSnapshot(it) == deviceBound }
-                .drop(maxSnapshots).forEach { it.delete() }
+            // Prune only older snapshots of the same kind; never delete the snapshot just published.
+            listLocalSnapshots(context)
+                .filter { isDeviceSnapshot(it) == deviceBound && it.absolutePath != snapshotFile.absolutePath }
+                .drop((maxSnapshots - 1).coerceAtLeast(0))
+                .forEach { it.delete() }
             Result.success(snapshotFile)
         } catch (e: Exception) {
             Result.failure(e)
@@ -602,9 +647,13 @@ object DatabaseBackupHelper {
         snapshotMutex.lock()
         try {
             val snapshots = listLocalSnapshots(context)
-            val latest = snapshots.firstOrNull() ?: error("No local snapshot available to restore.")
+            val latest = if (passphrase.isEmpty()) {
+                snapshots.firstOrNull { isDeviceSnapshot(it) } ?: snapshots.firstOrNull()
+            } else {
+                snapshots.firstOrNull { !isDeviceSnapshot(it) } ?: snapshots.firstOrNull()
+            } ?: error("No local snapshot available to restore.")
             val secret = if (isDeviceSnapshot(latest) || passphrase.isEmpty()) {
-                com.example.security.SnapshotSecretStore(context).readOrCreate(snapshots.none { isDeviceSnapshot(it) })
+                com.example.security.SnapshotSecretStore(context).readOrCreate(allowCreation = false)
             } else passphrase
             FileInputStream(latest).use { input ->
                 restoreEncryptedBackup(input, secret, dao, preferences, ruleDao, instrumentRuleDao = instrumentRuleDao, preserveDeviceSmsIds = true)

@@ -31,7 +31,10 @@ object Formatters {
 
     fun formatDate(timestamp: Long, pattern: String): String {
         val sdf = dateFormatters.computeIfAbsent(pattern) { SimpleDateFormat(it, Locale.US) }
-        return synchronized(sdf) { sdf.format(Date(timestamp)) }
+        return synchronized(sdf) {
+            sdf.timeZone = java.util.TimeZone.getDefault()
+            sdf.format(Date(timestamp))
+        }
     }
 
     fun formatIsoDate(timestamp: Long): String = formatDate(timestamp, "yyyy-MM-dd")

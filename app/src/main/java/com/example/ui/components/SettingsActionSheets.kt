@@ -452,7 +452,7 @@ private fun InlineConfirmDeleteControl(
     if (isPending) {
         Surface(
             shape = RoundedCornerShape(8.dp),
-            color = SavioSpendRose,
+            color = MaterialTheme.colorScheme.error,
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(onClick = onConfirmDelete)
@@ -464,7 +464,7 @@ private fun InlineConfirmDeleteControl(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 ),
-                color = SavioForestInk,
+                color = MaterialTheme.colorScheme.onError,
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
             )
         }
@@ -822,8 +822,12 @@ internal fun BlacklistActionSheet(
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = SavioSlateDark
+                                color = SavioSlateDark,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                             TextButton(onClick = { onRemove(merchant) }) {
                                 Text("Remove", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.SavioAccentText)
                             }
@@ -1030,7 +1034,13 @@ internal fun VaultDataActionSheet(
     ) {
         if (vaultMode != null) {
             val isExport = vaultMode == "export"
-            val isPassphraseValid = if (isExport) passphrase.isNotBlank() && passphrase.length >= 8 else passphrase.isNotEmpty()
+            var confirmPassphrase by remember(vaultMode) { mutableStateOf("") }
+            val passphrasesMatch = !isExport || passphrase == confirmPassphrase
+            val isPassphraseValid = if (isExport) {
+                passphrase.isNotBlank() && passphrase.length >= 8 && passphrasesMatch
+            } else {
+                passphrase.isNotEmpty()
+            }
             Text(
                 text = if (isExport) "Create a passphrase (at least 8 characters) to encrypt your .savior vault." else "Enter the passphrase used when creating your .savior vault.",
                 style = MaterialTheme.typography.bodySmall,
@@ -1056,6 +1066,24 @@ internal fun VaultDataActionSheet(
                     .fillMaxWidth()
                     .testTag("vault_passphrase_input")
             )
+            if (isExport) {
+                OutlinedTextField(
+                    value = confirmPassphrase,
+                    onValueChange = { confirmPassphrase = it },
+                    label = { Text("Confirm Passphrase") },
+                    isError = confirmPassphrase.isNotEmpty() && !passphrasesMatch,
+                    supportingText = if (confirmPassphrase.isNotEmpty() && !passphrasesMatch) {
+                        { Text("Passphrases do not match.", color = SavioSpendRose) }
+                    } else null,
+                    visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = SavioInputShape,
+                    colors = savioOutlinedTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vault_confirm_passphrase_input")
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1163,18 +1191,31 @@ internal fun VaultDataActionSheet(
                                     }
                                 }
                                 if (onRestoreSnapshot != null) {
+                                    var confirmRestoreSnapshot by remember { mutableStateOf(false) }
                                     OutlinedButton(
                                         onClick = {
-                                            onRestoreSnapshot()
-                                            onDismiss()
+                                            if (confirmRestoreSnapshot) {
+                                                confirmRestoreSnapshot = false
+                                                onRestoreSnapshot()
+                                                onDismiss()
+                                            } else {
+                                                confirmRestoreSnapshot = true
+                                            }
                                         },
                                         shape = RoundedCornerShape(9.dp),
-                                        border = BorderStroke(1.dp, SavioEmeraldBorder),
-                                        colors = ButtonDefaults.outlinedButtonColors(containerColor = SavioEmeraldContainer),
+                                        border = BorderStroke(1.dp, if (confirmRestoreSnapshot) MaterialTheme.colorScheme.error else SavioEmeraldBorder),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = if (confirmRestoreSnapshot) MaterialTheme.colorScheme.error else SavioEmeraldContainer
+                                        ),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Text("Restore", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.SavioAccentText)
+                                        Text(
+                                            text = if (confirmRestoreSnapshot) "Confirm?" else "Restore",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (confirmRestoreSnapshot) MaterialTheme.colorScheme.onError else com.example.ui.theme.SavioAccentText
+                                        )
                                     }
                                 }
                             }

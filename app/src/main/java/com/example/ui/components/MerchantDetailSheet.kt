@@ -106,7 +106,7 @@ fun MerchantDetailSheet(
         com.example.engine.SpendLedger.summarizeNetSpend(expenses)
     }
     val orderCount = remember(expenses) {
-        expenses.count { !it.isExcluded && !it.isRefundOrReversal }
+        expenses.count { it.isCountableSpend }
     }
     val averageTicketSize = remember(totalLifetimeSpend, orderCount) {
         if (orderCount > 0) totalLifetimeSpend / orderCount else 0.0

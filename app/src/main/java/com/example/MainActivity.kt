@@ -645,8 +645,11 @@ fun SpendTrackerScreen(
     androidx.compose.runtime.SideEffect {
         val window = (context as? android.app.Activity)?.window
         if (window != null && !localView.isInEditMode) {
-            androidx.core.view.WindowCompat.getInsetsController(window, localView).isAppearanceLightStatusBars =
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, localView)
+            controller.isAppearanceLightStatusBars =
                 !isAppDark && !showLaunchSplash && !isBiometricOverlayVisible && !isDarkTopSurface
+            controller.isAppearanceLightNavigationBars =
+                !isAppDark && !showLaunchSplash && !isBiometricOverlayVisible
         }
     }
 
@@ -1153,9 +1156,9 @@ fun SpendTrackerScreen(
                                 categoryLimits = categoryLimits,
                                 blacklistedMerchants = blacklistedMerchants,
                                 monthlyTotal = monthlyTotal,
-                                selectedCategory = searchQuery.takeIf { it.isNotBlank() },
+                                selectedCategory = selectedCategoryFilter,
                                 onCategoryClick = { categoryName ->
-                                    viewModel.setSearchQuery(categoryName)
+                                    viewModel.setCategoryFilter(categoryName.ifBlank { null })
                                 },
                                 onSetCategoryLimit = { category, limit ->
                                     viewModel.setCategoryLimit(category, limit)

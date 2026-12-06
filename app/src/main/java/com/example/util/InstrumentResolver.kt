@@ -36,8 +36,18 @@ object InstrumentResolver {
         if (rules.isEmpty()) return null
         val suffix = extractSuffix(accountInfo, rawBody)?.uppercase(Locale.US)
 
+        // Pass 1: exact card/account suffix match across all rules (highest precision)
+        if (suffix != null) {
+            for (rule in rules) {
+                val ruleLast4 = rule.last4.trim().uppercase(Locale.US)
+                if (ruleLast4.isNotBlank() && suffix == ruleLast4) {
+                    return rule
+                }
+            }
+        }
+
+        // Pass 2: explicit user markers (regex or text) across all rules
         for (rule in rules) {
-            // 1. Evaluate user regex markers against rawBody, accountInfo, and sender
             val markers = rule.getMarkerList()
             for (marker in markers) {
                 val hasMetacharacters = marker.any { it in REGEX_METACHARACTERS }
@@ -49,13 +59,12 @@ object InstrumentResolver {
                         return rule
                     }
                 } else {
-                    val regex = if (InputValidation.isSafeRegexPattern(marker) && MARKER_REGEX_CACHE.size < 256) {
-                        MARKER_REGEX_CACHE.computeIfAbsent(marker) { p ->
-                            try {
-                                Regex(p, RegexOption.IGNORE_CASE)
-                            } catch (_: Exception) {
-                                null
-                            }
+                    val cached = MARKER_REGEX_CACHE[marker]
+                    val regex = cached ?: if (MARKER_REGEX_CACHE.size < 256 && InputValidation.isSafeRegexPattern(marker)) {
+                        try {
+                            Regex(marker, RegexOption.IGNORE_CASE).also { MARKER_REGEX_CACHE[marker] = it }
+                        } catch (_: Exception) {
+                            null
                         }
                     } else null
                     if (regex != null) {
@@ -72,14 +81,9 @@ object InstrumentResolver {
                     }
                 }
             }
-
-            // 2. Pass 1: exact suffix match
-            val ruleLast4 = rule.last4.trim().uppercase(Locale.US)
-            if (ruleLast4.isNotBlank() && suffix != null && suffix == ruleLast4) {
-                return rule
-            }
         }
-        // Pass 2: loose substring fallback only if no rule had a marker or exact suffix match
+
+        // Pass 3: loose substring fallback on last4 only if no exact suffix or marker matched
         for (rule in rules) {
             val ruleLast4 = rule.last4.trim().uppercase(Locale.US)
             if (ruleLast4.isNotBlank() &&

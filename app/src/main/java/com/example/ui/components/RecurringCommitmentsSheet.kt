@@ -295,7 +295,7 @@ fun RecurringCommitmentsSheet(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "All detected recurring commitments are paid for this month! 🎉",
+                                text = "All detected recurring commitments are paid for this month.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SavioSlateBody
                             )

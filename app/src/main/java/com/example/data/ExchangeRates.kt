@@ -47,12 +47,16 @@ internal class ExchangeRates(context: Context) {
                 }
                 val converted = project(original, target, rate)
                 if (converted != expense && preferences.currency == target) {
-                    dao.updateConversion(
-                        expense.id, expense.currency, expense.amount, expense.refundedAmount,
-                        target, converted.amount, converted.refundedAmount,
-                        checkNotNull(converted.sourceAmount), checkNotNull(converted.sourceCurrency),
-                        checkNotNull(converted.sourceRefundedAmount)
-                    )
+                    try {
+                        dao.updateConversion(
+                            expense.id, expense.currency, expense.amount, expense.refundedAmount,
+                            target, converted.amount, converted.refundedAmount,
+                            checkNotNull(converted.sourceAmount), checkNotNull(converted.sourceCurrency),
+                            checkNotNull(converted.sourceRefundedAmount)
+                        )
+                    } catch (_: android.database.sqlite.SQLiteConstraintException) {
+                        // Skip colliding pending row rather than aborting remaining conversions
+                    }
                 }
             }
         }

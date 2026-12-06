@@ -186,6 +186,11 @@ object SmsParser {
     fun isRefundIntimationOrPending(text: String): Boolean {
         val lower = text.lowercase(Locale.US)
 
+        // Never treat non-refund debit/bill/NEFT alerts with standard bank timing footers as refund intimations
+        if (REFUND_KEYWORDS.none { lower.contains(it) }) {
+            return false
+        }
+
         // If the SMS explicitly confirms that money was "refunded" (past tense), it is an actual refund, NOT a pending intimation!
         if (lower.contains("refunded") &&
             !lower.contains("will be refunded") &&
@@ -315,22 +320,28 @@ object SmsParser {
             )
         }
 
-        // If it's a general credit alert without debit or refund keywords, ignore
-        if (cleanBody.contains("credited", ignoreCase = true) && !cleanBody.contains("debited", ignoreCase = true) && !isRefund) {
-            return null
-        }
-        if (RECEIVED_CREDIT_PATTERN.matcher(cleanBody).find() && !isRefund) {
-            return null
-        }
-
         // Determine if message is an expenditure
         val isTransfer = TRANSFER_KEYWORDS.any { lower.contains(it) } ||
                 TRANSFER_REGEX_1.containsMatchIn(cleanBody) ||
                 TRANSFER_REGEX_2.containsMatchIn(cleanBody)
         val isDebit = DEBIT_KEYWORDS.any { lower.contains(it) }
         val isSpend = SPEND_KEYWORDS.any { lower.contains(it) }
+        val isCardBillReceipt = lower.contains("payment received") && lower.contains("card")
 
-        if (!isTransfer && !isDebit && !isSpend) {
+        // If it's a general credit alert without debit/transfer/spend or refund keywords, ignore
+        if (cleanBody.contains("credited", ignoreCase = true) &&
+            !cleanBody.contains("debited", ignoreCase = true) &&
+            !isTransfer && !isDebit && !isSpend &&
+            !lower.contains("credited to beneficiary") &&
+            !isRefund
+        ) {
+            return null
+        }
+        if (RECEIVED_CREDIT_PATTERN.matcher(cleanBody).find() && !isRefund && !isCardBillReceipt) {
+            return null
+        }
+
+        if (!isTransfer && !isDebit && !isSpend && !isCardBillReceipt) {
             // Check if sender looks like a bank/fintech AND message mentions amount
             val looksLikeBank = isBankSender(sender)
             val hasAmount = AMOUNT_PATTERNS.any { it.matcher(cleanBody).find() }
@@ -339,7 +350,7 @@ object SmsParser {
             }
         }
 
-        val isCardPurchase = cleanBody.contains(" at ", ignoreCase = true) ||
+        val isCardPurchase = Regex("""(?i)\bat\s+(?!\d{1,2}[:.]\d{2}\b)""").containsMatchIn(cleanBody) ||
                 lower.contains("spent on") ||
                 lower.contains("purchase of") ||
                 lower.contains("charged on") ||
@@ -451,7 +462,7 @@ object SmsParser {
                     // Quick sanity check: Ignore balances, e.g. if the match was "Avl Bal $3000"
                     val start = matcher.start()
                     val prefix = if (start > 12) text.substring(start - 12, start).lowercase() else text.substring(0, start).lowercase()
-                    if (prefix.contains("bal") || prefix.contains("avl") || prefix.contains("limit")) {
+                    if (Regex("""\b(?:avl|bal(?:ance)?|limit)\b""").containsMatchIn(prefix)) {
                         // Keep searching for the actual debit/spent amount
                         continue
                     }
@@ -682,20 +693,19 @@ object SmsParser {
     private data class ParsedTime(val hour: Int, val minute: Int, val second: Int)
 
     private fun parseMonthName(name: String): Int? {
-        val lower = name.lowercase(Locale.US)
-        return when {
-            lower.startsWith("jan") -> 0
-            lower.startsWith("feb") -> 1
-            lower.startsWith("mar") -> 2
-            lower.startsWith("apr") -> 3
-            lower == "may" -> 4
-            lower.startsWith("jun") -> 5
-            lower.startsWith("jul") -> 6
-            lower.startsWith("aug") -> 7
-            lower.startsWith("sep") -> 8
-            lower.startsWith("oct") -> 9
-            lower.startsWith("nov") -> 10
-            lower.startsWith("dec") -> 11
+        return when (name.lowercase(Locale.US)) {
+            "jan", "january" -> 0
+            "feb", "february" -> 1
+            "mar", "march" -> 2
+            "apr", "april" -> 3
+            "may" -> 4
+            "jun", "june" -> 5
+            "jul", "july" -> 6
+            "aug", "august" -> 7
+            "sep", "sept", "september" -> 8
+            "oct", "october" -> 9
+            "nov", "november" -> 10
+            "dec", "december" -> 11
             else -> null
         }
     }

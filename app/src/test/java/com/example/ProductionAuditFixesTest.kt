@@ -512,13 +512,17 @@ class ProductionAuditFixesTest {
 
     @Test
     fun smsParserDoesNotParseHourAsTwoDigitYearInDateTime() {
+        val refCal = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.SEPTEMBER, 10, 12, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
         val extractedTs = com.example.sms.SmsParser.extractDateTime(
-            "Rs 500.00 debited from A/c XX4821 on 04-Sep 14:30 at SWIGGY BANGALORE."
+            "Rs 500.00 debited from A/c XX4821 on 04-Sep 14:30 at SWIGGY BANGALORE.",
+            referenceTimestamp = refCal.timeInMillis
         )
         assertNotNull("Valid date-time must extract", extractedTs)
         val cal = java.util.Calendar.getInstance().apply { timeInMillis = extractedTs!! }
-        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        assertEquals(currentYear, cal.get(java.util.Calendar.YEAR))
+        assertEquals(2026, cal.get(java.util.Calendar.YEAR))
     }
 
     @Test
@@ -536,5 +540,51 @@ class ProductionAuditFixesTest {
             "Shared bank sender must not be added to OR-markers when last4 is present",
             drafted.getMarkerList().none { it.equals("VM-HDFCBK", ignoreCase = true) }
         )
+    }
+
+    @Test
+    fun pbkdf2FallbackMatchesPlatformSecretKeyFactoryByteForByte() {
+        val salt = ByteArray(16) { (it + 1).toByte() }
+        val fallback = com.example.util.DatabaseBackupHelper.pbkdf2HmacSha256Fallback("test-passphrase-123", salt, 1000, 32)
+        val factory = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val spec = javax.crypto.spec.PBEKeySpec("test-passphrase-123".toCharArray(), salt, 1000, 256)
+        val expected = factory.generateSecret(spec).encoded
+        assertTrue("PBKDF2 fallback must match JVM PBKDF2WithHmacSHA256", expected.contentEquals(fallback))
+    }
+
+    @Test
+    fun smsParserDoesNotDropDebitWithTimingFooterOrMisclassifyCardDuesWithTimestamp() {
+        val debitWithFooter = "Rs 1,450.00 debited from A/c **4821 at SWIGGY. If not done by you, report within 24 hours."
+        org.junit.Assert.assertFalse(com.example.sms.SmsParser.isRefundIntimationOrPending(debitWithFooter))
+        val parsedDebit = com.example.sms.SmsParser.parse(debitWithFooter, "VM-HDFCBK")
+        assertNotNull("Debit SMS with timing footer must not be dropped", parsedDebit)
+        assertEquals(1450.0, parsedDebit!!.amount, 0.01)
+
+        val cardBillWithTime = "Rs 8,500.00 debited from A/c XX4821 on 05-Dec at 10:15 AM for Card Dues ending 4821."
+        val parsedBill = com.example.sms.SmsParser.parse(cardBillWithTime, "VM-HDFCBK")
+        assertNotNull(parsedBill)
+        assertEquals(com.example.data.ExpenseType.CREDIT_CARD, parsedBill!!.type)
+
+        val marketSms = "Rs 500.00 spent at MARKET 15 on 06/12/2026"
+        val marketTs = com.example.sms.SmsParser.extractDateTime(marketSms)
+        assertNotNull(marketTs)
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = marketTs!! }
+        assertEquals(java.util.Calendar.DECEMBER, cal.get(java.util.Calendar.MONTH))
+    }
+
+    @Test
+    fun recurringDetectionDropsEarliestPaidBillNotLatest() {
+        val nov5 = java.util.Calendar.getInstance().apply { set(2026, java.util.Calendar.NOVEMBER, 5, 10, 0, 0) }.timeInMillis
+        val nov25 = java.util.Calendar.getInstance().apply { set(2026, java.util.Calendar.NOVEMBER, 25, 10, 0, 0) }.timeInMillis
+        val dec5 = java.util.Calendar.getInstance().apply { set(2026, java.util.Calendar.DECEMBER, 5, 10, 0, 0) }.timeInMillis
+        val bills = listOf(
+            com.example.data.ExpenseEntity(id = 1, amount = 1500.0, merchantOrRecipient = "Tata Power", monthKey = "2026-11", isRecurring = true, timestamp = nov5),
+            com.example.data.ExpenseEntity(id = 2, amount = 8000.0, merchantOrRecipient = "Tata Power", monthKey = "2026-11", isRecurring = true, timestamp = nov25),
+            com.example.data.ExpenseEntity(id = 3, amount = 1500.0, merchantOrRecipient = "Tata Power", monthKey = "2026-12", isRecurring = true, timestamp = dec5)
+        )
+        val detected = com.example.engine.RecurringDetectionEngine.detectRecurringBills(bills, "2026-12")
+        val upcoming = detected.filter { !it.isPaidThisMonth }
+        assertEquals(1, upcoming.size)
+        assertEquals(8000.0, upcoming.first().expectedAmount, 0.01)
     }
 }

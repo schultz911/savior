@@ -174,7 +174,7 @@ fun DuplicateSpendResolutionSheet(
                         RadioButton(
                             selected = isSelected,
                             onClick = { selectedKeepId = expense.id },
-                            colors = RadioButtonDefaults.colors(selectedColor = SavioEmerald)
+                            colors = RadioButtonDefaults.colors(selectedColor = com.example.ui.theme.SavioAccentText)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {

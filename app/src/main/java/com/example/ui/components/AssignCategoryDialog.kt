@@ -80,11 +80,11 @@ fun AssignCategoryDialog(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedCategory by remember { mutableStateOf(expense.category.ifBlank { "Transfers" }) }
-    var customCategory by remember { mutableStateOf("") }
-    var isCustom by remember { mutableStateOf(false) }
-    var aliasInput by remember { mutableStateOf(expense.merchantOrRecipient) }
-    var saveAsRule by remember { mutableStateOf(true) }
+    var selectedCategory by remember(expense.id) { mutableStateOf(expense.category.ifBlank { "Transfers" }) }
+    var customCategory by remember(expense.id) { mutableStateOf("") }
+    var isCustom by remember(expense.id) { mutableStateOf(false) }
+    var aliasInput by remember(expense.id) { mutableStateOf(expense.merchantOrRecipient) }
+    var saveAsRule by remember(expense.id) { mutableStateOf(true) }
 
     val numberFormatter = remember {
         NumberFormat.getNumberInstance(Locale.US).apply {

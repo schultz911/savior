@@ -25,7 +25,7 @@ object SpendAlertManager {
         val existingKeys = prefs.all.keys
         if (existingKeys.size >= maxKeys) {
             val toDrop = existingKeys.size - maxKeys + 1
-            existingKeys.asSequence().filter { it != key }.take(toDrop).forEach { editor.remove(it) }
+            existingKeys.sorted().asSequence().filter { it != key }.take(toDrop).forEach { editor.remove(it) }
         }
         editor.putBoolean(key, true).apply()
     }

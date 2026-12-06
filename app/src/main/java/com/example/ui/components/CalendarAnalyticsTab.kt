@@ -123,6 +123,12 @@ fun CalendarAnalyticsTab(
         val initialYear = selectedMonthKey.split("-").firstOrNull()?.toIntOrNull() ?: currentYear
         mutableIntStateOf(initialYear)
     }
+    androidx.compose.runtime.LaunchedEffect(selectedMonthKey) {
+        val targetYear = selectedMonthKey.split("-").firstOrNull()?.toIntOrNull()
+        if (targetYear != null && targetYear != selectedYear) {
+            selectedYear = targetYear
+        }
+    }
 
     val selectedMonthExpenses = remember(selectedMonthKey, allExpenses, currentMonthExpenses) {
         if (allExpenses.isNotEmpty()) {
@@ -824,9 +830,12 @@ fun CalendarAnalyticsTab(
                             color = SavioSlateMuted,
                             textAlign = TextAlign.Center
                         )
-                        if (analyticsFilter != ExpenseFilter.ALL) {
+                        if (analyticsFilter != ExpenseFilter.ALL || selectedAccount != null) {
                             androidx.compose.material3.OutlinedButton(
-                                onClick = { analyticsFilter = ExpenseFilter.ALL },
+                                onClick = {
+                                    analyticsFilter = ExpenseFilter.ALL
+                                    onSelectAccount(null)
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.height(48.dp)
                             ) {

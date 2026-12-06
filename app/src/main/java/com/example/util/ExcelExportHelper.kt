@@ -188,8 +188,9 @@ object ExcelExportHelper {
 
     /** Neutralizes spreadsheet formula injection (=, +, -, @, tab, CR) and escapes XML entities. */
     internal fun sanitizeCellText(input: String): String {
+        val startsWithControl = input.isNotEmpty() && (input[0] == '\t' || input[0] == '\r')
         val trimmedLeading = input.trimStart()
-        val neutralized = if (trimmedLeading.isNotEmpty() && trimmedLeading[0] in charArrayOf('=', '+', '-', '@', '\t', '\r')) {
+        val neutralized = if (startsWithControl || (trimmedLeading.isNotEmpty() && trimmedLeading[0] in charArrayOf('=', '+', '-', '@'))) {
             "'$input"
         } else {
             input
@@ -198,10 +199,19 @@ object ExcelExportHelper {
     }
 
     private fun escapeXml(input: String): String {
-        return input.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
-            .replace("'", "&apos;")
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            // Strip illegal XML 1.0 control characters (keep tab, LF, CR, and >= 0x20)
+            if (ch.code < 0x20 && ch != '\t' && ch != '\n' && ch != '\r') continue
+            when (ch) {
+                '&' -> sb.append("&amp;")
+                '<' -> sb.append("&lt;")
+                '>' -> sb.append("&gt;")
+                '"' -> sb.append("&quot;")
+                '\'' -> sb.append("&apos;")
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
     }
 }

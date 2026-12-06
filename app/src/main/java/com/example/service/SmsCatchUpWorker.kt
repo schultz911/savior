@@ -33,13 +33,17 @@ class SmsCatchUpWorker(
             }
             try {
                 app.exchangeRates.refresh(app.database.expenseDao(), app.preferences)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "SmsCatchUpWorker exchange rate refresh skipped: ${e.message}")
             }
             return Result.success()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "SmsCatchUpWorker failed with error: ${e.message}", e)
-            return Result.retry()
+            return if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }
 

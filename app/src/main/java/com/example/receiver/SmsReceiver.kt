@@ -67,19 +67,26 @@ class SmsReceiver : BroadcastReceiver() {
      */
     private fun resolveSmsId(context: Context, sender: String, body: String, timestamp: Long): Long {
         return try {
-            val windowMs = 10_000L
+            val windowMs = 60_000L
             val cursor = context.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
-                "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.BODY} = ? AND ${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} <= ?",
-                arrayOf(sender, body, (timestamp - windowMs).toString(), (timestamp + windowMs).toString()),
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} <= ?",
+                arrayOf(sender, (timestamp - windowMs).toString(), (timestamp + windowMs).toString()),
                 "${Telephony.Sms.DATE} DESC"
             )
             cursor?.use {
-                if (it.moveToFirst()) {
-                    val id = it.getLong(it.getColumnIndexOrThrow(Telephony.Sms._ID))
-                    if (it.moveToNext()) 0L else id
-                } else 0L
+                val idIdx = it.getColumnIndexOrThrow(Telephony.Sms._ID)
+                val bodyIdx = it.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                var matchedId = 0L
+                while (it.moveToNext()) {
+                    val rowBody = it.getString(bodyIdx)?.trim().orEmpty()
+                    if (rowBody == body) {
+                        if (matchedId != 0L) return@use 0L // Ambiguous duplicate in window
+                        matchedId = it.getLong(idIdx)
+                    }
+                }
+                matchedId
             } ?: 0L
         } catch (e: Exception) {
             Log.w(TAG, "resolveSmsId failed: ${e.message}")

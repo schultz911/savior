@@ -62,12 +62,15 @@ class WeeklySpendDigestWorker(
 
             val currency = app.preferences.currency
 
-            // Group by category to find top spending category (excluding refunds)
-            val topCategoryGroup = validExpenses.filter { !it.isRefundOrReversal }.groupBy { it.category }
-                .maxByOrNull { entry -> entry.value.sumOf { (it.amount - it.refundedAmount).coerceAtLeast(0.0) } }
+            // Group by category using SpendLedger so refunds are attributed consistently
+            val topCategoryEntry = com.example.engine.SpendLedger
+                .categoryBreakdown(validExpenses, emptySet())
+                .filterValues { it.first > 0.0 }
+                .maxByOrNull { it.value.first }
 
-            val topCategoryName = topCategoryGroup?.key ?: "General"
-            val topCategoryAmount = topCategoryGroup?.value?.sumOf { (it.amount - it.refundedAmount).coerceAtLeast(0.0) } ?: 0.0
+            val topCategoryName = topCategoryEntry?.key ?: "General"
+            val topCategoryAmount = topCategoryEntry?.value?.first ?: 0.0
+            val spendTxnCount = validExpenses.count { !it.isRefundOrReversal }
 
             val cal = Calendar.getInstance()
             val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
@@ -81,7 +84,7 @@ class WeeklySpendDigestWorker(
 
             val title = "$formattedTotal · 7 Days"
             val shortText = if (totalWeeklySpend > 0) {
-                "${validExpenses.size} txns · Top: $topCategoryName ($formattedTop)"
+                "$spendTxnCount txns · Top: $topCategoryName ($formattedTop)"
             } else {
                 "No spend logged · ${daysRemaining}d left in $monthFormat"
             }
@@ -90,7 +93,7 @@ class WeeklySpendDigestWorker(
                 .setBigContentTitle(title)
             if (totalWeeklySpend > 0) {
                 inboxStyle
-                    .addLine("7-day net spend: $formattedTotal (${validExpenses.size} txns)")
+                    .addLine("7-day net spend: $formattedTotal ($spendTxnCount txns)")
                     .addLine("Top category: $topCategoryName · $formattedTop")
                     .addLine("Month remaining: $daysRemaining days in $monthFormat")
             } else {
@@ -133,9 +136,11 @@ class WeeklySpendDigestWorker(
             Log.d(TAG, "Weekly spend digest notification dispatched successfully.")
 
             return Result.success()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "WeeklySpendDigestWorker failed: ${e.message}", e)
-            return Result.success()
+            return if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }
 
