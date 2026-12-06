@@ -2,6 +2,8 @@ package com.example
 
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -685,10 +687,13 @@ class SaviorE2eTest {
 
         composeRule.onNodeWithTag("manual_add_expense_bottom_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("manual_type_P2P").performClick()
-        composeRule.onNodeWithTag("manual_amount_input").performTextInput("1250")
-        composeRule.onNodeWithTag("manual_merchant_input").performTextInput("Rahul")
+        composeRule.onNodeWithTag("manual_amount_input").performTextReplacement("1250")
+        composeRule.onNodeWithTag("manual_merchant_input").performTextReplacement("Rahul")
+        composeRule.onNodeWithTag("manual_amount_input").assertTextContains("1250")
+        composeRule.onNodeWithTag("manual_merchant_input").assertTextContains("Rahul")
         composeRule.onNodeWithTag("save_manual_expense_button").performScrollTo().performClick()
 
+        composeRule.waitUntil(timeoutMillis = 5_000) { addedAmount > 0.0 }
         assertEquals(1250.0, addedAmount, 0.01)
         assertEquals("Rahul", addedMerchant)
         assertEquals("Transfers", addedCategory)
