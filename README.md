@@ -281,6 +281,14 @@ grep -rnE "⚠️|⚡|💳|🔀|🔍" app/src/main/java/com/example/service/ app
 
 Signed release APKs are published automatically on [GitHub Releases](https://github.com/schultz911/savior/releases) via [`.github/workflows/release.yml`](.github/workflows/release.yml) whenever a `v*` tag is pushed.
 
+#### Move your ledger from v2.5 to v3
+
+Android requires a fresh installation because v3 uses a new signing certificate.
+
+1. In v2.5, open Settings and export a portable encrypted vault. Save it in Downloads or another folder outside Savior, and keep the passphrase. Verify the file is present before uninstalling. A device-bound snapshot will be lost when you uninstall.
+2. Uninstall v2.5 and install the signed v3 APK.
+3. Open Settings in v3 and restore the vault before scanning the SMS inbox. Check that your ledger and rules are present. Keep the vault until you have verified the migration.
+
 Install a downloaded release APK via ADB:
 
 ```bash
