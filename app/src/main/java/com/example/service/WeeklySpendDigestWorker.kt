@@ -52,15 +52,15 @@ class WeeklySpendDigestWorker(
             val recentExpenses = app.repository.getExpensesSince(sevenDaysAgo)
 
             val blacklisted = com.example.engine.SpendLedger.normalizeBlacklist(app.preferences.getBlacklistedMerchants())
+            val currency = app.preferences.currency
+            val pendingCount = recentExpenses.count { !it.hasDisplayAmount(currency) }
             val validExpenses = recentExpenses.filter {
-                !it.isExcluded &&
+                it.hasDisplayAmount(currency) && !it.isExcluded &&
                 !it.isSelfTransfer &&
                 !it.isCreditCardBill &&
                 !com.example.engine.SpendLedger.isBlacklisted(it.merchantOrRecipient, blacklisted)
             }
             val totalWeeklySpend = com.example.engine.SpendLedger.summarizeNetSpend(validExpenses)
-
-            val currency = app.preferences.currency
 
             // Group by category using SpendLedger so refunds are attributed consistently
             val topCategoryEntry = com.example.engine.SpendLedger
@@ -82,9 +82,11 @@ class WeeklySpendDigestWorker(
             val formattedTotal = com.example.util.Formatters.formatCurrency(totalWeeklySpend, currency, decimals = 0)
             val formattedTop = com.example.util.Formatters.formatCurrency(topCategoryAmount, currency, decimals = 0)
 
-            val title = "$formattedTotal · 7 Days"
+            val title = if (pendingCount == 0) "$formattedTotal · 7 Days" else "$formattedTotal · $pendingCount pending"
             val shortText = if (totalWeeklySpend > 0) {
                 "$spendTxnCount txns · Top: $topCategoryName ($formattedTop)"
+            } else if (pendingCount > 0) {
+                "$pendingCount transaction(s) pending conversion"
             } else {
                 "No spend logged · ${daysRemaining}d left in $monthFormat"
             }

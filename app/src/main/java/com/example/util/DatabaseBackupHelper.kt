@@ -123,6 +123,8 @@ object DatabaseBackupHelper {
                         for (exp in allExpenses) {
                             json.beginObject()
                             json.name("smsId").value(exp.smsId)
+                            json.name("portableId").value(exp.portableId)
+                            exp.refundPurchaseId?.let { json.name("refundPurchaseId").value(it) }
                             json.name("amount").value(exp.amount)
                             json.name("currency").value(exp.currency)
                             json.name("type").value(exp.type.name)
@@ -150,6 +152,16 @@ object DatabaseBackupHelper {
                 baos.toByteArray()
             }
 
+            GZIPInputStream(ByteArrayInputStream(plainBytes)).use {
+                val buffer = ByteArray(8192)
+                var size = 0
+                while (true) {
+                    val count = it.read(buffer)
+                    if (count == -1) break
+                    size += count
+                    require(size <= MAX_DECOMPRESSED_JSON_BYTES) { "Decompressed backup exceeds maximum allowed size." }
+                }
+            }
             encryptPayload(plainBytes, passphrase, outputStream)
 
             Result.success(allExpenses.size)
@@ -254,6 +266,7 @@ object DatabaseBackupHelper {
             val defaultCurrency = parsedCurrency ?: preferences.currency
             val expensesArray = rootJson.getJSONArray("expenses")
             val entitiesToInsert = mutableListOf<ExpenseEntity>()
+            val legacyPortableIds = mutableSetOf<String>()
             for (i in 0 until expensesArray.length()) {
                 val obj = expensesArray.getJSONObject(i)
                 val type = try {
@@ -262,10 +275,21 @@ object DatabaseBackupHelper {
                     ExpenseType.MERCHANT
                 }
                 val ts = obj.getLong("timestamp")
+                val portableId = obj.optString("portableId").ifBlank {
+                    // Old vaults carry a device SMS ID but no portable row identifier.
+                    val legacyIdentity = org.json.JSONArray().put(ts).put(obj.optLong("smsId"))
+                        .put(obj.optString("sender")).put(obj.optString("rawBody"))
+                        .put(obj.optDouble("sourceAmount", obj.getDouble("amount")))
+                        .put(obj.optString("sourceCurrency", obj.optString("currency", defaultCurrency)))
+                    java.util.UUID.nameUUIDFromBytes(legacyIdentity.toString().toByteArray(Charsets.UTF_8))
+                        .toString().also(legacyPortableIds::add)
+                }
                 val restored = com.example.data.ExchangeRates.withLegacySource(
                     ExpenseEntity(
                         smsId = obj.optLong("smsId", 0L),
                         isUserEdited = true,
+                        portableId = portableId,
+                        refundPurchaseId = obj.optString("refundPurchaseId").takeIf { it.isNotBlank() },
                         amount = requireSafeAmount(obj.getDouble("amount"), "amount"),
                         currency = obj.optString("currency", defaultCurrency),
                         type = type,
@@ -290,12 +314,7 @@ object DatabaseBackupHelper {
                 val expense = if (pendingConversion) {
                     com.example.data.ExchangeRates.project(restored, restored.currency, rate = null)
                 } else restored
-                val targetSmsId = when {
-                    preserveDeviceSmsIds -> expense.smsId
-                    pendingConversion -> -(i + 1L)
-                    else -> 0L
-                }
-                entitiesToInsert.add(expense.copy(smsId = targetSmsId))
+                entitiesToInsert.add(expense)
             }
 
             val insertedIds = try {
@@ -334,32 +353,27 @@ object DatabaseBackupHelper {
                             val amount: Double,
                             val currency: String
                         )
-                        val existingLocalKeys = dao.getAllExpensesSync()
-                            .asSequence()
-                            .filter { it.smsId > 0L }
-                            .map {
-                                LocalVaultKey(
-                                    timestamp = it.timestamp,
-                                    sender = it.sender,
-                                    rawBody = it.rawBody,
-                                    amount = it.sourceAmount ?: it.amount,
-                                    currency = it.sourceCurrency ?: it.currency
-                                )
-                            }
-                            .toHashSet()
+                        fun key(expense: ExpenseEntity) = LocalVaultKey(
+                            expense.timestamp, expense.sender, expense.rawBody,
+                            expense.sourceAmount ?: expense.amount, expense.sourceCurrency ?: expense.currency
+                        )
+                        val existingLocalKeys = dao.getAllExpensesSync().filter { it.smsId > 0L }
+                            .groupingBy(::key).eachCount()
+                        val legacyKeys = entitiesToInsert.filter { it.portableId in legacyPortableIds }
+                            .groupingBy(::key).eachCount()
+                        require(legacyKeys.none { (key, count) ->
+                            (existingLocalKeys[key] ?: 0) > 0 && (count > 1 || (existingLocalKeys[key] ?: 0) > 1)
+                        }) { "This older vault has transactions that match more than one row. Restore it to an empty ledger to keep them all." }
+                        var nextRestoredSmsId = (dao.getLowestRestoredSmsId() ?: 0L) - 1L
                         entitiesToInsert.filterNot {
-                            LocalVaultKey(
-                                timestamp = it.timestamp,
-                                sender = it.sender,
-                                rawBody = it.rawBody,
-                                amount = it.sourceAmount ?: it.amount,
-                                currency = it.sourceCurrency ?: it.currency
-                            ) in existingLocalKeys
-                        }
+                            it.portableId in legacyPortableIds && key(it) in existingLocalKeys
+                        }.map { it.copy(smsId = nextRestoredSmsId--) }
                     }
                     dao.insertExpenses(newExpenses)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
                 throw e
             } catch (e: Exception) {
                 throw VaultSaveException(e)
@@ -391,6 +405,9 @@ object DatabaseBackupHelper {
         random.nextBytes(salt)
         val iv = ByteArray(IV_LENGTH_BYTES)
         random.nextBytes(iv)
+
+        require(plainBytes.size <= MAX_VAULT_FILE_BYTES - MAGIC_HEADER_V2.size -
+            SALT_LENGTH_BYTES - IV_LENGTH_BYTES - TAG_LENGTH_BITS / 8) { "Backup file exceeds maximum allowed size." }
 
         val iterations = if (useV2) ITERATIONS_V2 else ITERATIONS
         val header = if (useV2) MAGIC_HEADER_V2 else MAGIC_HEADER
@@ -635,6 +652,10 @@ object DatabaseBackupHelper {
                 ?.toList() ?: emptyList()
         }.sortedByDescending { it.lastModified() }
     }
+
+    fun legacySnapshotNeedsPassphrase(context: Context): Boolean =
+        runCatching { listLocalSnapshots(context) }.getOrDefault(emptyList())
+            .let { it.isNotEmpty() && it.none(::isDeviceSnapshot) }
 
     suspend fun restoreLatestLocalSnapshot(
         context: Context,

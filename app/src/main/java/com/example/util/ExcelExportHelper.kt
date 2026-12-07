@@ -61,6 +61,9 @@ object ExcelExportHelper {
             val file = File(exportDir, fileName)
             partial = file
 
+            val blacklist = com.example.engine.SpendLedger.normalizeBlacklist(
+                com.example.data.ExpensePreferences(context).getBlacklistedMerchants()
+            )
             val sdfDate = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             val sdfTime = SimpleDateFormat("HH:mm:ss", Locale.US)
 
@@ -107,6 +110,10 @@ object ExcelExportHelper {
                     w.write("""    <Cell><Data ss:Type="String">Original Amount</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Original Currency</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Conversion Status</Data></Cell>"""); w.newLine()
+                    w.write("""    <Cell><Data ss:Type="String">Refunded Amount</Data></Cell>"""); w.newLine()
+                    w.write("""    <Cell><Data ss:Type="String">Reversal</Data></Cell>"""); w.newLine()
+                    w.write("""    <Cell><Data ss:Type="String">Excluded from Spend</Data></Cell>"""); w.newLine()
+                    w.write("""    <Cell><Data ss:Type="String">Net Spend</Data></Cell>"""); w.newLine()
                     w.write("""   </Row>"""); w.newLine()
 
                     // Rows — streamed one at a time, never buffered in memory
@@ -144,7 +151,14 @@ object ExcelExportHelper {
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanBody</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Amount"><Data ss:Type="Number">${String.format(Locale.US, "%.2f", item.sourceAmount ?: item.amount)}</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">${sanitizeCellText(item.sourceCurrency ?: item.currency)}</Data></Cell>"""); w.newLine()
-                        if (item.isConversionPending) w.write("""    <Cell><Data ss:Type="String">Pending</Data></Cell>""")
+                        w.write(if (item.isConversionPending) """<Cell><Data ss:Type="String">Pending</Data></Cell>""" else "<Cell/>")
+                        val excluded = item.isExcluded || item.isSelfTransfer || item.isCreditCardBill ||
+                            com.example.engine.SpendLedger.isBlacklisted(item.merchantOrRecipient, blacklist)
+                        val netSpend = if (excluded) 0.0 else item.effectiveSpendAmount
+                        w.write("""<Cell><Data ss:Type="Number">${item.refundedAmount}</Data></Cell>""")
+                        w.write("""<Cell><Data ss:Type="Boolean">${if (item.isRefundOrReversal) 1 else 0}</Data></Cell>""")
+                        w.write("""<Cell><Data ss:Type="Boolean">${if (excluded) 1 else 0}</Data></Cell>""")
+                        w.write(if (item.isConversionPending) "<Cell/>" else """<Cell><Data ss:Type="Number">$netSpend</Data></Cell>""")
                         w.newLine()
                         w.write("""   </Row>"""); w.newLine()
                     }

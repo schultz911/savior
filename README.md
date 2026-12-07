@@ -114,7 +114,7 @@ graph TD
 
     subgraph DataLayer ["3. STORAGE & SECURITY"]
         Rules --> Repo
-        Repo --> RoomDB[(Room SQLite DB v9)]
+        Repo --> RoomDB[(Room SQLite DB v10)]
         Repo --> Prefs[ExpensePreferences]
         RoomDB -. Keystore .- SnapSec[SnapshotSecretStore]
         RoomDB -. Backup/Restore .- Vault[AES-256-GCM Backup Vault]
@@ -188,7 +188,7 @@ savior/
 │   │   │   │   ├── InternalNotificationRouterActivity.kt # Non-exported notification trampoline
 │   │   │   │   ├── SpendTrackerApplication.kt # App lifecycle and WorkManager setup
 │   │   │   │   ├── ai/                    # AICore, OpenRouter client/categorizer, session guard
-│   │   │   │   ├── data/                  # Room v9 DB, entities, DAOs, repository, prefs
+│   │   │   │   ├── data/                  # Room v10 DB, entities, DAOs, repository, prefs
 │   │   │   │   ├── engine/                # SpendLedger and RecurringDetectionEngine
 │   │   │   │   ├── receiver/              # BootReceiver, CategoryActionReceiver, SmsReceiver
 │   │   │   │   ├── security/              # AppSecurityManager and SnapshotSecretStore

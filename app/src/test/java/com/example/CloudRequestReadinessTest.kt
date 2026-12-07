@@ -35,7 +35,7 @@ class CloudRequestReadinessTest {
         }
     }
 
-    @Test fun rateLimitHonorsCooldownThenRetriesAndTransientFailuresAreNotLatched() = runBlocking {
+    @Test fun rateLimitHonorsCooldownAndRepeatedServerFailuresPauseTheScan() = runBlocking {
         var time = 0L
         val session = CloudRequestSession { time }
         var attempts = 0
@@ -48,7 +48,10 @@ class CloudRequestReadinessTest {
         assertEquals(2, attempts)
         repeat(2) { runCatching { session.execute("key", "model") { attempts++; throw failure(500) } } }
         assertEquals(4, attempts)
-        repeat(2) { runCatching { session.execute("key", "model") { attempts++; throw java.io.IOException("offline") } } }
+        repeat(100) { runCatching { session.execute("key", "model") { attempts++ } } }
+        assertEquals(4, attempts)
+        val disconnected = CloudRequestSession { time }
+        repeat(100) { runCatching { disconnected.execute("key", "model") { attempts++; throw java.io.IOException("offline") } } }
         assertEquals(6, attempts)
     }
 }

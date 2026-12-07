@@ -183,9 +183,13 @@ class ExpensePreferences(context: Context) {
         get() = prefs.getString(KEY_OPENROUTER_MODEL, "anthropic/claude-haiku-5.5")?.takeIf { it.isNotBlank() } ?: "anthropic/claude-haiku-5.5"
         set(value) = prefs.edit().putString(KEY_OPENROUTER_MODEL, value.trim()).apply()
 
-    var isAiCoreForceEnabled: Boolean
-        get() = prefs.getBoolean(KEY_AICORE_FORCE_ENABLED, false)
-        set(value) = prefs.edit().putBoolean(KEY_AICORE_FORCE_ENABLED, value).apply()
+    var useOnDeviceAi: Boolean?
+        get() = if (prefs.contains("on_device_ai")) prefs.getBoolean("on_device_ai", true) else null
+        set(value) {
+            val editor = prefs.edit()
+            if (value == null) editor.remove("on_device_ai") else editor.putBoolean("on_device_ai", value)
+            editor.apply()
+        }
 
     fun getCategoryLimit(category: String): Double {
         val key = KEY_CATEGORY_LIMIT_PREFIX + category
@@ -321,7 +325,6 @@ class ExpensePreferences(context: Context) {
         private const val KEY_OPENROUTER_API_KEY_ENC = "key_openrouter_api_key_enc"
         private const val API_KEY_KEYSTORE_ALIAS = "savio_openrouter_api_key_v1"
         private const val KEY_OPENROUTER_MODEL = "key_openrouter_model"
-        private const val KEY_AICORE_FORCE_ENABLED = "key_aicore_force_enabled"
         private const val KEY_CATEGORY_LIMIT_PREFIX = "cat_limit_"
         private const val KEY_MERCHANT_CAT_PREFIX = "merchant_cat_"
         private const val KEY_BLACKLISTED_MERCHANTS = "key_blacklisted_merchants"

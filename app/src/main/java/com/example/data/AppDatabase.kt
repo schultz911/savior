@@ -8,7 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [ExpenseEntity::class, MerchantRuleEntity::class, InstrumentRuleEntity::class], version = 9, exportSchema = true)
+@Database(entities = [ExpenseEntity::class, MerchantRuleEntity::class, InstrumentRuleEntity::class], version = 10, exportSchema = true)
 @TypeConverters(ExpenseTypeConverter::class)
 abstract class AppDatabase : RoomDatabase() {
 
@@ -96,6 +96,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE expenses ADD COLUMN portableId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN refundPurchaseId TEXT")
+                db.execSQL("UPDATE expenses SET portableId = lower(hex(randomblob(16)))")
+                db.execSQL("CREATE UNIQUE INDEX index_expenses_portableId ON expenses(portableId)")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             val dbFile = context.getDatabasePath("spend_tracker_database")
             val existing = INSTANCE
@@ -116,7 +125,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "spend_tracker_database"
                     )
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                         .build()
                     INSTANCE = instance
                     instance

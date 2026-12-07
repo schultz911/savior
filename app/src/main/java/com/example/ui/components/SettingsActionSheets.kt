@@ -895,10 +895,11 @@ internal fun GuardrailsActionSheet(
 internal fun AiEngineActionSheet(
     currentApiKey: String,
     aiEngineTier: AiEngineTier,
-    isAiCoreForceEnabled: Boolean,
+    onDeviceAiEnabled: Boolean,
+    isOnDeviceAiSupported: Boolean,
     cloudFailureMessage: String?,
     onUpdateApiKey: (String) -> Unit,
-    onToggleAiCoreForce: (Boolean) -> Unit,
+    onToggleOnDeviceAi: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     var apiKeyInput by remember(currentApiKey) { mutableStateOf(currentApiKey) }
@@ -947,19 +948,16 @@ internal fun AiEngineActionSheet(
             )
         }
 
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = GlassCardBg,
-            border = BorderStroke(1.dp, GlassCardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        if (isOnDeviceAiSupported) {
             SettingsSwitchRow(
-                title = "On-Device Gemini Nano (AICore)",
-                subtitle = "Zero network egress local NPU classification",
-                checked = isAiCoreForceEnabled,
-                onCheckedChange = onToggleAiCoreForce,
-                switchTestTag = "toggle_aicore_force"
+                title = "Use on-device AI",
+                subtitle = "Classifies transactions locally when cloud AI is unavailable",
+                checked = onDeviceAiEnabled,
+                onCheckedChange = onToggleOnDeviceAi,
+                switchTestTag = "toggle_on_device_ai"
             )
+        } else {
+            Text("On-device AI is unavailable on this device.", style = MaterialTheme.typography.bodySmall)
         }
 
         OutlinedTextField(
@@ -1019,7 +1017,8 @@ internal fun VaultDataActionSheet(
     onTriggerBackupExport: (String) -> Unit,
     onTriggerBackupRestore: (String) -> Unit,
     onCreateSnapshot: (() -> Unit)?,
-    onRestoreSnapshot: (() -> Unit)?,
+    onRestoreSnapshot: ((String) -> Unit)?,
+    legacySnapshotNeedsPassphrase: () -> Boolean,
     onDismiss: () -> Unit
 ) {
     var vaultMode by remember { mutableStateOf<String?>(null) } // "export" | "restore"
@@ -1034,6 +1033,7 @@ internal fun VaultDataActionSheet(
     ) {
         if (vaultMode != null) {
             val isExport = vaultMode == "export"
+            val isLegacySnapshot = vaultMode == "legacySnapshot"
             var confirmPassphrase by remember(vaultMode) { mutableStateOf("") }
             val passphrasesMatch = !isExport || passphrase == confirmPassphrase
             val isPassphraseValid = if (isExport) {
@@ -1105,7 +1105,10 @@ internal fun VaultDataActionSheet(
                     onClick = {
                         if (isPassphraseValid) {
                             if (isExport) onTriggerBackupExport(passphrase)
-                            else onTriggerBackupRestore(passphrase)
+                            else if (isLegacySnapshot) {
+                                onRestoreSnapshot?.invoke(passphrase)
+                                onDismiss()
+                            } else onTriggerBackupRestore(passphrase)
                         }
                     },
                     enabled = isPassphraseValid,
@@ -1117,7 +1120,7 @@ internal fun VaultDataActionSheet(
                         .testTag("vault_submit_button")
                 ) {
                     Text(
-                        text = if (isExport) "Export Vault" else "Select File & Restore",
+                        text = if (isExport) "Export Vault" else if (isLegacySnapshot) "Restore Snapshot" else "Select File & Restore",
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1196,8 +1199,12 @@ internal fun VaultDataActionSheet(
                                         onClick = {
                                             if (confirmRestoreSnapshot) {
                                                 confirmRestoreSnapshot = false
-                                                onRestoreSnapshot()
-                                                onDismiss()
+                                                if (legacySnapshotNeedsPassphrase()) {
+                                                    vaultMode = "legacySnapshot"
+                                                } else {
+                                                    onRestoreSnapshot("")
+                                                    onDismiss()
+                                                }
                                             } else {
                                                 confirmRestoreSnapshot = true
                                             }

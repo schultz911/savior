@@ -256,7 +256,8 @@ object SpendAlertManager {
 
         for (bill in bills) {
             if (bill.isPaidThisMonth) continue
-            val diffDays = bill.typicalDayOfMonth - currentDay
+            val dueDay = bill.typicalDayOfMonth.coerceAtMost(cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
+            val diffDays = dueDay - currentDay
             if (diffDays in 0..2) {
                 val alertKey = "${currentMonthKey}_${bill.merchant}_${bill.typicalDayOfMonth}"
                 if (alertPrefs.getBoolean(alertKey, false)) continue
@@ -281,7 +282,7 @@ object SpendAlertManager {
                     else -> "In 2 Days"
                 }
                 val formattedAmt = formatCurrency(bill.expectedAmount, currency)
-                val ordinalDay = formatOrdinal(bill.typicalDayOfMonth)
+                val ordinalDay = formatOrdinal(dueDay)
                 val title = "${bill.merchant} · $formattedAmt"
 
                 val notification = applyPrivateVisibility(context, NotificationCompat.Builder(context, CHANNEL_ALERTS))

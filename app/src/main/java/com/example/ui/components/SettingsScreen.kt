@@ -117,8 +117,9 @@ fun SettingsScreen(
     currentBudget: Double,
     currentApiKey: String,
     aiEngineTier: AiEngineTier = AiEngineTier.LOCAL_RULES,
-    isAiCoreForceEnabled: Boolean = false,
-    onToggleAiCoreForce: (Boolean) -> Unit = {},
+    onDeviceAiEnabled: Boolean = false,
+    isOnDeviceAiSupported: Boolean = true,
+    onToggleOnDeviceAi: (Boolean) -> Unit = {},
     categoryLimits: Map<String, Double>,
     blacklistedMerchants: Set<String>,
     isNotificationActive: Boolean,
@@ -144,7 +145,8 @@ fun SettingsScreen(
     onTriggerBackupExport: (passphrase: String) -> Unit = {},
     onTriggerBackupRestore: (passphrase: String) -> Unit = {},
     onCreateSnapshot: (() -> Unit)? = null,
-    onRestoreSnapshot: (() -> Unit)? = null,
+    onRestoreSnapshot: ((String) -> Unit)? = null,
+    legacySnapshotNeedsPassphrase: () -> Boolean = { false },
     merchantRules: List<MerchantRuleEntity> = emptyList(),
     onAddMerchantRule: (pattern: String, category: String, alias: String) -> Unit = { _, _, _ -> },
     onDeleteMerchantRule: (Long) -> Unit = {},
@@ -747,10 +749,11 @@ fun SettingsScreen(
             AiEngineActionSheet(
                 currentApiKey = currentApiKey,
                 aiEngineTier = aiEngineTier,
-                isAiCoreForceEnabled = isAiCoreForceEnabled,
+                onDeviceAiEnabled = onDeviceAiEnabled,
+                isOnDeviceAiSupported = isOnDeviceAiSupported,
                 cloudFailureMessage = cloudFailureMessage,
                 onUpdateApiKey = onUpdateApiKey,
-                onToggleAiCoreForce = onToggleAiCoreForce,
+                onToggleOnDeviceAi = onToggleOnDeviceAi,
                 onDismiss = { activeSheet = null }
             )
         }
@@ -769,6 +772,7 @@ fun SettingsScreen(
                 },
                 onCreateSnapshot = onCreateSnapshot,
                 onRestoreSnapshot = onRestoreSnapshot,
+                legacySnapshotNeedsPassphrase = legacySnapshotNeedsPassphrase,
                 onDismiss = { activeSheet = null }
             )
         }

@@ -333,7 +333,7 @@ class LedgerInstrumentAndBackupTest {
       sender = "HDFC",
       timestamp = System.currentTimeMillis()
     )
-    val exp2 = exp1.copy(amount = 450.0)
+    val exp2 = exp1.copy(amount = 450.0, portableId = java.util.UUID.randomUUID().toString())
     val id1 = dao.insertExpense(exp1)
     val id2 = dao.insertExpense(exp2)
 

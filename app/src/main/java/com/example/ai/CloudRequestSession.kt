@@ -28,12 +28,17 @@ internal class CloudRequestSession(
     companion object Key : CoroutineContext.Key<CloudRequestSession>
     private data class Failure(val until: Long, val message: String)
     private val failures = mutableMapOf<String, Failure>()
+    private val transientFailures = mutableSetOf<String>()
     private val mutex = Mutex()
     private var generation = CloudRetryControl.generation.get()
 
     suspend fun <T> execute(key: String, model: String, request: suspend () -> T): T = mutex.withLock {
         val currentGeneration = CloudRetryControl.generation.get()
-        if (generation != currentGeneration) { failures.clear(); generation = currentGeneration }
+        if (generation != currentGeneration) {
+            failures.clear()
+            transientFailures.clear()
+            generation = currentGeneration
+        }
         // Keep only an irreversible fingerprint of credentials in failure state.
         val configuration = MessageDigest.getInstance("SHA-256").digest((key + "\u0000" + model).toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -42,7 +47,10 @@ internal class CloudRequestSession(
             failures.remove(configuration)
         }
         try {
-            request().also { CloudRetryControl.report(null) }
+            request().also {
+                transientFailures.remove(configuration)
+                CloudRetryControl.report(null)
+            }
         } catch (e: HttpException) {
             val message = when (e.code()) {
                 401 -> "Cloud AI rejected the API key. Offline processing is active for this scan. Check the key or retry."
@@ -50,12 +58,24 @@ internal class CloudRequestSession(
                 429 -> "Cloud AI is rate limited. Offline processing is active while it cools down."
                 else -> null
             }
+            if (e.code() in 500..599) recordTransientFailure(configuration)
             if (message != null) {
                 val until = if (e.code() == 429) now() + retryDelay(e.response()?.headers()?.get("Retry-After")) else Long.MAX_VALUE
                 failures[configuration] = Failure(until, message)
                 CloudRetryControl.report(message)
             }
             throw e
+        } catch (e: java.io.IOException) {
+            recordTransientFailure(configuration)
+            throw e
+        }
+    }
+
+    private fun recordTransientFailure(configuration: String) {
+        if (!transientFailures.add(configuration)) {
+            val message = "Cloud AI is unavailable. Offline processing is active for this scan."
+            failures[configuration] = Failure(Long.MAX_VALUE, message)
+            CloudRetryControl.report(message)
         }
     }
 

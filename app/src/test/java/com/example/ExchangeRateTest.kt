@@ -4,6 +4,7 @@ import com.example.data.ExpenseEntity
 import com.example.data.ExchangeRates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ExchangeRateTest {
@@ -18,6 +19,16 @@ class ExchangeRateTest {
         val euros = ExchangeRates.project(rupees, "€", 0.9)
         assertEquals(18.0, euros.amount, 0.0)
         assertEquals(4.5, euros.refundedAmount, 0.0)
+    }
+
+    @Test fun subtotalUsesOnlyResolvedAmountsInTheSelectedCurrency() {
+        val rupees = ExpenseEntity(amount = 1000.0, currency = "₹")
+        val dollars = ExpenseEntity(amount = 12.0, currency = "$")
+        val pending = ExchangeRates.project(rupees, "$", null)
+        val rows = listOf(rupees, pending, dollars)
+        assertFalse(rupees.hasDisplayAmount("$"))
+        assertFalse(pending.hasDisplayAmount("$"))
+        assertEquals(listOf(dollars), rows.filter { it.hasDisplayAmount("$") })
     }
 
     @Test fun currencyLabelsResolveToPublicRateCodes() {

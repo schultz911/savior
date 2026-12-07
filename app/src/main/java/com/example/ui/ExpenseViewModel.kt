@@ -82,7 +82,8 @@ data class MonthlyTotalsSummary(
     val transfersTotal: Double = 0.0,
     val spendsTotal: Double = 0.0,
     val creditCardsTotal: Double = 0.0,
-    val selfTotal: Double = 0.0
+    val selfTotal: Double = 0.0,
+    val pendingCount: Int = 0
 )
 
 data class FilterCriteria(
@@ -113,12 +114,12 @@ class ExpenseViewModel(
     private val preferences: ExpensePreferences
 ) : AndroidViewModel(application) {
 
-    private val currentDefaultMonth = ExpenseEntity.formatMonthKey(System.currentTimeMillis())
+    private val currentDefaultMonth = MutableStateFlow(ExpenseEntity.formatMonthKey(System.currentTimeMillis()))
 
     private val _currentTab = MutableStateFlow(SavioScreenTab.DASHBOARD)
     val currentTab: StateFlow<SavioScreenTab> = _currentTab.asStateFlow()
 
-    private val _selectedMonthKey = MutableStateFlow(currentDefaultMonth)
+    private val _selectedMonthKey = MutableStateFlow(currentDefaultMonth.value)
     val selectedMonthKey: StateFlow<String> = _selectedMonthKey.asStateFlow()
 
     private val _selectedFilter = MutableStateFlow(ExpenseFilter.ALL)
@@ -184,17 +185,17 @@ class ExpenseViewModel(
     private val _openRouterApiKey = MutableStateFlow(preferences.openRouterApiKey)
     val openRouterApiKey: StateFlow<String> = _openRouterApiKey.asStateFlow()
 
-    private val _isAiCoreForceEnabled = MutableStateFlow(preferences.isAiCoreForceEnabled)
-    val isAiCoreForceEnabled: StateFlow<Boolean> = _isAiCoreForceEnabled.asStateFlow()
+    private val _onDeviceAiEnabled = MutableStateFlow(AiCoreCategorizer.isAiCoreAvailable(application))
+    val onDeviceAiEnabled: StateFlow<Boolean> = _onDeviceAiEnabled.asStateFlow()
 
-    fun toggleAiCoreForce(enabled: Boolean) {
-        preferences.isAiCoreForceEnabled = enabled
-        _isAiCoreForceEnabled.value = enabled
+    fun toggleOnDeviceAi(enabled: Boolean) {
+        preferences.useOnDeviceAi = enabled
+        _onDeviceAiEnabled.value = enabled
     }
 
     val aiEngineTier: StateFlow<AiEngineTier> = combine(
         _openRouterApiKey,
-        _isAiCoreForceEnabled,
+        _onDeviceAiEnabled,
         AiCoreCategorizer.lastUsedSystemInference
     ) { key, _, usedSystem ->
         if (key.trim().isNotEmpty()) {
@@ -254,10 +255,9 @@ class ExpenseViewModel(
     fun isMerchantSpend(item: ExpenseEntity): Boolean =
         !isTransfer(item) && !isSelf(item) && !isCreditCard(item)
 
-    val allMonthKeys: StateFlow<List<String>> = repository.allMonthKeys
-        .map { keys ->
-            if (!keys.contains(currentDefaultMonth)) {
-                (listOf(currentDefaultMonth) + keys).distinct()
+    val allMonthKeys: StateFlow<List<String>> = combine(repository.allMonthKeys, currentDefaultMonth) { keys, month ->
+            if (!keys.contains(month)) {
+                (listOf(month) + keys).distinct()
             } else {
                 keys
             }
@@ -265,7 +265,7 @@ class ExpenseViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = listOf(currentDefaultMonth)
+            initialValue = listOf(currentDefaultMonth.value)
         )
 
     val allExpenses: StateFlow<List<ExpenseEntity>> = repository.allExpenses
@@ -466,15 +466,15 @@ class ExpenseViewModel(
         _monthlyBudget,
         predictedRecurringBills,
         _blacklistedMerchants,
-        _selectedMonthKey
-    ) { expenses, budget, recurring, blacklisted, selectedMonthKey ->
+        combine(_selectedMonthKey, currentDefaultMonth, _currency, ::Triple)
+    ) { expenses, budget, recurring, blacklisted, (selectedMonthKey, month, currency) ->
         com.example.engine.LedgerAnalyticsCalculator.computeSafeSpendPacing(
-            expenses = expenses,
+            expenses = expenses.filter { it.hasDisplayAmount(currency) },
             budget = budget,
-            recurring = recurring,
+            recurring = recurring.filter { it.currency == currency },
             blacklisted = blacklisted,
             selectedMonthKey = selectedMonthKey,
-            currentMonthKey = currentDefaultMonth
+            currentMonthKey = month
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -484,16 +484,19 @@ class ExpenseViewModel(
     // Single-pass aggregated monthly totals via SpendLedger
     val monthlyTotalsSummary: StateFlow<MonthlyTotalsSummary> = combine(
         currentMonthExpenses,
-        _blacklistedMerchants
-    ) { list, blacklisted ->
+        _blacklistedMerchants,
+        _currency
+    ) { list, blacklisted, currency ->
         val normalizedBlacklist = com.example.engine.SpendLedger.normalizeBlacklist(blacklisted)
-        val breakdown = com.example.engine.SpendLedger.summarizeBreakdown(list, normalizedBlacklist)
+        val converted = list.filter { it.hasDisplayAmount(currency) }
+        val breakdown = com.example.engine.SpendLedger.summarizeBreakdown(converted, normalizedBlacklist)
         MonthlyTotalsSummary(
             monthlyTotal = breakdown.monthlyTotal,
             transfersTotal = breakdown.transfersTotal,
             spendsTotal = breakdown.spendsTotal,
             creditCardsTotal = breakdown.creditCardsTotal,
-            selfTotal = breakdown.selfTotal
+            selfTotal = breakdown.selfTotal,
+            pendingCount = list.size - converted.size
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -501,42 +504,12 @@ class ExpenseViewModel(
         initialValue = MonthlyTotalsSummary()
     )
 
-    val monthlyTotal: StateFlow<Double> = monthlyTotalsSummary.map { it.monthlyTotal }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = 0.0
-    )
-
-    val transfersTotal: StateFlow<Double> = monthlyTotalsSummary.map { it.transfersTotal }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = 0.0
-    )
-
-    val spendsTotal: StateFlow<Double> = monthlyTotalsSummary.map { it.spendsTotal }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = 0.0
-    )
-
-    val creditCardsTotal: StateFlow<Double> = monthlyTotalsSummary.map { it.creditCardsTotal }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = 0.0
-    )
-
-    val selfTotal: StateFlow<Double> = monthlyTotalsSummary.map { it.selfTotal }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = 0.0
-    )
-
     // Live savings for selected month = Monthly Salary - Net Spend
     val monthlySavings: StateFlow<Double> = combine(
         _monthlySalary,
-        monthlyTotal
-    ) { salary, spent ->
-        (salary - spent)
+        monthlyTotalsSummary
+    ) { salary, summary ->
+        (salary - summary.monthlyTotal)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -556,14 +529,14 @@ class ExpenseViewModel(
         currentMonthExpenses,
         _monthlyBudget,
         _blacklistedMerchants,
-        _selectedMonthKey
-    ) { expenses, budget, blacklisted, monthKey ->
+        combine(_selectedMonthKey, currentDefaultMonth, _currency, ::Triple)
+    ) { expenses, budget, blacklisted, (monthKey, month, currency) ->
         com.example.engine.LedgerAnalyticsCalculator.computeDailyBurnDown(
-            expenses = expenses,
+            expenses = expenses.filter { it.hasDisplayAmount(currency) },
             budget = budget,
             blacklisted = blacklisted,
             monthKey = monthKey,
-            currentMonthKey = currentDefaultMonth
+            currentMonthKey = month
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -585,10 +558,11 @@ class ExpenseViewModel(
         currentMonthExpenses,
         repository.allExpenses,
         repository.allInstrumentRules,
-        _blacklistedMerchants
-    ) { currentExpenses, allExpenses, rules, blacklisted ->
+        _blacklistedMerchants,
+        _currency
+    ) { currentExpenses, allExpenses, rules, blacklisted, currency ->
         val valid = currentExpenses.filter {
-            !it.isExcluded && !isBlacklistedMerchant(it.merchantOrRecipient, blacklisted) && !isSelf(it)
+            it.hasDisplayAmount(currency) && !it.isExcluded && !isBlacklistedMerchant(it.merchantOrRecipient, blacklisted) && !isSelf(it)
         }
         val netMonthTotal = valid.sumOf { it.effectiveSpendAmount }.coerceAtLeast(0.0)
         val crossLinkMap = com.example.util.InstrumentResolver.buildCrossLinkMap(allExpenses)
@@ -619,9 +593,10 @@ class ExpenseViewModel(
     val last12MonthsAnalytics: StateFlow<List<MonthAnalytics>> = combine(
         repository.allExpenses,
         _monthlySalary,
-        _blacklistedMerchants
-    ) { allExpensesList, salary, blacklisted ->
-        com.example.engine.LedgerAnalyticsCalculator.computeLast12MonthsAnalytics(allExpensesList, salary, blacklisted)
+        _blacklistedMerchants,
+        _currency
+    ) { allExpensesList, salary, blacklisted, currency ->
+        com.example.engine.LedgerAnalyticsCalculator.computeLast12MonthsAnalytics(allExpensesList.filter { it.hasDisplayAmount(currency) }, salary, blacklisted)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -685,6 +660,13 @@ class ExpenseViewModel(
         _currentTab.value = tab
     }
 
+    fun refreshCurrentMonth() {
+        val month = ExpenseEntity.formatMonthKey(System.currentTimeMillis())
+        val wasFollowingCurrentMonth = _selectedMonthKey.value == currentDefaultMonth.value
+        currentDefaultMonth.value = month
+        if (wasFollowingCurrentMonth && _selectedMonthKey.value != month) selectMonth(month)
+    }
+
     fun selectMonth(monthKey: String) {
         _selectedMonthKey.value = monthKey
         _selectedAccountFilter.value = null
@@ -732,16 +714,24 @@ class ExpenseViewModel(
     }
 
     fun resetAndRescanInbox() {
+        if (_isSyncing.value) return
         viewModelScope.launch {
             _isSyncing.value = true
-            _syncFeedback.value = "Resetting database & rescanning SMS inbox..."
+            _syncFeedback.value = "Rescanning this month's SMS inbox…"
             try {
-                val count = repository.rescanAllInbox { current, total ->
-                    _syncFeedback.value = "Validating transactions with AI ($current/$total)..."
+                val result = repository.rescanAllInbox { current, total ->
+                    _syncFeedback.value = "Checking inbox messages ($current/$total)…"
                 }
-                _syncFeedback.value = "Reset complete! Synced $count transaction(s) from SMS."
+                _syncFeedback.value = when {
+                    result.checked == 0 -> "No financial SMS found in this month's inbox. Ledger unchanged."
+                    result.rebuilt + result.added == 0 ->
+                        "Checked ${result.checked} SMS. No transactions rebuilt or added."
+                    else -> "Checked ${result.checked} SMS. Rebuilt ${result.rebuilt} and added ${result.added} transactions."
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _syncFeedback.value = "Error scanning messages: ${e.localizedMessage}"
+                _syncFeedback.value = "Rescan stopped: ${e.localizedMessage}"
             } finally {
                 _isSyncing.value = false
             }
@@ -907,18 +897,24 @@ class ExpenseViewModel(
         }
     }
 
-    fun deleteExpense(id: Long) {
-        viewModelScope.launch {
-            repository.deleteExpense(id)
-            _syncFeedback.value = "Expense removed"
-        }
+    fun getLegacyRefundPurchases(refund: ExpenseEntity, onResult: (List<ExpenseEntity>) -> Unit) {
+        viewModelScope.launch { onResult(repository.getLegacyRefundPurchases(refund)) }
     }
 
-    fun deleteExpenses(ids: List<Long>) {
+    fun deleteExpenses(
+        ids: List<Long>,
+        legacyPurchase: ExpenseEntity? = null,
+        onDeleted: ((List<ExpenseEntity>) -> Unit)? = null
+    ) {
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            repository.deleteExpenses(ids)
-            _syncFeedback.value = "Deleted ${ids.size} transaction${if (ids.size == 1) "" else "s"}"
+            try {
+                val deleted = repository.deleteExpenses(ids, legacyPurchase)
+                if (onDeleted != null) onDeleted(deleted)
+                else _syncFeedback.value = "Deleted ${deleted.size} transaction(s)"
+            } catch (e: IllegalStateException) {
+                _syncFeedback.value = e.message ?: "Unable to delete transactions."
+            }
         }
     }
 
@@ -1116,10 +1112,14 @@ class ExpenseViewModel(
 
     fun deleteMonthData(monthKey: String) {
         viewModelScope.launch {
-            val count = repository.deleteExpensesForMonth(monthKey)
-            _syncFeedback.value = "Deleted $count transactions for ${ExpenseEntity.formatMonthDisplay(monthKey)}"
-            if (_selectedMonthKey.value == monthKey) {
-                _selectedMonthKey.value = currentDefaultMonth
+            try {
+                val count = repository.deleteExpensesForMonth(monthKey)
+                _syncFeedback.value = "Deleted $count transactions for ${ExpenseEntity.formatMonthDisplay(monthKey)}"
+                if (_selectedMonthKey.value == monthKey) {
+                    _selectedMonthKey.value = currentDefaultMonth.value
+                }
+            } catch (e: IllegalStateException) {
+                _syncFeedback.value = e.message ?: "Unable to delete transactions."
             }
         }
     }
@@ -1131,7 +1131,7 @@ class ExpenseViewModel(
         _monthlySalary.value = preferences.monthlySalary
         _savingsGoal.value = preferences.savingsGoal
         _openRouterApiKey.value = preferences.openRouterApiKey
-        _isAiCoreForceEnabled.value = preferences.isAiCoreForceEnabled
+        _onDeviceAiEnabled.value = AiCoreCategorizer.isAiCoreAvailable(getApplication())
         _isPersistentNotificationEnabled.value = preferences.isPersistentNotificationEnabled
         _isBiometricLockEnabled.value = preferences.isBiometricLockEnabled
         _isPrivacyShieldEnabled.value = preferences.isPrivacyShieldEnabled

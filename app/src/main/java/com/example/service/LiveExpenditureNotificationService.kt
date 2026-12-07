@@ -69,11 +69,13 @@ class LiveExpenditureNotificationService : Service() {
                 val currency = prefs.currency
                 val budget = prefs.monthlyBudget
                 val normalizedBlacklist = com.example.engine.SpendLedger.normalizeBlacklist(prefs.getBlacklistedMerchants())
-                val totalSpend = com.example.engine.SpendLedger.summarizeNetSpend(currentMonthExpenses, normalizedBlacklist)
+                val converted = currentMonthExpenses.filter { it.hasDisplayAmount(currency) }
+                val pendingCount = currentMonthExpenses.size - converted.size
+                val totalSpend = com.example.engine.SpendLedger.summarizeNetSpend(converted, normalizedBlacklist)
 
                 val totalFormatted = formatCurrency(totalSpend, currency)
                 val shortMonth = monthName.take(3)
-                val title = "$totalFormatted · $shortMonth"
+                val title = if (pendingCount == 0) "$totalFormatted · $shortMonth" else "$totalFormatted · $pendingCount pending"
 
                 val cal = java.util.Calendar.getInstance()
                 val daysInMonth = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
@@ -83,7 +85,7 @@ class LiveExpenditureNotificationService : Service() {
                 // The radar tracks only manually marked bills, across all history.
                 val manualRecurring = dao.getRecurringExpensesSync()
                 val ignoredMerchants = prefs.getIgnoredRecurringMerchants()
-                val recurringCommitments = RecurringDetectionEngine.detectRecurringBills(manualRecurring, currentMonthKey, ignoredMerchants)
+                val recurringCommitments = RecurringDetectionEngine.detectRecurringBills(manualRecurring.filter { it.hasDisplayAmount(currency) }, currentMonthKey, ignoredMerchants)
                 val upcomingRecurring = recurringCommitments.filter { !it.isPaidThisMonth }.sumOf { it.expectedAmount }
                 val remainingDiscretionary = (budget - totalSpend - upcomingRecurring).coerceAtLeast(0.0)
                 val safeDaily = if (budget > 0) remainingDiscretionary / daysRemaining else 0.0

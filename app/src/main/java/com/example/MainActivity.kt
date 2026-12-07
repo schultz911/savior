@@ -36,6 +36,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -316,11 +317,12 @@ fun SpendTrackerScreen(
     val availableMonthKeys by viewModel.allMonthKeys.collectAsStateWithLifecycle()
     val currentMonthExpenses by viewModel.currentMonthExpenses.collectAsStateWithLifecycle()
     val filteredExpenses by viewModel.filteredExpenses.collectAsStateWithLifecycle()
-    val monthlyTotal by viewModel.monthlyTotal.collectAsStateWithLifecycle()
-    val transfersTotal by viewModel.transfersTotal.collectAsStateWithLifecycle()
-    val spendsTotal by viewModel.spendsTotal.collectAsStateWithLifecycle()
-    val creditCardsTotal by viewModel.creditCardsTotal.collectAsStateWithLifecycle()
-    val selfTotal by viewModel.selfTotal.collectAsStateWithLifecycle()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshCurrentMonth()
+    }
+
+    val monthlySummary by viewModel.monthlyTotalsSummary.collectAsStateWithLifecycle()
+    val (monthlyTotal, transfersTotal, spendsTotal, creditCardsTotal, selfTotal) = monthlySummary
     val blacklistedMerchants by viewModel.blacklistedMerchants.collectAsStateWithLifecycle()
     val monthlySavings by viewModel.monthlySavings.collectAsStateWithLifecycle()
     val monthlySalary by viewModel.monthlySalary.collectAsStateWithLifecycle()
@@ -379,7 +381,11 @@ fun SpendTrackerScreen(
                         if (res.isSuccess) {
                             snackbarHostState.showSnackbar("Vault backup saved (${res.getOrNull()} transactions encrypted).")
                         } else {
-                            snackbarHostState.showSnackbar("Could not create vault backup. Check storage space and try again.")
+                            val error = res.exceptionOrNull()
+                            snackbarHostState.showSnackbar(
+                                if (error is IllegalArgumentException) error.message ?: "Unable to export this vault."
+                                else "Could not create vault backup. Check storage space and try again."
+                            )
                         }
                     }
                 } catch (_: Exception) {
@@ -461,7 +467,7 @@ fun SpendTrackerScreen(
 
     var showTestSmsSheet by remember { mutableStateOf(false) }
     var showManualAddDialog by remember { mutableStateOf(false) }
-    var showResetRescanConfirmDialog by remember { mutableStateOf(false) }
+    var showResetRescanSheet by remember { mutableStateOf(false) }
     var assignCategoryTargetExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var editingInstrumentRule by remember { mutableStateOf<InstrumentRuleEntity?>(null) }
     var identifyTransferTargetExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
@@ -653,23 +659,63 @@ fun SpendTrackerScreen(
         }
     }
 
+    var legacyRefundToDelete by remember { mutableStateOf<ExpenseEntity?>(null) }
+    var legacyRefundPurchases by remember { mutableStateOf<List<ExpenseEntity>>(emptyList()) }
+
+    fun deleteTransactions(ids: List<Long>, purchase: ExpenseEntity? = null) {
+        viewModel.deleteExpenses(ids, purchase) { deleted ->
+            if (deleted.isNotEmpty()) {
+                coroutineScope.launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = if (deleted.size == 1) "Transaction deleted" else "Deleted ${deleted.size} transactions",
+                        actionLabel = "Undo",
+                        duration = SnackbarDuration.Long
+                    )
+                    if (result == SnackbarResult.ActionPerformed) viewModel.restoreExpenses(deleted)
+                }
+            }
+        }
+    }
+
+    legacyRefundToDelete?.let { refund ->
+        com.example.ui.components.SettingsActionSheetScaffold(
+            title = "Choose the refunded purchase",
+            subtitle = "Deleting this refund also removes its adjustment from the purchase.",
+            onDismiss = { legacyRefundToDelete = null },
+            sheetTestTag = "choose_refunded_purchase"
+        ) {
+            if (legacyRefundPurchases.isEmpty()) {
+                Text("No purchase with a matching refund adjustment was found.")
+            }
+            for (purchase in legacyRefundPurchases) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        legacyRefundToDelete = null
+                        deleteTransactions(listOf(refund.id), purchase)
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text("${purchase.merchantOrRecipient} · ${purchase.currency}${purchase.amount} · " +
+                        com.example.util.Formatters.formatDate(purchase.timestamp, "d MMM yyyy") +
+                        purchase.accountInfo.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
+                }
+            }
+        }
+    }
+
     // Shared TransactionItemCard callbacks across Dashboard and Analytics so neither tab drifts
     val sharedCardActions = remember(viewModel, coroutineScope, snackbarHostState) {
         TransactionCardActions(
             onDelete = { expenseId ->
                 viewModel.getExpensesByIds(listOf(expenseId)) { deletedItems ->
-                    viewModel.deleteExpense(expenseId)
-                    if (deletedItems.isNotEmpty()) {
-                        coroutineScope.launch {
-                            val result = snackbarHostState.showSnackbar(
-                                message = "Transaction deleted",
-                                actionLabel = "Undo",
-                                duration = androidx.compose.material3.SnackbarDuration.Long
-                            )
-                            if (result == SnackbarResult.ActionPerformed) {
-                                viewModel.restoreExpenses(deletedItems)
-                            }
+                    val refund = deletedItems.singleOrNull()
+                    if (refund != null && refund.isRefundOrReversal && refund.isExcluded && refund.refundPurchaseId == null) {
+                        viewModel.getLegacyRefundPurchases(refund) { purchases ->
+                            legacyRefundPurchases = purchases
+                            legacyRefundToDelete = refund
                         }
+                    } else {
+                        deleteTransactions(listOf(expenseId))
                     }
                 }
             },
@@ -852,7 +898,7 @@ fun SpendTrackerScreen(
                 val merchantRules by viewModel.merchantRules.collectAsStateWithLifecycle()
                 val openRouterApiKey by viewModel.openRouterApiKey.collectAsStateWithLifecycle()
                 val aiEngineTier by viewModel.aiEngineTier.collectAsStateWithLifecycle()
-                val isAiCoreForceEnabled by viewModel.isAiCoreForceEnabled.collectAsStateWithLifecycle()
+                val onDeviceAiEnabled by viewModel.onDeviceAiEnabled.collectAsStateWithLifecycle()
                 val categoryLimits by viewModel.categoryLimits.collectAsStateWithLifecycle()
                 val lockTimeoutSeconds by viewModel.lockTimeoutSeconds.collectAsStateWithLifecycle()
                 val isVelocityAlertsEnabled by viewModel.isVelocityAlertsEnabled.collectAsStateWithLifecycle()
@@ -876,8 +922,9 @@ fun SpendTrackerScreen(
                         currentBudget = monthlyBudget,
                         currentApiKey = openRouterApiKey,
                         aiEngineTier = aiEngineTier,
-                        isAiCoreForceEnabled = isAiCoreForceEnabled,
-                        onToggleAiCoreForce = { viewModel.toggleAiCoreForce(it) },
+                        onDeviceAiEnabled = onDeviceAiEnabled,
+                        isOnDeviceAiSupported = com.example.ai.AiCoreCategorizer.isSupportedDevice(context),
+                        onToggleOnDeviceAi = { viewModel.toggleOnDeviceAi(it) },
                         categoryLimits = categoryLimits,
                         blacklistedMerchants = blacklistedMerchants,
                         isNotificationActive = isNotificationActive,
@@ -891,7 +938,7 @@ fun SpendTrackerScreen(
                         onRemoveBlacklistedMerchant = { viewModel.unblacklistMerchant(it) },
                         onToggleNotification = { viewModel.togglePersistentNotification(it) },
                         onClearAll = { viewModel.clearAll() },
-                        onRemoveSampleExpenses = viewModel::deleteExpenses,
+                        onRemoveSampleExpenses = { viewModel.deleteExpenses(it) },
                         onNavigateBack = { viewModel.setTab(SavioScreenTab.DASHBOARD) },
                         allExpenses = allExpenses,
                         isBiometricLockEnabled = isBiometricLockEnabled,
@@ -956,7 +1003,8 @@ fun SpendTrackerScreen(
                                 }
                             }
                         },
-                        onRestoreSnapshot = {
+                        legacySnapshotNeedsPassphrase = { DatabaseBackupHelper.legacySnapshotNeedsPassphrase(context) },
+                        onRestoreSnapshot = { passphrase ->
                             coroutineScope.launch {
                                 val app = context.applicationContext as SpendTrackerApplication
                                 val res = DatabaseBackupHelper.restoreLatestLocalSnapshot(
@@ -964,6 +1012,7 @@ fun SpendTrackerScreen(
                                     dao = app.database.expenseDao(),
                                     preferences = app.preferences,
                                     ruleDao = app.database.merchantRuleDao(),
+                                    passphrase = passphrase,
                                     instrumentRuleDao = app.database.instrumentRuleDao()
                                 )
                                 if (res.isSuccess) {
@@ -1108,6 +1157,14 @@ fun SpendTrackerScreen(
                                     onForestSurface = true
                                 )
 
+                                if (monthlySummary.pendingCount > 0) {
+                                    Text(
+                                        "Subtotal · ${monthlySummary.pendingCount} pending conversion",
+                                        color = com.example.ui.theme.SavioOnAccent,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+
                                 ExpenditureHeroCard(
                                     monthDisplay = ExpenseEntity.formatMonthDisplay(selectedMonthKey),
                                     totalExpenditure = monthlyTotal,
@@ -1151,7 +1208,7 @@ fun SpendTrackerScreen(
                     item(key = "spend_breakup_pie", contentType = "pie_chart") {
                         Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
                             SpendBreakupPieChartCard(
-                                expenses = currentMonthExpenses,
+                                expenses = currentMonthExpenses.filter { it.hasDisplayAmount(currency) },
                                 currency = currency,
                                 categoryLimits = categoryLimits,
                                 blacklistedMerchants = blacklistedMerchants,
@@ -1176,7 +1233,7 @@ fun SpendTrackerScreen(
                                 isSyncing = isSyncing,
                                 onRequestPermissions = { requestRequiredPermissions() },
                                 onSyncInbox = { viewModel.syncSmsInbox() },
-                                onResetAndRescan = { showResetRescanConfirmDialog = true }
+                                onResetAndRescan = { showResetRescanSheet = true }
                             )
                         }
                     }
@@ -1653,21 +1710,7 @@ fun SpendTrackerScreen(
                         showBulkDeleteConfirmDialog = false
                         isSelectionMode = false
                         selectedExpenseIds = emptySet()
-                        viewModel.getExpensesByIds(ids) { deletedItems ->
-                            viewModel.deleteExpenses(ids)
-                            if (deletedItems.isNotEmpty()) {
-                                coroutineScope.launch {
-                                    val result = snackbarHostState.showSnackbar(
-                                        message = "Deleted ${deletedItems.size} transaction${if (deletedItems.size == 1) "" else "s"}",
-                                        actionLabel = "Undo",
-                                        duration = androidx.compose.material3.SnackbarDuration.Long
-                                    )
-                                    if (result == SnackbarResult.ActionPerformed) {
-                                        viewModel.restoreExpenses(deletedItems)
-                                    }
-                                }
-                            }
-                        }
+                        deleteTransactions(ids)
                     },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = SavioSpendRose)
                 ) {
@@ -1682,41 +1725,44 @@ fun SpendTrackerScreen(
         )
     }
 
-    if (showResetRescanConfirmDialog) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showResetRescanConfirmDialog = false },
-            title = {
-                Text(
-                    text = "Reset & Rescan Inbox?",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-            },
-            text = {
-                Text(
-                    text = "This rebuilds untouched SMS entries for the current month. Earlier history, manual entries, edits and settled refunds are preserved.\n\nDo you wish to proceed?",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SavioSlateMuted
-                )
-            },
-            confirmButton = {
+    if (showResetRescanSheet) {
+        com.example.ui.components.SettingsActionSheetScaffold(
+            title = "Reset & Rescan Inbox",
+            onDismiss = { showResetRescanSheet = false },
+            sheetTestTag = "reset_rescan_sheet"
+        ) {
+            Text(
+                text = "Rebuild untouched transactions from this month’s SMS inbox. Earlier history, manual entries, edits and settled refunds are preserved.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SavioSlateMuted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { showResetRescanSheet = false },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = com.example.ui.theme.SavioInputShape
+                ) {
+                    Text("Cancel", color = SavioSlateMuted)
+                }
                 androidx.compose.material3.Button(
                     onClick = {
-                        showResetRescanConfirmDialog = false
+                        showResetRescanSheet = false
                         viewModel.resetAndRescanInbox()
                     },
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = SavioSpendRose)
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = com.example.ui.theme.SavioInputShape,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = SavioSpendRose,
+                        contentColor = com.example.ui.theme.SavioForestInk
+                    )
                 ) {
-                    Text("Reset & Rescan", color = Color.White)
-                }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(
-                    onClick = { showResetRescanConfirmDialog = false }
-                ) {
-                    Text("Cancel")
+                    Text("Reset & Rescan")
                 }
             }
-        )
+        }
     }
 
     // Instrument Editor Bottom Sheet

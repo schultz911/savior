@@ -450,7 +450,7 @@ class SaviorE2eTest {
         composeRule.onNodeWithTag("instrument_liquidity_card").assertIsDisplayed()
         composeRule.onNodeWithTag("instrument_filter_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("instrument_clear_filter").performClick()
-        composeRule.onNodeWithTag("register_instrument_Axis Card ••1004").performClick()
+        composeRule.onNodeWithTag("register_instrument_Axis Card ••1004").performScrollTo().performClick()
 
         assertEquals(null, selectedAccount)
         assertEquals("Axis Card ••1004", editedInstrument)
@@ -657,9 +657,9 @@ class SaviorE2eTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("VM-HDFCBK").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("instrument_delete_button").performClick()
+        composeRule.onNodeWithTag("instrument_delete_button").performScrollTo().performClick()
         assertEquals(-1L, deletedId)
-        composeRule.onNodeWithTag("instrument_confirm_delete_button").performClick()
+        composeRule.onNodeWithTag("instrument_confirm_delete_button").performScrollTo().performClick()
         assertEquals(7L, deletedId)
     }
 
@@ -789,8 +789,8 @@ class SaviorE2eTest {
                     currentSavingsGoal = 20000.0,
                     currentBudget = 30000.0,
                     currentApiKey = "",
-                    isAiCoreForceEnabled = aiCoreForced,
-                    onToggleAiCoreForce = { aiCoreForced = it },
+                    onDeviceAiEnabled = aiCoreForced,
+                    onToggleOnDeviceAi = { aiCoreForced = it },
                     categoryLimits = mapOf("Food & Dining" to 6000.0),
                     blacklistedMerchants = setOf("CRED Club"),
                     isNotificationActive = true,
@@ -822,7 +822,7 @@ class SaviorE2eTest {
             .performScrollToNode(hasTestTag("settings_row_ai"))
         composeRule.onNodeWithTag("settings_row_ai").performClick()
         composeRule.onNodeWithTag("settings_sheet_ai").assertIsDisplayed()
-        composeRule.onNodeWithTag("toggle_aicore_force").performClick()
+        composeRule.onNodeWithTag("toggle_on_device_ai").performClick()
         assertTrue(aiCoreForced)
         composeRule.onNodeWithText("Save AI Settings").performClick()
 

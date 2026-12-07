@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -11,6 +12,9 @@ interface ExpenseDao {
 
     @androidx.room.Transaction
     suspend fun restoreVaultRows(writeRows: suspend () -> List<Long>): List<Long> = writeRows()
+
+    @androidx.room.Transaction
+    suspend fun deleteLedgerRows(writeRows: suspend () -> List<ExpenseEntity>): List<ExpenseEntity> = writeRows()
 
     @Query("SELECT * FROM expenses ORDER BY timestamp DESC")
     fun getAllExpenses(): Flow<List<ExpenseEntity>>
@@ -40,6 +44,9 @@ interface ExpenseDao {
 
     @Query("SELECT DISTINCT monthKey FROM expenses ORDER BY monthKey DESC")
     fun getAllMonthKeys(): Flow<List<String>>
+
+    @Update(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun replaceExpense(expense: ExpenseEntity): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertExpense(expense: ExpenseEntity): Long
@@ -84,7 +91,6 @@ interface ExpenseDao {
         ORDER BY 
         CASE WHEN ABS(COALESCE(sourceAmount, amount) - :amount) < 0.01 THEN 0 ELSE 1 END,
         timestamp DESC 
-        LIMIT 2
     """)
     suspend fun getRefundCandidatesByMerchant(
         merchantKeyword: String,
@@ -105,7 +111,6 @@ interface ExpenseDao {
         AND (:currencies IS NULL OR INSTR(:currencies, '|' || UPPER(COALESCE(sourceCurrency, currency)) || '|') > 0)
           AND ABS(COALESCE(sourceAmount, amount) - :amount) < 0.01
         ORDER BY timestamp DESC 
-        LIMIT 2
     """)
     suspend fun getRefundCandidatesByAmount(
         amount: Double,
@@ -149,7 +154,7 @@ interface ExpenseDao {
         maxTimestamp: Long
     ): Boolean
 
-    @Query("UPDATE expenses SET refundedAmount = MIN(amount, refundedAmount + CASE WHEN sourceAmount > 0 THEN :refundAmount * amount / sourceAmount ELSE :refundAmount END), sourceRefundedAmount = CASE WHEN sourceAmount IS NULL THEN NULL ELSE MIN(sourceAmount, COALESCE(sourceRefundedAmount, 0) + :refundAmount) END WHERE id = :id")
+    @Query("UPDATE expenses SET refundedAmount = MAX(0, MIN(amount, refundedAmount + CASE WHEN sourceAmount > 0 THEN :refundAmount * amount / sourceAmount ELSE :refundAmount END)), sourceRefundedAmount = CASE WHEN sourceAmount IS NULL THEN NULL ELSE MAX(0, MIN(sourceAmount, COALESCE(sourceRefundedAmount, 0) + :refundAmount)) END WHERE id = :id")
     suspend fun applyRefund(id: Long, refundAmount: Double)
 
     @Query("UPDATE expenses SET isUserEdited = 1, refundedAmount = :refundAmount, sourceRefundedAmount = CASE WHEN sourceAmount > 0 AND amount > 0 THEN :refundAmount * sourceAmount / amount ELSE sourceRefundedAmount END WHERE id = :id")
@@ -170,11 +175,17 @@ interface ExpenseDao {
     """)
     suspend fun getExpensesInTimeWindowSync(minTimestamp: Long, maxTimestamp: Long, excludeId: Long): List<ExpenseEntity>
 
-    @Query("SELECT COUNT(*) > 0 FROM expenses WHERE smsId = :smsId AND smsId > 0")
-    suspend fun existsBySmsId(smsId: Long): Boolean
+    @Query("SELECT * FROM expenses WHERE portableId = :portableId")
+    suspend fun getExpenseByPortableId(portableId: String): ExpenseEntity?
 
-    @Query("SELECT COUNT(*) > 0 FROM expenses WHERE rawBody = :rawBody AND sender = :sender AND timestamp >= :minTimestamp AND timestamp <= :maxTimestamp AND (:smsId <= 0 OR smsId <= 0)")
-    suspend fun existsByRawBody(rawBody: String, sender: String, minTimestamp: Long, maxTimestamp: Long, smsId: Long = 0): Boolean
+    @Query("SELECT MIN(smsId) FROM expenses WHERE smsId < 0")
+    suspend fun getLowestRestoredSmsId(): Long?
+
+    @Query("SELECT COUNT(*) > 0 FROM expenses WHERE smsId = :smsId AND smsId > 0 AND id != :excludeId")
+    suspend fun existsBySmsId(smsId: Long, excludeId: Long = 0): Boolean
+
+    @Query("SELECT COUNT(*) > 0 FROM expenses WHERE rawBody = :rawBody AND sender = :sender AND timestamp >= :minTimestamp AND timestamp <= :maxTimestamp AND (:smsId <= 0 OR smsId <= 0) AND id != :excludeId")
+    suspend fun existsByRawBody(rawBody: String, sender: String, minTimestamp: Long, maxTimestamp: Long, smsId: Long = 0, excludeId: Long = 0): Boolean
 
     @Query("UPDATE expenses SET isUserEdited = 1, isRecurring = :isRecurring WHERE id = :id")
     suspend fun updateIsRecurring(id: Long, isRecurring: Boolean)
@@ -194,8 +205,11 @@ interface ExpenseDao {
     @Query("DELETE FROM expenses WHERE monthKey = :monthKey")
     suspend fun deleteExpensesForMonth(monthKey: String): Int
 
-    @Query("SELECT * FROM expenses WHERE monthKey = :monthKey AND smsId > 0 AND isUserEdited = 0 AND isReversal = 0 AND COALESCE(sourceRefundedAmount, refundedAmount) = 0 AND LOWER(category) NOT IN ('refund', 'reimbursement')")
+    @Query("SELECT * FROM expenses WHERE monthKey = :monthKey AND (smsId > 0 OR (rawBody != '' AND rawBody NOT LIKE 'Manual Entry:%')) AND isUserEdited = 0 AND isReversal = 0 AND COALESCE(sourceRefundedAmount, refundedAmount) = 0 AND LOWER(category) NOT IN ('refund', 'reimbursement')")
     suspend fun getUntouchedInboxExpensesForMonth(monthKey: String): List<ExpenseEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM expenses WHERE id = :id AND (smsId > 0 OR (rawBody != '' AND rawBody NOT LIKE 'Manual Entry:%')) AND isUserEdited = 0 AND isReversal = 0 AND COALESCE(sourceRefundedAmount, refundedAmount) = 0 AND LOWER(category) NOT IN ('refund', 'reimbursement'))")
+    suspend fun isUntouchedInboxExpense(id: Long): Boolean
 
     @Query("DELETE FROM expenses")
     suspend fun clearAll()

@@ -141,6 +141,16 @@ class SaviorEnhancementsTest {
     }
 
     @Test
+    fun `same merchant bills settle by their own amount and instrument`() {
+        val first = ExpenseEntity(id = 1, amount = 199.0, merchantOrRecipient = "Example",
+            accountInfo = "Card 4821", monthKey = "2026-11", isRecurring = true)
+        val second = first.copy(id = 2, amount = 999.0, accountInfo = "Card 1004")
+        val payment = second.copy(id = 3, monthKey = "2026-12")
+        val result = RecurringDetectionEngine.detectRecurringBills(listOf(first, second, payment), "2026-12")
+        assertEquals(1L, result.single { !it.isPaidThisMonth }.expenseId)
+    }
+
+    @Test
     fun `extractTransferDestinationToken returns null when no account or VPA token exists`() {
         val token = SmsParser.extractTransferDestinationToken("Paid Rs.100 at Bakery", "Bakery")
         assertNull(token)

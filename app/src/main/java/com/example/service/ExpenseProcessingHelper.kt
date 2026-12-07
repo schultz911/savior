@@ -219,6 +219,16 @@ object ExpenseProcessingHelper {
         return@withContext null
     }
 
+    private suspend fun com.example.data.ExpenseDao.insertOrReplaceInboxExpense(
+        expense: ExpenseEntity,
+        replacingId: Long?
+    ): Long {
+        if (replacingId == null) return insertExpense(expense)
+        if (!isUntouchedInboxExpense(replacingId)) return -1L
+        val previous = getExpenseById(replacingId) ?: return -1L
+        return if (replaceExpense(expense.copy(id = replacingId, portableId = previous.portableId)) == 1) replacingId else -1L
+    }
+
     private fun buildRefundParsedSms(
         aiMerchant: String,
         aiAmount: Double,
@@ -262,11 +272,8 @@ object ExpenseProcessingHelper {
         val prefs = app.preferences
 
         val resultExpense = app.database.withTransaction {
-            if (replacingExpenseId != null) {
-                dao.deleteExpenseById(replacingExpenseId)
-            }
             // 1. Fast-path smsId deduplication — skip if this SMS ID was already ingested
-            if (smsId > 0L && dao.existsBySmsId(smsId)) {
+            if (smsId > 0L && dao.existsBySmsId(smsId, replacingExpenseId ?: 0)) {
                 Log.d(TAG, "Fast-path smsId dedup in handleRefund: smsId=$smsId already stored, skipping.")
                 return@withTransaction null
             }
@@ -296,21 +303,22 @@ object ExpenseProcessingHelper {
             val sourceLabels = listOf(parsed.currency.uppercase(Locale.US), sourceCode, prefs.currency)
                 .filter { it.isNotEmpty() && com.example.data.ExchangeRates.code(it) == sourceCode }
                 .joinToString("|", "|", "|")
-            val matching: ExpenseEntity? = if (hasSpecificMerchant) {
-                dao.findMatchingDebitByMerchant(
-                    merchantKeyword = parsed.title.trim(),
-                    amount = parsed.amount,
-                    minTimestamp = minTimestamp,
-                    maxTimestamp = maxTimestamp,
-                    currencies = sourceLabels
-                )
+            val refundSuffix = com.example.util.InstrumentResolver.extractSuffix("", parsed.rawText)
+                ?: com.example.util.InstrumentResolver.extractSuffix(parsed.accountInfo)
+            val candidates = if (hasSpecificMerchant) {
+                dao.getRefundCandidatesByMerchant(parsed.title.trim(), parsed.amount, minTimestamp, maxTimestamp, sourceLabels)
             } else {
-                dao.findMatchingDebitByAmount(
-                    amount = parsed.amount,
-                    minTimestamp = minTimestamp,
-                    maxTimestamp = maxTimestamp,
-                    currencies = sourceLabels
-                )
+                dao.getRefundCandidatesByAmount(parsed.amount, minTimestamp, maxTimestamp, sourceLabels)
+            }.filter { candidate ->
+                val suffix = com.example.util.InstrumentResolver.extractSuffix(candidate.accountInfo, candidate.rawBody)
+                candidate.id != replacingExpenseId && (refundSuffix == null || suffix == null || suffix == refundSuffix)
+            }
+            val sameInstrument = candidates.filter {
+                refundSuffix != null && com.example.util.InstrumentResolver.extractSuffix(it.accountInfo, it.rawBody) == refundSuffix
+            }
+            val eligible = sameInstrument.ifEmpty { candidates }
+            val matching = eligible.singleOrNull() ?: eligible.singleOrNull {
+                kotlin.math.abs((it.sourceAmount ?: it.amount) - parsed.amount) < 0.01
             }
 
             val preferredCurrency = prefs.currency.ifEmpty { parsed.currency }
@@ -357,9 +365,10 @@ object ExpenseProcessingHelper {
                 timestamp = timestamp,
                 refundedAmount = 0.0,
                 isReversal = true,
-                isExcluded = (matching != null)
+                isExcluded = (matching != null),
+                refundPurchaseId = matching?.portableId
             ), preferredCurrency)
-            val id = dao.insertExpense(refundEntity)
+            val id = dao.insertOrReplaceInboxExpense(refundEntity, replacingExpenseId)
             if (id <= 0L) {
                 Log.d(TAG, "Duplicate refund ignored by Room unique index, skipping applyRefund.")
                 return@withTransaction null
@@ -369,7 +378,7 @@ object ExpenseProcessingHelper {
             if (matching != null) {
                 dao.applyRefund(matching.id, parsed.amount)
             }
-            refundEntity.copy(id = id)
+            if (replacingExpenseId == null) refundEntity.copy(id = id) else dao.getExpenseById(id)
         } ?: return@withContext null
 
         if (!isBatchSync && resultExpense.isConversionPending) app.refreshDisplayAmounts()
@@ -564,17 +573,14 @@ object ExpenseProcessingHelper {
         ), preferredCurrency)
 
         val insertedId = app.database.withTransaction {
-            if (replacingExpenseId != null) {
-                dao.deleteExpenseById(replacingExpenseId)
-            }
-            if (smsId > 0 && dao.existsBySmsId(smsId)) return@withTransaction -1L
+            if (smsId > 0 && dao.existsBySmsId(smsId, replacingExpenseId ?: 0)) return@withTransaction -1L
             if (parsed.rawText.length > 10 && dao.existsByRawBody(
-                    parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId
+                    parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId, replacingExpenseId ?: 0
                 )) return@withTransaction -1L
             val reference = if (isCreditCardPayment) cardPaymentReference.find(parsed.rawText)?.groupValues?.get(1) else null
             if (reference != null) {
                 val day = 86_400_000L
-                val recent = dao.getExpensesInTimeWindowSync(timestamp - day, timestamp + day, 0)
+                val recent = dao.getExpensesInTimeWindowSync(timestamp - day, timestamp + day, replacingExpenseId ?: 0)
                 val sourceCurrency = com.example.data.ExchangeRates.code(parsed.currency)
                 if (recent.any {
                     it.isCreditCardBill && (it.sourceAmount ?: it.amount) == parsed.amount &&
@@ -582,13 +588,14 @@ object ExpenseProcessingHelper {
                         cardPaymentReference.find(it.rawBody)?.groupValues?.get(1).equals(reference, ignoreCase = true)
                 }) return@withTransaction -1L
             }
-            dao.insertExpense(entity)
+            dao.insertOrReplaceInboxExpense(entity, replacingExpenseId)
         }
         if (insertedId <= 0L) {
             Log.d(TAG, "Duplicate expense ignored by Room unique index, skipping alerts.")
             return@withContext null
         }
-        val insertedExpense = entity.copy(id = insertedId)
+        val insertedExpense = if (replacingExpenseId == null) entity.copy(id = insertedId)
+        else dao.getExpenseById(insertedId) ?: return@withContext null
         if (!isBatchSync && insertedExpense.isConversionPending) app.refreshDisplayAmounts()
 
         // Real-time alerts and guardrail checks (suppressed during batch sync to prevent notification storms & redundant I/O)
@@ -701,7 +708,8 @@ object ExpenseProcessingHelper {
             val monthKey = expense.monthKey
             val ledger = com.example.engine.SpendLedger
             val totals = ledger.categoryBreakdown(
-                dao.getExpensesForMonthSync(monthKey), ledger.normalizeBlacklist(prefs.getBlacklistedMerchants())
+                dao.getExpensesForMonthSync(monthKey).filter { it.hasDisplayAmount(prefs.currency) },
+                ledger.normalizeBlacklist(prefs.getBlacklistedMerchants())
             )
             val totalSpentInCat = totals[category]?.first ?: 0.0
             val ratio = totalSpentInCat / limit

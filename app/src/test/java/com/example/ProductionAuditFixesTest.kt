@@ -18,7 +18,7 @@ import org.robolectric.RuntimeEnvironment
 class ProductionAuditFixesTest {
 
     @Test
-    fun roomMigrations1Through9ExecuteCleanlyOnRealSqliteAndPreserveRows() {
+    fun roomMigrations1Through10ExecuteCleanlyOnRealSqliteAndPreserveRows() {
         val context = RuntimeEnvironment.getApplication()
         val dbName = "migration_verify_test_${System.nanoTime()}.db"
         val config = SupportSQLiteOpenHelper.Configuration.builder(context)
@@ -72,7 +72,8 @@ class ProductionAuditFixesTest {
                 AppDatabase.MIGRATION_5_6,
                 AppDatabase.MIGRATION_6_7,
                 AppDatabase.MIGRATION_7_8,
-                AppDatabase.MIGRATION_8_9
+                AppDatabase.MIGRATION_8_9,
+                AppDatabase.MIGRATION_9_10
             )
             for (migration in migrations) {
                 migration.migrate(db)
@@ -469,35 +470,61 @@ class ProductionAuditFixesTest {
     }
 
     @Test
-    fun rescanPerMessageReplacementSwapsExpenseAtomically() = runBlocking {
-        val context = RuntimeEnvironment.getApplication()
-        val app = context as SpendTrackerApplication
+    fun rescanRebuildsMatchingInboxRowsAndPreservesProtectedRows() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as SpendTrackerApplication
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.READ_SMS)
         app.preferences.openRouterApiKey = ""
         val dao = app.database.expenseDao()
-        val ts = System.currentTimeMillis()
-        val oldId = dao.insertExpense(
-            com.example.data.ExpenseEntity(
-                smsId = 55443322L,
-                amount = 750.0,
-                merchantOrRecipient = "Old Generic",
-                category = "Uncategorized",
-                sender = "VM-HDFCBK",
-                rawBody = "Debited Rs 750.00 on HDFC Card ending 4821 at SWIGGY BANGALORE on 06-Dec.",
-                timestamp = ts
-            )
+        val timestamp = System.currentTimeMillis()
+        val sender = "VM-HDFCBK"
+        val body = "Debited Rs 750.00 on HDFC Card ending 4821 at SWIGGY BANGALORE on 06-Dec."
+        val old = com.example.data.ExpenseEntity(
+            smsId = 11,
+            amount = 750.0,
+            merchantOrRecipient = "Old Generic",
+            category = "Uncategorized",
+            sender = sender,
+            rawBody = body,
+            timestamp = timestamp
         )
-        val replaced = ExpenseProcessingHelper.processRawSms(
-            context = context,
-            rawText = "Debited Rs 750.00 on HDFC Card ending 4821 at SWIGGY BANGALORE on 06-Dec.",
-            sender = "VM-HDFCBK",
-            timestamp = ts,
-            smsId = 55443322L,
-            isBatchSync = true,
-            replacingExpenseId = oldId
+        val existingId = dao.insertExpense(old)
+        val legacy = old.copy(portableId = java.util.UUID.randomUUID().toString(), smsId = 0, amount = 751.0, rawBody = body.replace("750", "751"))
+        val legacyId = dao.insertExpense(legacy)
+        val edited = old.copy(
+            portableId = java.util.UUID.randomUUID().toString(), smsId = 13, amount = 752.0,
+            rawBody = body.replace("750", "752"), isUserEdited = true,
+            sourceAmount = 752.0, sourceCurrency = "₹", sourceRefundedAmount = 0.0
         )
-        assertNotNull("Rescan replacement must succeed", replaced)
-        assertEquals("Food & Dining", replaced!!.category)
-        assertEquals(null, dao.getExpenseById(oldId))
+        val editedId = dao.insertExpense(edited)
+
+        val provider = object : android.content.ContentProvider() {
+            override fun onCreate() = true
+            override fun getType(uri: android.net.Uri): String? = null
+            override fun insert(uri: android.net.Uri, values: android.content.ContentValues?): android.net.Uri? = null
+            override fun update(uri: android.net.Uri, values: android.content.ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+            override fun delete(uri: android.net.Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+            override fun query(uri: android.net.Uri, projection: Array<out String>?, selection: String?,
+                selectionArgs: Array<out String>?, sortOrder: String?
+            ) = android.database.MatrixCursor(arrayOf("_id", "address", "body", "date")).apply {
+                addRow(arrayOf<Any>(11L, sender, " $body ", timestamp))
+                addRow(arrayOf<Any>(12L, sender, legacy.rawBody, timestamp))
+                addRow(arrayOf<Any>(13L, sender, edited.rawBody, timestamp))
+                addRow(arrayOf<Any>(14L, sender, body.replace("750", "753"), timestamp))
+            }
+        }
+        provider.attachInfo(app, android.content.pm.ProviderInfo().apply { authority = "sms" })
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("sms", provider)
+
+        app.preferences.lastSyncTimestamp = timestamp - 86_400_000L
+        val result = app.repository.rescanAllInbox()
+        assertEquals(timestamp - 86_400_000L, app.preferences.lastSyncTimestamp)
+
+        assertEquals(com.example.data.ExpenseRepository.InboxScanResult(4, 2, 1), result)
+        assertEquals("Food & Dining", dao.getExpenseById(existingId)?.category)
+        assertEquals(12L, dao.getExpenseById(legacyId)?.smsId)
+        assertEquals("Food & Dining", dao.getExpenseById(legacyId)?.category)
+        assertEquals(edited.copy(id = editedId), dao.getExpenseById(editedId))
+        assertEquals(4, dao.getAllExpensesSync().size)
     }
 
     @Test

@@ -138,7 +138,7 @@ fun CalendarAnalyticsTab(
         }
     }
 
-    val monthsForYear = remember(selectedYear, allExpenses, currentMonthExpenses, monthlySalary, last12Months, isBlacklistedMerchant) {
+    val monthsForYear = remember(selectedYear, allExpenses, currentMonthExpenses, monthlySalary, last12Months, isBlacklistedMerchant, currency) {
         val sdfShort = SimpleDateFormat("MMM", Locale.US)
         val sdfFull = SimpleDateFormat("MMM yyyy", Locale.US)
         val cal = Calendar.getInstance()
@@ -160,7 +160,7 @@ fun CalendarAnalyticsTab(
                 null
             } else {
                 val totalSpent = if (expensesForM.isNotEmpty()) {
-                    com.example.engine.SpendLedger.summarizeNetSpend(expensesForM) {
+                    com.example.engine.SpendLedger.summarizeNetSpend(expensesForM.filter { it.hasDisplayAmount(currency) }) {
                         isBlacklistedMerchant?.invoke(it) == true
                     }
                 } else {
@@ -190,9 +190,9 @@ fun CalendarAnalyticsTab(
         monthsForYear.firstOrNull { it.monthKey == selectedMonthKey }
     }
 
-    val selectedTotalSpend = remember(selectedMonthExpenses, currentSelectedAnalytics, isBlacklistedMerchant) {
+    val selectedTotalSpend = remember(selectedMonthExpenses, currentSelectedAnalytics, isBlacklistedMerchant, currency) {
         currentSelectedAnalytics?.totalSpent
-            ?: com.example.engine.SpendLedger.summarizeNetSpend(selectedMonthExpenses) {
+            ?: com.example.engine.SpendLedger.summarizeNetSpend(selectedMonthExpenses.filter { it.hasDisplayAmount(currency) }) {
                 isBlacklistedMerchant?.invoke(it) == true
             }
     }
@@ -224,9 +224,9 @@ fun CalendarAnalyticsTab(
         } else emptyList()
     }
 
-    val prevTotalSpend = remember(prevMonthExpenses, last12Months, prevMonthKey, isBlacklistedMerchant) {
+    val prevTotalSpend = remember(prevMonthExpenses, last12Months, prevMonthKey, isBlacklistedMerchant, currency) {
         if (prevMonthExpenses.isNotEmpty()) {
-            com.example.engine.SpendLedger.summarizeNetSpend(prevMonthExpenses) {
+            com.example.engine.SpendLedger.summarizeNetSpend(prevMonthExpenses.filter { it.hasDisplayAmount(currency) }) {
                 isBlacklistedMerchant?.invoke(it) == true
             }
         } else {
@@ -495,6 +495,10 @@ fun CalendarAnalyticsTab(
                     .testTag("selected_month_summary_card")
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
+                    val pendingCount = selectedMonthExpenses.count { !it.hasDisplayAmount(currency) }
+                    if (pendingCount > 0) {
+                        Text("Subtotal · $pendingCount pending conversion", style = MaterialTheme.typography.bodySmall)
+                    }
                     // Header: Month eyebrow + Month-over-Month delta (no redundant SAVED IN chip)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -687,7 +691,7 @@ fun CalendarAnalyticsTab(
 
                     CategoryWiseBarGraph(
                         monthKey = selectedMonthKey,
-                        expenses = selectedMonthExpenses,
+                        expenses = selectedMonthExpenses.filter { it.hasDisplayAmount(currency) },
                         currency = currency,
                         prevMonthExpenses = prevMonthExpenses,
                         prevMonthShortLabel = prevMonthShortLabel,

@@ -42,24 +42,19 @@ object AiCoreCategorizer {
      * Checks if Android AICore / on-device AI system service is available and active on the device.
      */
     fun isAiCoreAvailable(context: Context): Boolean {
+        if (com.example.data.ExpensePreferences(context).useOnDeviceAi == false) return false
+        return isSupportedDevice(context)
+    }
+
+    fun isSupportedDevice(context: Context): Boolean {
         testAvailabilityOverride?.let { return it }
 
-        // 1. Manual user preference override: allows force-enabling on devices with custom ROMs or strict package isolation
-        try {
-            val prefs = com.example.data.ExpensePreferences(context)
-            if (prefs.isAiCoreForceEnabled) {
-                return true
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed reading isAiCoreForceEnabled preference: ${e.message}")
-        }
-
-        // 2. Hardware / OS version gate: AICore is natively integrated on Android 14+ (API 34+)
+        // Hardware / OS version gate: AICore is natively integrated on Android 14+ (API 34+)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             return false
         }
 
-        // 3. Check for AICore system packages across Google Pixel, Samsung Galaxy, and other OEMs
+        // Check for AICore system packages across Google Pixel, Samsung Galaxy, and other OEMs
         val pm = context.packageManager
         for (pkg in AICORE_CANDIDATE_PACKAGES) {
             try {
@@ -79,7 +74,7 @@ object AiCoreCategorizer {
             }
         }
 
-        // 4. Hardware heuristics for known flagship devices shipping with on-device NPU AI Core
+        // Hardware heuristics for known flagship devices shipping with on-device NPU AI Core
         if (isAiCoreHardwareDevice()) {
             return true
         }

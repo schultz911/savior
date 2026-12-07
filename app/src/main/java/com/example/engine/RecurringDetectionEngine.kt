@@ -77,16 +77,26 @@ object RecurringDetectionEngine {
             val currentByMerchant = currentMonthBills.groupBy { it.merchantOrRecipient.trim().lowercase(Locale.US) }
 
             for ((merchantKey, pastMerchantBills) in pastByMerchant) {
-                val currentCount = currentByMerchant[merchantKey]?.size ?: 0
-
                 // Reference past month: latest month before currentMonthKey where this merchant had bills
                 val latestPastMonth = pastMerchantBills.map { it.monthKey }.maxOrNull() ?: continue
                 val referenceBills = pastMerchantBills.filter { it.monthKey == latestPastMonth }
                     .sortedBy { it.timestamp }
 
-                // If current month has fewer settled payments than the reference month, the remaining are upcoming
-                if (currentCount < referenceBills.size) {
-                    val remainingUnpaid = referenceBills.drop(currentCount)
+                val remainingUnpaid = referenceBills.toMutableList()
+                for (payment in currentByMerchant[merchantKey].orEmpty()) {
+                    val match = remainingUnpaid.asSequence()
+                        .filter { it.accountInfo.isBlank() || payment.accountInfo.isBlank() || it.accountInfo == payment.accountInfo }
+                        .minWithOrNull(compareBy<ExpenseEntity> {
+                            kotlin.math.abs((it.sourceAmount ?: it.amount) - (payment.sourceAmount ?: payment.amount))
+                        }.thenBy {
+                            cal.timeInMillis = it.timestamp
+                            val dueDay = cal.get(Calendar.DAY_OF_MONTH)
+                            cal.timeInMillis = payment.timestamp
+                            kotlin.math.abs(dueDay - cal.get(Calendar.DAY_OF_MONTH))
+                        })
+                    if (match != null) remainingUnpaid.remove(match)
+                }
+                if (remainingUnpaid.isNotEmpty()) {
                     for (pastExp in remainingUnpaid) {
                         cal.timeInMillis = pastExp.timestamp
                         val day = cal.get(Calendar.DAY_OF_MONTH)

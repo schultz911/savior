@@ -289,20 +289,22 @@ class AiCategorizerTest {
   }
 
   @Test
-  fun `test aicore force enable preference override`() {
+  fun `on-device switch disables inference even on supported hardware`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val prefs = ExpensePreferences(context)
-    val origForce = prefs.isAiCoreForceEnabled
+    val original = prefs.useOnDeviceAi
     try {
-      prefs.isAiCoreForceEnabled = true
+      AiCoreCategorizer.testAvailabilityOverride = true
+      prefs.useOnDeviceAi = null
       assertTrue(AiCoreCategorizer.isAiCoreAvailable(context))
-
-      prefs.isAiCoreForceEnabled = false
-      // Without override and in Robolectric default env, returns based on system/hardware
+      prefs.useOnDeviceAi = false
+      assertFalse(AiCoreCategorizer.isAiCoreAvailable(context))
+      prefs.useOnDeviceAi = true
+      assertTrue(AiCoreCategorizer.isAiCoreAvailable(context))
       AiCoreCategorizer.testAvailabilityOverride = false
       assertFalse(AiCoreCategorizer.isAiCoreAvailable(context))
     } finally {
-      prefs.isAiCoreForceEnabled = origForce
+      prefs.useOnDeviceAi = original
       AiCoreCategorizer.testAvailabilityOverride = null
     }
   }

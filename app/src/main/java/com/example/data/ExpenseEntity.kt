@@ -14,7 +14,7 @@ import java.util.Locale
 @Entity(
     tableName = "expenses",
     indices = [
-        Index(value = ["monthKey"]),
+        Index(value = ["portableId"], unique = true), Index(value = ["monthKey"]),
         Index(value = ["timestamp"]),
         Index(value = ["smsId"]),
         Index(value = ["sender", "timestamp", "amount", "smsId"], unique = true)
@@ -49,10 +49,16 @@ data class ExpenseEntity(
     val sourceCurrency: String? = null,
     val sourceRefundedAmount: Double? = null,
     @ColumnInfo(defaultValue = "1")
-    val isUserEdited: Boolean = false
+    val isUserEdited: Boolean = false,
+    @ColumnInfo(defaultValue = "''")
+    val portableId: String = java.util.UUID.randomUUID().toString(),
+    val refundPurchaseId: String? = null
 ) {
     val isConversionPending: Boolean
         get() = amount == 0.0 && (sourceAmount ?: 0.0) > 0.0
+
+    fun hasDisplayAmount(displayCurrency: String): Boolean =
+        !isConversionPending && ExchangeRates.code(currency) == ExchangeRates.code(displayCurrency)
 
     val netAmount: Double
         get() = (amount - refundedAmount).coerceAtLeast(0.0)

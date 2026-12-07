@@ -443,6 +443,7 @@ class SmsParserAndRefundTest {
       amount = 500.0,
       merchantOrRecipient = "Zomato",
       originalMerchant = "Zomato",
+      accountInfo = "A/c 1234",
       category = "Food & Dining",
       sender = "HDFC-BANK",
       timestamp = debitTimestamp
@@ -460,6 +461,12 @@ class SmsParserAndRefundTest {
       timestamp = debitTimestamp + 3600000L // 1 hour later
     )
     dao.insertExpense(shellDebit)
+    val wrongAccount = debit.copy(
+      portableId = java.util.UUID.randomUUID().toString(),
+      accountInfo = "A/c 5678",
+      timestamp = debitTimestamp + 10_000L
+    )
+    val wrongAccountId = dao.insertExpense(wrongAccount)
 
     // 2. An intimation SMS arrives first -> should be ignored completely
     val intimationSms = "Your refund of Rs. 500 for Zomato order has been initiated. Refund ref no: 8891238. Amount will be credited in 2-4 days."
@@ -490,8 +497,8 @@ class SmsParserAndRefundTest {
     assertEquals("Food & Dining", refundResult.category)
     assertEquals(refundSmsId, refundResult.smsId)
     assertEquals(
-      "Matched Zomato refund must leave only Shell Petrol (500.0) in net spend",
-      500.0,
+      "Matched refund leaves the other-account debit and Shell Petrol in net spend",
+      1000.0,
       com.example.engine.SpendLedger.summarizeNetSpend(dao.getAllExpensesSync()),
       0.01
     )
@@ -514,6 +521,12 @@ class SmsParserAndRefundTest {
       smsId = 0L
     )
     assertNull("Duplicate refund with same rawText within 24h must be skipped", duplicateByContent)
+    assertEquals(debit.portableId, refundResult.refundPurchaseId)
+    assertEquals(0.0, dao.getExpenseById(wrongAccountId)?.refundedAmount)
+    val deleted = app.repository.deleteExpenses(listOf(refundResult.id))
+    assertEquals(0.0, dao.getExpenseById(debitId)?.refundedAmount)
+    app.repository.insertExpenses(deleted)
+    assertEquals(500.0, dao.getExpenseById(debitId)?.refundedAmount)
   }
 
   @Test
@@ -534,6 +547,8 @@ class SmsParserAndRefundTest {
       timestamp = System.currentTimeMillis()
     )
     dao.insertExpense(expense)
+    val other = expense.copy(smsId = uniqueSmsId + 1, portableId = java.util.UUID.randomUUID().toString())
+    dao.insertExpense(other)
     assertTrue("Original expense must exist by smsId", dao.existsBySmsId(uniqueSmsId))
 
     val baos = java.io.ByteArrayOutputStream()
@@ -562,7 +577,7 @@ class SmsParserAndRefundTest {
     assertTrue(restoreResult.isSuccess)
 
     assertFalse(dao.existsBySmsId(uniqueSmsId))
-    assertEquals("Starbucks Coffee", dao.getAllExpensesSync().single().merchantOrRecipient)
+    assertEquals(setOf(expense.portableId, other.portableId), dao.getAllExpensesSync().map { it.portableId }.toSet())
 
     dao.clearAll()
     assertTrue(com.example.util.DatabaseBackupHelper.restoreEncryptedBackup(
@@ -581,7 +596,7 @@ class SmsParserAndRefundTest {
       preferences = prefs,
       ruleDao = ruleDao
     ).getOrThrow())
-    assertEquals(1, dao.getAllExpensesSync().size)
+    assertEquals(2, dao.getAllExpensesSync().size)
   }
 
   @Test
