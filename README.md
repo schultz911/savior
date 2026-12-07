@@ -7,7 +7,7 @@ Local-first SMS expense tracker for Android.
 [![Platform](https://img.shields.io/badge/Platform-Android_7.0+_(API_24--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Room](https://img.shields.io/badge/Room_DB-v9_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
+[![Room](https://img.shields.io/badge/Room_DB-v10_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Tests](https://img.shields.io/badge/Tests-163_Unit_+_26_E2E_Passed-brightgreen)](#building-and-testing)
@@ -37,14 +37,16 @@ Categorization runs in three tiers: optional OpenRouter classification with your
 - Pairs credits and refunds (`isRefundOrReversal`) against original merchant debits and deducts refunded amounts with non-negative clamping.
 - Flags duplicate spends within 120 seconds and ±20% amount; tapping the alert opens a side-by-side sheet to keep one entry and delete the rest, or keep all.
 - Detects transfers to unlabeled accounts or VPAs, lets you name the recipient or mark it as `Self`, and saves a directional rule for future messages.
-- Supports multi-select bulk delete by long-pressing any transaction card or tapping Select in the Transactions header.
+- Supports bulk selection and deletion from the pinned action bar. Enter selection with a long press or **Select** in the Transactions header.
+- The **+** menu offers **Add Transaction** and **Parse SMS**. The SMS workflow opens a review form before saving.
+- Long-press **Scan Inbox** to rebuild the selected month from eligible SMS, including previously processed messages. The rebuild replaces that month’s transactions, including manual entries. If no transactions can be imported, clearing the month requires a second confirmation.
 - `WorkManager` inbox catch-up (`SmsCatchUpWorker`) imports historical SMS messages off the main thread without triggering notification floods.
 
 ### Hybrid AI categorization
 
 - Tier 1 (local deterministic engine): classifies messages using compiled regexes, merchant memory, and custom user rules. Runs offline in under 1 ms.
 - Tier 2 (on-device AICore): uses hardware NPU models (`com.google.android.aicore` or `com.samsung.android.rubin.app`) on compatible Pixel and Samsung devices.
-- Tier 3 (cloud LLM via OpenRouter): optional fallback for ambiguous merchants using `anthropic/claude-haiku-5.5` (or a model you pick). Includes circuit breakers, rate-limit cooldowns, and local SQLite caching so resolved merchants are not sent again.
+- Tier 3 (cloud LLM via OpenRouter): opt-in first parser for eligible financial SMS using `anthropic/claude-haiku-5.5` (or a model you pick). Includes circuit breakers, rate-limit cooldowns, and saved merchant rules that take precedence on insertion.
 
 ### Instruments and liquidity
 
@@ -99,17 +101,18 @@ Savior uses MVVM with a Repository layer and unidirectional data flow powered by
 graph TD
     subgraph Ingestion ["1. INGESTION & PARSING"]
         SMS[Incoming SMS / Inbox Sync] --> Receiver[SmsReceiver / SmsCatchUpWorker]
-        Receiver --> Parser[SmsParser Engine]
-        Manual[Manual Cash Entry] --> Repo[ExpenseRepository]
-        Parser --> Resolver[InstrumentResolver]
+        Receiver --> Gate[Local financial SMS filter]
+        Manual[Manual Transaction] --> Repo[ExpenseRepository]
     end
 
     subgraph Intelligence ["2. AI & CATEGORIZATION PIPELINE"]
-        Resolver --> Rules[Tier 1: Deterministic Rules & Memory]
-        Rules -- Unresolved --> AICore[Tier 2: On-Device AICore NPU]
-        AICore -- Unresolved --> CloudAI[Tier 3: OpenRouter Claude Haiku]
-        CloudAI --> Cache[Merchant Preference Cache]
-        Cache --> Rules
+        Gate --> CloudAI[OpenRouter when configured]
+        Gate -- No key --> AICore[On-device AICore when available]
+        CloudAI -- Fallback --> AICore
+        AICore -- Fallback --> Parser[Local regex parser]
+        CloudAI --> Rules[Validation and merchant rules]
+        AICore --> Rules
+        Parser --> Rules
     end
 
     subgraph DataLayer ["3. STORAGE & SECURITY"]
@@ -156,7 +159,7 @@ Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during bat
 ├─────────────────────────────────────────────────────────────┤
 │   [ Biometric Lock Screen: Fingerprint / Face / PIN ]       │
 ├─────────────────────────────────────────────────────────────┤
-│   Room Database (v9)  │   Device Snapshot Secret            │
+│   Room Database (v10)  │   Device Snapshot Secret            │
 │   (SQLite on Flash)   │   (Android Keystore Hardware Key)   │
 ├───────────────────────┴─────────────────────────────────────┤
 │   Encrypted Vault Export:                                   │
@@ -179,7 +182,7 @@ savior/
 ├── .github/workflows/release.yml          # Tag-triggered signed GitHub Release + SHA256SUMS
 ├── .githooks/pre-commit                   # Local Zero-Hex, Zero-Emoji, and link guardrails
 ├── app/
-│   ├── schemas/                           # Exported Room DB schemas (v9)
+│   ├── schemas/                           # Exported Room DB schemas (v10)
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── AndroidManifest.xml        # Permissions, services, receivers, queries
@@ -202,7 +205,7 @@ savior/
 │   │   │   └── res/                       # Fonts (Host Grotesk), drawables, mipmaps, themes
 │   │   ├── test/                          # 163 unit, Robolectric, and Roborazzi tests
 │   │   └── androidTest/                   # 26 Compose instrumented E2E tests
-│   └── build.gradle.kts                   # App module build config (v3.0 / versionCode 33)
+│   └── build.gradle.kts                   # App module build config (v3.1 / versionCode 42)
 ├── docs/
 │   ├── CODEMAPS/                          # Token-lean architecture, UI, data, dependency maps
 │   ├── adr/                               # Architecture Decision Records (0001-0003)
@@ -223,7 +226,7 @@ savior/
 
 - Android Studio Ladybug (2024.2.1+) or newer
 - JDK 21 (Gradle and CI run on JDK 21; bytecode targets Java 11)
-- Android SDK with `compileSdk = 36`, `minSdk = 24` (Android 7.0 to Android 16)
+- Android SDK 36.1, `minSdk = 24` (Android 7.0 to Android 16)
 - Physical Android device or emulator (the app includes a built-in SMS workbench with mock bank presets for emulator testing)
 
 ### Clone the repository
@@ -243,7 +246,7 @@ cd savior
 | `KEY_PASSWORD` | No | Release key alias (`upload`) password when signing with a custom release keystore. | `your-key-password` |
 <!-- END AUTO-GENERATED: env-vars -->
 
-To configure `.env` locally:
+To create a local signing configuration, copy the template, fill in the values, and export them from your shell before running Gradle.
 
 ```bash
 cp .env.example .env
@@ -258,12 +261,14 @@ OpenRouter API keys can be entered directly inside the app under Settings > AI C
 | :--- | :--- |
 | `./gradlew assembleDebug` | Build debug APK (`app/build/outputs/apk/debug/app-debug.apk`). |
 | `./gradlew assembleRelease` | Build a minified, resource-shrunk APK in `app/build/outputs/apk/release/`. Defaults to unsigned. |
-| `./gradlew testDebugUnitTest` | Run all 163 unit and Robolectric tests. |
-| `./gradlew connectedDebugAndroidTest` | Run all 26 Compose instrumented E2E tests on a connected device or emulator. |
+| `./gradlew testDebugUnitTest` | Run unit and Robolectric tests. |
+| `./gradlew connectedDebugAndroidTest` | Run instrumented tests on a connected device or emulator. |
 | `./gradlew verifyRoborazziDebug` | Check Roborazzi Compose screenshot regressions. |
 <!-- END AUTO-GENERATED: commands -->
 
 On Windows PowerShell, replace `./gradlew` with `.\gradlew.bat`.
+
+See the [contributing guide](docs/CONTRIBUTING.md) and [release and recovery runbook](docs/RUNBOOK.md).
 
 ### CI guardrails
 
@@ -305,7 +310,7 @@ adb install -r app-release.apk
 | `POST_NOTIFICATIONS` | Alerts and HUD | Shows budget alerts, duplicate warnings, and the live expenditure HUD. |
 | `RECEIVE_BOOT_COMPLETED` | Background sync | Restores the live HUD and recurring bill checks after reboot. |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Optional | Prevents OEM battery managers from stopping real-time alerts. |
-| `INTERNET` | Optional | Used only when you enter an OpenRouter API key for Tier 3 categorization. |
+| `INTERNET` | Optional | Used for reference exchange rates and OpenRouter parsing when configured. |
 
 Savior does not request contacts, broad external storage, microphone, location, or broad package visibility queries.
 

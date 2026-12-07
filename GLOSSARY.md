@@ -96,6 +96,14 @@ _Avoid_: High-Value Alert, Outlier Spend
 
 ### Privacy and Recovery
 
+**Inbox Sync**:
+An incremental import of eligible SMS **Transaction** records into the ledger.
+_Avoid_: Reset & Rescan, Restore
+
+**Reset & Rescan**:
+A rebuild of a selected calendar month's **Transaction** records from eligible SMS on the device. The rebuild replaces the existing records for that month, including manually added **Transaction** records.
+_Avoid_: Inbox Sync, Restore
+
 **Vault**:
 A portable, passphrase-protected encrypted backup file containing the user's full ledger, rules, and preferences for manual export or cross-device restore.
 _Avoid_: Backup File, Export Archive

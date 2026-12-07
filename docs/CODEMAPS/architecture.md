@@ -1,7 +1,7 @@
-<!-- Generated: 2026-12-06 | Files scanned: 69 | Token estimate: ~520 -->
+<!-- Generated: 2026-12-07 | Files scanned: 98 | Token estimate: ~520 -->
 # Architecture Codemap
 
-Single-module local-first Android app (`app/`, API 24-36, Jetpack Compose, Room DB v10, v3.0 / `versionCode = 33`).
+Single-module local-first Android app (`app/`, API 24-36, Jetpack Compose, Room DB v10, v3.1 / `versionCode = 42`).
 
 ## Data Flow
 
@@ -13,7 +13,7 @@ SMS Broadcast (SmsReceiver) / Inbox Sync (SmsCatchUpWorker -> SmsReader)
        On-device AI: AiCoreCategorizer (when OpenRouter is unconfigured or unavailable)
        Offline fallback: SmsParser + MerchantRuleDao + remembered category (<1 ms offline)
        Guards: isValidAiAmount (token-grounded) + local refund corroboration and fallback
-  -> ExpenseRepository -> Room (AppDatabase v8)
+  -> ExpenseRepository -> Room (AppDatabase v10)
   -> ExpenseViewModel (synchronous filterExpensesSync + Dispatchers.Default aggregations) -> Compose UI
   -> SpendAlertManager / LiveExpenditureNotificationService / WeeklySpendDigestWorker
 ```
@@ -27,6 +27,8 @@ SMS Broadcast (SmsReceiver) / Inbox Sync (SmsCatchUpWorker -> SmsReader)
 - `BootReceiver.kt` (`exported=true`): Restores Live HUD on `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`.
 - `CategoryActionReceiver.kt` (`exported=false`): Handles 1-tap notification category actions and saves merchant rules.
 - `LiveExpenditureNotificationService.kt` (`exported=false`): Renders the ongoing Live HUD via `NotificationRefreshWorker`.
+
+Reset & Rescan reads the selected month again and stages parsed messages before replacing that month in one database transaction. An empty rebuild requires confirmation.
 
 ## Core Engines
 

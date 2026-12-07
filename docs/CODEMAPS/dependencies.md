@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-06 | Files scanned: 5 | Token estimate: ~380 -->
+<!-- Generated: 2026-12-07 | Files scanned: 98 | Token estimate: ~520 -->
 # Dependencies and Build Codemap
 
 Source of truth: `gradle/libs.versions.toml`, `app/build.gradle.kts`, `.github/workflows/`.
@@ -7,7 +7,7 @@ Source of truth: `gradle/libs.versions.toml`, `app/build.gradle.kts`, `.github/w
 
 - Android Gradle Plugin: `9.1.1` | Kotlin: `2.2.10` | KSP: `2.3.5` | JDK: `21` (Java `11` bytecode)
 - `compileSdk = 36` (Android 16) | `minSdk = 24` (Android 7.0) | `targetSdk = 36`
-- `applicationId = "com.aistudio.spendtracker.spndtr"` | `versionCode = 33` | `versionName = "3.0"`
+- `applicationId = "com.aistudio.spendtracker.spndtr"` | `versionCode = 42` | `versionName = "3.1"`
 
 ## Runtime Libraries
 
@@ -15,6 +15,7 @@ Source of truth: `gradle/libs.versions.toml`, `app/build.gradle.kts`, `.github/w
 - **Persistence & Background**: `room-runtime` / `room-ktx` / `room-compiler:2.7.0`, `work-runtime-ktx:2.10.0`
 - **Security**: `androidx.biometric:1.1.0`, `fragment-ktx:1.8.6`
 - **Optional Cloud AI (Tier 3)**: `retrofit:2.12.0`, `converter-moshi:2.12.0`, `moshi-kotlin:1.15.2`, `okhttp:4.12.0`, `logging-interceptor:4.12.0` (disabled in release)
+- **Exchange rates**: Frankfurter public historical rates via OkHttp. Requests carry the currency pair and date.
 - **Async**: `kotlinx-coroutines-core` / `kotlinx-coroutines-android:1.10.2`
 
 ## Test Libraries
@@ -25,5 +26,5 @@ Source of truth: `gradle/libs.versions.toml`, `app/build.gradle.kts`, `.github/w
 ## CI and Release Automation
 
 - `.github/workflows/ci.yml`: Zero-Hex, Zero-Emoji, Markdown link guardrails + `testDebugUnitTest`, `verifyRoborazziDebug`, `lintDebug`, `assembleDebug`, `assembleRelease`.
-- `.github/workflows/release.yml`: Tag `v*` trigger; fails fast without `KEYSTORE_B64`/`STORE_PASSWORD`/`KEY_PASSWORD`, verifies signed `app-release.apk`, publishes `SHA256SUMS.txt`.
+- `.github/workflows/release.yml`: Tag `v*` trigger runs emulator tests before building and publishing; fails fast without `KEYSTORE_B64`/`STORE_PASSWORD`/`KEY_PASSWORD`, verifies signed `app-release.apk`, publishes `SHA256SUMS.txt`.
 - `.githooks/pre-commit`: Local mirror of the CI static guardrails.

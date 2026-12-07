@@ -13,7 +13,7 @@ Indian Android users managing personal finances day to day who want automatic vi
 Savior (Savio₹) parses transactional SMS messages locally on the user's phone, pairs refunds and reversals, tracks payment instruments and recurring bills, and surfaces budget pacing and anomaly alerts. Success means accurate, low-friction spend awareness and savings pacing with no manual ledger entry and no cloud lock-in.
 
 ## Positioning
-100% local-first personal finance engine on Android: deterministic regex and user-defined rules first, on-device Android AICore / Gemini Nano when available, and optional bring-your-own-key OpenRouter cloud fallback. There is no cloud sync, no third-party analytics or tracking SDK, and backups export as portable AES-256-GCM encrypted vaults.
+100% local-first personal finance engine on Android: local SMS screening, optional bring-your-own-key OpenRouter parsing, and on-device AICore or deterministic regex fallback. User-defined merchant rules take precedence when saving transactions. There is no cloud sync, no third-party analytics or tracking SDK, and backups export as portable AES-256-GCM encrypted vaults.
 
 ## Operating Context
 - Real-time SMS ingestion via `SmsReceiver` and `WorkManager` inbox catch-up (`SmsCatchUpWorker`) for Indian banks (HDFC, SBI, ICICI, Axis, Kotak, Amex, PNB, IndusInd, Federal Bank) and UPI/card apps (Google Pay, PhonePe, Paytm, CRED).
