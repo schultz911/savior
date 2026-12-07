@@ -55,6 +55,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -152,9 +154,7 @@ sealed interface LedgerFlatEntry {
         val dateKey: Int,
         val expense: ExpenseEntity,
         val isFirstInGroup: Boolean,
-        val isLastInGroup: Boolean,
-        val isSelectionMode: Boolean = false,
-        val isSelected: Boolean = false
+        val isLastInGroup: Boolean
     ) : LedgerFlatEntry {
         override val stableKey: String = "tx_${expense.id}"
     }
@@ -220,6 +220,23 @@ fun LedgerDateHeader(
             ),
             color = SavioSlateMuted
         )
+    }
+}
+
+@Composable
+internal fun SelectableLedgerRow(
+    selectionMode: State<Boolean>?,
+    selectionIds: State<Set<Long>>?,
+    expenseId: Long,
+    content: @Composable (selecting: Boolean, selected: Boolean) -> Unit
+) {
+    val selecting = selectionMode?.value == true
+    val selected by remember(expenseId, selectionIds) {
+        derivedStateOf(structuralEqualityPolicy()) { selectionIds?.value?.contains(expenseId) == true }
+    }
+    // Rebuild changed selection visuals without changing the lazy item's scroll identity.
+    key(selecting, selected) {
+        content(selecting, selected)
     }
 }
 

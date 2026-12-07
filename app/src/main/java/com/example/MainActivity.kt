@@ -129,6 +129,7 @@ import kotlinx.coroutines.launch
 import com.example.security.AppSecurityManager
 import com.example.util.DatabaseBackupHelper
 import com.example.ui.components.BiometricLockOverlay
+import com.example.ui.components.SelectableLedgerRow
 import com.example.ui.components.SavioFloatingBottomBar
 import com.example.ui.components.SavioSplashOverlay
 import com.example.ui.components.MerchantDetailSheet
@@ -478,8 +479,11 @@ fun SpendTrackerScreen(
     var editingInstrumentRule by remember { mutableStateOf<InstrumentRuleEntity?>(null) }
     var identifyTransferTargetExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var duplicateResolutionExpenses by remember { mutableStateOf<List<ExpenseEntity>>(emptyList()) }
-    var isSelectionMode by remember { mutableStateOf(false) }
-    var selectedExpenseIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val selectionMode = remember { mutableStateOf(false) }
+    val selectionIds = remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var isSelectionMode by selectionMode
+    var selectedExpenseIds by selectionIds
+    var analyticsVisibleIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showBulkDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentTab, selectedMonthKey) {
@@ -489,9 +493,26 @@ fun SpendTrackerScreen(
         }
     }
 
-    LaunchedEffect(filteredExpenses) {
+    val dashboardSelectableIds = remember(filteredExpenses) {
+        filteredExpenses.mapTo(mutableSetOf()) { it.id }
+    }
+    val selectableIds = if (currentTab == SavioScreenTab.ANALYTICS) analyticsVisibleIds else dashboardSelectableIds
+    val toggleSelection: (Long) -> Unit = remember {
+        { id ->
+            val ids = selectionIds.value
+            selectionIds.value = if (id in ids) ids - id else ids + id
+        }
+    }
+    val enterSelection: (Long?) -> Unit = remember {
+        { id ->
+            selectionMode.value = true
+            selectionIds.value = if (id == null) emptySet() else setOf(id)
+        }
+    }
+
+    LaunchedEffect(selectableIds, currentTab) {
         if (isSelectionMode) {
-            val visibleIds = filteredExpenses.mapTo(HashSet()) { it.id }
+            val visibleIds = selectableIds
             val pruned = selectedExpenseIds.intersect(visibleIds)
             if (pruned.isEmpty()) {
                 isSelectionMode = false
@@ -740,7 +761,7 @@ fun SpendTrackerScreen(
     }
 
     // Gesture back navigation: Swipe-back navigates to the main Dashboard instead of closing the app
-    BackHandler(enabled = !isVaultLocked && currentTab != SavioScreenTab.DASHBOARD) {
+    BackHandler(enabled = !isVaultLocked && currentTab != SavioScreenTab.DASHBOARD && !isSelectionMode) {
         viewModel.setTab(SavioScreenTab.DASHBOARD)
     }
 
@@ -844,9 +865,8 @@ fun SpendTrackerScreen(
         },
         bottomBar = {
             Column {
-                if (!isVaultLocked && currentTab == SavioScreenTab.DASHBOARD && isSelectionMode) {
-                    val allSelected = filteredExpenses.isNotEmpty() &&
-                        selectedExpenseIds.size == filteredExpenses.size
+                if (!isVaultLocked && (currentTab == SavioScreenTab.DASHBOARD || currentTab == SavioScreenTab.ANALYTICS) && isSelectionMode) {
+                    val allSelected = selectableIds.isNotEmpty() && selectedExpenseIds == selectableIds
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = GlassCardBg,
@@ -869,9 +889,9 @@ fun SpendTrackerScreen(
                             androidx.compose.material3.TextButton(
                                 onClick = {
                                     selectedExpenseIds = if (allSelected) emptySet()
-                                        else filteredExpenses.mapTo(mutableSetOf()) { it.id }
+                                        else selectableIds
                                 },
-                                enabled = filteredExpenses.isNotEmpty(),
+                                enabled = selectableIds.isNotEmpty(),
                                 contentPadding = PaddingValues(horizontal = 6.dp)
                             ) { Text(if (allSelected) "Clear" else "Select All") }
                             androidx.compose.material3.TextButton(
@@ -1121,6 +1141,11 @@ fun SpendTrackerScreen(
                 ) {
                     CalendarAnalyticsTab(
                         currency = currency,
+                        selectionMode = selectionMode,
+                        selectionIds = selectionIds,
+                        onDisplayedExpensesChanged = { analyticsVisibleIds = it },
+                        onToggleSelection = toggleSelection,
+                        onEnterSelection = enterSelection,
                         monthlySalary = monthlySalary,
                         savingsGoal = savingsGoal,
                         selectedMonthKey = selectedMonthKey,
@@ -1189,19 +1214,6 @@ fun SpendTrackerScreen(
                             com.example.engine.SpendLedger.isBlacklisted(merchant, normalizedDashboardBlacklist)
                         }
                     )
-                }
-
-                val dashboardEntriesWithSelection = remember(flatDashboardEntries, isSelectionMode, selectedExpenseIds) {
-                    flatDashboardEntries.map { entry ->
-                        if (entry is LedgerFlatEntry.RowItem) {
-                            entry.copy(
-                                isSelectionMode = isSelectionMode,
-                                isSelected = entry.expense.id in selectedExpenseIds
-                            )
-                        } else {
-                            entry
-                        }
-                    }
                 }
 
                 LazyColumn(
@@ -1525,7 +1537,7 @@ fun SpendTrackerScreen(
                     } else {
                         // Transaction Items
                         items(
-                            items = dashboardEntriesWithSelection,
+                            items = flatDashboardEntries,
                             key = { it.stableKey },
                             contentType = { if (it is LedgerFlatEntry.Header) "date_header" else "expense_row" }
                         ) { entry ->
@@ -1546,31 +1558,21 @@ fun SpendTrackerScreen(
                                     val isRowBlacklisted = remember(expense.merchantOrRecipient, normalizedDashboardBlacklist) {
                                         com.example.engine.SpendLedger.isBlacklisted(expense.merchantOrRecipient, normalizedDashboardBlacklist)
                                     }
-                                    // Keep the list item's scroll identity while rebuilding stale selection visuals.
-                                    androidx.compose.runtime.key(entry.isSelectionMode, entry.isSelected) {
+                                    SelectableLedgerRow(selectionMode, selectionIds, expense.id) { selecting, selected ->
                                         LedgerGroupedRow(
                                             isFirstInGroup = entry.isFirstInGroup,
                                             isLastInGroup = entry.isLastInGroup,
-                                            isSelected = entry.isSelected,
+                                            isSelected = selected,
                                             modifier = Modifier.padding(horizontal = 16.dp)
                                         ) {
                                             TransactionItemCard(
                                                 expense = expense,
                                                 currency = currency,
                                                 isBlacklisted = isRowBlacklisted,
-                                                isSelectionMode = entry.isSelectionMode,
-                                                isSelected = entry.isSelected,
-                                                onToggleSelect = {
-                                                    selectedExpenseIds = if (expense.id in selectedExpenseIds) {
-                                                        selectedExpenseIds - expense.id
-                                                    } else {
-                                                        selectedExpenseIds + expense.id
-                                                    }
-                                                },
-                                                onEnterSelectionMode = {
-                                                    isSelectionMode = true
-                                                    selectedExpenseIds = selectedExpenseIds + expense.id
-                                                },
+                                                isSelectionMode = selecting,
+                                                isSelected = selected,
+                                                onToggleSelect = { toggleSelection(expense.id) },
+                                                onEnterSelectionMode = { enterSelection(expense.id) },
                                                 actions = sharedCardActions,
                                                 isInstrumentUnregistered = isUnregisteredInstrument,
                                                 inGroupedSheet = true

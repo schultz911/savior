@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,11 @@ import java.util.Locale
 @Composable
 fun CalendarAnalyticsTab(
     currency: String,
+    selectionMode: State<Boolean>? = null,
+    selectionIds: State<Set<Long>>? = null,
+    onDisplayedExpensesChanged: (Set<Long>) -> Unit = {},
+    onToggleSelection: (Long) -> Unit = {},
+    onEnterSelection: (Long?) -> Unit = {},
     monthlySalary: Double,
     savingsGoal: Double,
     selectedMonthKey: String,
@@ -268,6 +274,10 @@ fun CalendarAnalyticsTab(
                 instrumentRules
             )
         }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(displayedExpenses) {
+        onDisplayedExpensesChanged(displayedExpenses.mapTo(mutableSetOf()) { it.id })
     }
 
     val flatDisplayedEntries = remember(displayedExpenses, isBlacklistedMerchant) {
@@ -757,11 +767,23 @@ fun CalendarAnalyticsTab(
                     .fillMaxWidth()
                     .padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 6.dp)
             ) {
-                Text(
-                    text = "Transactions in ${ExpenseEntity.formatMonthDisplay(selectedMonthKey)} (${displayedExpenses.size})",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = SavioSlateDark
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Transactions in ${ExpenseEntity.formatMonthDisplay(selectedMonthKey)} (${displayedExpenses.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = SavioSlateDark,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (displayedExpenses.isNotEmpty() && selectionMode?.value == false) {
+                        androidx.compose.material3.TextButton(onClick = { onEnterSelection(null) }) {
+                            Text("Select", color = com.example.ui.theme.SavioAccentText)
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -871,18 +893,25 @@ fun CalendarAnalyticsTab(
                         val isRowBlacklisted = remember(expense.merchantOrRecipient, isBlacklistedMerchant) {
                             isBlacklistedMerchant?.invoke(expense.merchantOrRecipient) ?: false
                         }
-                        LedgerGroupedRow(
-                            isFirstInGroup = entry.isFirstInGroup,
-                            isLastInGroup = entry.isLastInGroup
-                        ) {
-                            TransactionItemCard(
-                                expense = expense,
-                                currency = currency,
-                                isBlacklisted = isRowBlacklisted,
-                                isInstrumentUnregistered = isUnregisteredInstrument,
-                                actions = cardActions,
-                                inGroupedSheet = true
-                            )
+                        SelectableLedgerRow(selectionMode, selectionIds, expense.id) { selecting, selected ->
+                            LedgerGroupedRow(
+                                isFirstInGroup = entry.isFirstInGroup,
+                                isLastInGroup = entry.isLastInGroup,
+                                isSelected = selected
+                            ) {
+                                TransactionItemCard(
+                                    expense = expense,
+                                    currency = currency,
+                                    isBlacklisted = isRowBlacklisted,
+                                    isSelectionMode = selecting,
+                                    isSelected = selected,
+                                    onToggleSelect = { onToggleSelection(expense.id) },
+                                    onEnterSelectionMode = if (selectionMode == null) null else { { onEnterSelection(expense.id) } },
+                                    isInstrumentUnregistered = isUnregisteredInstrument,
+                                    actions = cardActions,
+                                    inGroupedSheet = true
+                                )
+                            }
                         }
                     }
                 }
