@@ -1546,33 +1546,36 @@ fun SpendTrackerScreen(
                                     val isRowBlacklisted = remember(expense.merchantOrRecipient, normalizedDashboardBlacklist) {
                                         com.example.engine.SpendLedger.isBlacklisted(expense.merchantOrRecipient, normalizedDashboardBlacklist)
                                     }
-                                    LedgerGroupedRow(
-                                        isFirstInGroup = entry.isFirstInGroup,
-                                        isLastInGroup = entry.isLastInGroup,
-                                        isSelected = entry.isSelected,
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    ) {
-                                        TransactionItemCard(
-                                            expense = expense,
-                                            currency = currency,
-                                            isBlacklisted = isRowBlacklisted,
-                                            isSelectionMode = entry.isSelectionMode,
+                                    // Keep the list item's scroll identity while rebuilding stale selection visuals.
+                                    androidx.compose.runtime.key(entry.isSelectionMode, entry.isSelected) {
+                                        LedgerGroupedRow(
+                                            isFirstInGroup = entry.isFirstInGroup,
+                                            isLastInGroup = entry.isLastInGroup,
                                             isSelected = entry.isSelected,
-                                            onToggleSelect = {
-                                                selectedExpenseIds = if (expense.id in selectedExpenseIds) {
-                                                    selectedExpenseIds - expense.id
-                                                } else {
-                                                    selectedExpenseIds + expense.id
-                                                }
-                                            },
-                                            onEnterSelectionMode = {
-                                                isSelectionMode = true
-                                                selectedExpenseIds = selectedExpenseIds + expense.id
-                                            },
-                                            actions = sharedCardActions,
-                                            isInstrumentUnregistered = isUnregisteredInstrument,
-                                            inGroupedSheet = true
-                                        )
+                                            modifier = Modifier.padding(horizontal = 16.dp)
+                                        ) {
+                                            TransactionItemCard(
+                                                expense = expense,
+                                                currency = currency,
+                                                isBlacklisted = isRowBlacklisted,
+                                                isSelectionMode = entry.isSelectionMode,
+                                                isSelected = entry.isSelected,
+                                                onToggleSelect = {
+                                                    selectedExpenseIds = if (expense.id in selectedExpenseIds) {
+                                                        selectedExpenseIds - expense.id
+                                                    } else {
+                                                        selectedExpenseIds + expense.id
+                                                    }
+                                                },
+                                                onEnterSelectionMode = {
+                                                    isSelectionMode = true
+                                                    selectedExpenseIds = selectedExpenseIds + expense.id
+                                                },
+                                                actions = sharedCardActions,
+                                                isInstrumentUnregistered = isUnregisteredInstrument,
+                                                inGroupedSheet = true
+                                            )
+                                        }
                                     }
                                 }
                             }
