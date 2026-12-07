@@ -468,6 +468,9 @@ fun SpendTrackerScreen(
     }
 
     var showTestSmsSheet by remember { mutableStateOf(false) }
+    var showAddOptions by remember { mutableStateOf(false) }
+    var showManualSms by remember { mutableStateOf(false) }
+    var parsedManualSms by remember { mutableStateOf<com.example.sms.ParsedSms?>(null) }
     var showManualAddDialog by remember { mutableStateOf(false) }
     var pendingCurrency by remember { mutableStateOf<String?>(null) }
     var resetRescanMonth by remember { mutableStateOf<String?>(null) }
@@ -845,7 +848,7 @@ fun SpendTrackerScreen(
                 SavioFloatingBottomBar(
                     currentTab = currentTab,
                     onSelectTab = { viewModel.setTab(it) },
-                    onAddTransaction = { showManualAddDialog = true }
+                    onAddTransaction = { showAddOptions = true }
                 )
             }
         }
@@ -857,7 +860,7 @@ fun SpendTrackerScreen(
                     modifier = Modifier.padding(top = innerPadding.calculateTopPadding()),
                     header = {
                         androidx.compose.material3.FloatingActionButton(
-                            onClick = { showManualAddDialog = true },
+                            onClick = { showAddOptions = true },
                             containerColor = SavioEmerald,
                             contentColor = com.example.ui.theme.SavioOnAccent,
                             modifier = Modifier.testTag("open_manual_add_fab")
@@ -1444,7 +1447,7 @@ fun SpendTrackerScreen(
                                         }
                                     } else {
                                         androidx.compose.material3.Button(
-                                            onClick = { showManualAddDialog = true },
+                                            onClick = { showAddOptions = true },
                                             shape = RoundedCornerShape(12.dp),
                                             colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                                                 containerColor = SavioEmerald,
@@ -1538,6 +1541,7 @@ fun SpendTrackerScreen(
                                     LedgerGroupedRow(
                                         isFirstInGroup = entry.isFirstInGroup,
                                         isLastInGroup = entry.isLastInGroup,
+                                        isSelected = expense.id in selectedExpenseIds,
                                         modifier = Modifier.padding(horizontal = 16.dp)
                                     ) {
                                         TransactionItemCard(
@@ -1595,21 +1599,60 @@ fun SpendTrackerScreen(
         )
     }
 
+    if (showAddOptions) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showAddOptions = false },
+            title = { Text("Add to ledger") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    showAddOptions = false
+                    showManualAddDialog = true
+                }) { Text("Add Transaction") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    showAddOptions = false
+                    showManualSms = true
+                }) { Text("Parse SMS") }
+            }
+        )
+    }
+    if (showManualSms) {
+        val instruments by viewModel.allInstrumentRules.collectAsStateWithLifecycle()
+        com.example.ui.components.ManualSmsSheet(
+            currency = currency,
+            instruments = instruments.map { it.canonicalName }.distinct(),
+            parse = viewModel::previewManualSms,
+            onDismiss = { showManualSms = false },
+            onReview = {
+                parsedManualSms = it
+                showManualSms = false
+                showManualAddDialog = true
+            }
+        )
+    }
+
     // Manual Add Expense Dialog (triggered from bottom overshoot FAB or notification action)
     if (showManualAddDialog) {
         ManualAddExpenseDialog(
-            currency = currency,
+            currency = parsedManualSms?.currency?.ifBlank { currency } ?: currency,
+            parsed = parsedManualSms,
             onAddExpense = { amount, merchant, category, type, accountInfo ->
                 viewModel.addManualExpense(
                     amount = amount,
                     merchant = merchant,
                     category = category,
                     type = type,
-                    accountInfo = accountInfo
+                    accountInfo = accountInfo,
+                    parsed = parsedManualSms
                 )
+                parsedManualSms = null
                 showManualAddDialog = false
             },
-            onDismiss = { showManualAddDialog = false }
+            onDismiss = {
+                parsedManualSms = null
+                showManualAddDialog = false
+            }
         )
     }
 

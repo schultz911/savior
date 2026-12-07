@@ -74,15 +74,16 @@ import com.example.ui.theme.SavioSpendRoseBorder
 fun ManualAddExpenseDialog(
     currency: String,
     onAddExpense: (amount: Double, merchant: String, category: String, type: ExpenseType, accountInfo: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    parsed: com.example.sms.ParsedSms? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var amountInput by remember { mutableStateOf("") }
-    var merchantInput by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf("Food & Dining") }
-    var selectedType by remember { mutableStateOf(ExpenseType.MERCHANT) }
-    var accountInfoInput by remember { mutableStateOf("Cash / Manual") }
+    var amountInput by remember { mutableStateOf(parsed?.amount?.toBigDecimal()?.toPlainString().orEmpty()) }
+    var merchantInput by remember { mutableStateOf(parsed?.title.orEmpty()) }
+    var selectedCategory by remember { mutableStateOf(parsed?.category ?: "Food & Dining") }
+    var selectedType by remember { mutableStateOf(parsed?.type ?: ExpenseType.MERCHANT) }
+    var accountInfoInput by remember { mutableStateOf(parsed?.accountInfo?.ifBlank { "Cash / Manual" } ?: "Cash / Manual") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
 
@@ -124,7 +125,7 @@ fun ManualAddExpenseDialog(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Add Transaction",
+                        text = if (parsed == null) "Add Transaction" else "Review Transaction",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 19.sp,

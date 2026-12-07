@@ -170,7 +170,9 @@ class ExpenseRepository(
         merchant: String,
         category: String,
         type: ExpenseType,
-        accountInfo: String
+        accountInfo: String,
+        timestamp: Long = System.currentTimeMillis(),
+        currency: String = preferences.currency
     ): ExpenseEntity = withContext(Dispatchers.IO) {
         val effectiveCategory = if (category.isNotBlank() && !category.equals("Uncategorized", ignoreCase = true)) {
             category
@@ -182,7 +184,7 @@ class ExpenseRepository(
         }
         val entity = ExpenseEntity(
             amount = amount,
-            currency = preferences.currency,
+            currency = currency,
             type = type,
             merchantOrRecipient = merchant,
             originalMerchant = merchant,
@@ -190,7 +192,7 @@ class ExpenseRepository(
             category = effectiveCategory,
             rawBody = "Manual Entry: $merchant $effectiveCategory",
             sender = "Manual",
-            timestamp = System.currentTimeMillis()
+            timestamp = timestamp
         )
         val id = expenseDao.insertExpense(entity)
         val inserted = entity.copy(id = id)

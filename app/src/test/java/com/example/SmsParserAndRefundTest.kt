@@ -20,6 +20,15 @@ import org.robolectric.annotation.Config
 class SmsParserAndRefundTest {
 
   @Test
+  fun cardUsedAtAlertIsRecognizedWithoutBankSender() {
+    val message = "HSBC Credit Card xx9987 used at BLINKIT for INR 620.00 on 07/12/26. Avl limit INR 575945.46; due INR 10054.54. Call +914065118002 to report fraud."
+    assertTrue(SmsParser.isCandidateFinancialSms(message))
+    val parsed = SmsParser.parse(message)!!
+    assertEquals(620.0, parsed.amount, 0.0)
+    assertEquals("BLINKIT", parsed.title.uppercase())
+  }
+
+  @Test
   fun distinctSmsIdsWithEqualAmountsRemainSeparate() = runBlocking {
     val app = org.robolectric.RuntimeEnvironment.getApplication() as SpendTrackerApplication
     val timestamp = System.currentTimeMillis()

@@ -835,15 +835,35 @@ class ExpenseViewModel(
         _selectedAccountFilter.value = if (_selectedAccountFilter.value == account) null else account
     }
 
+    suspend fun previewManualSms(body: String): com.example.sms.ParsedSms? {
+        val parser = com.example.sms.SmsParser
+        if (parser.isSensitiveSms(body)) return null
+        val key = preferences.openRouterApiKey
+        val cloud = if (key.isBlank()) null else com.example.ai.OpenRouterCategorizer.parseSmsTransaction(
+            body, apiKey = key, model = preferences.openRouterModel
+        )
+        if (cloud == null) return parser.parse(body)?.takeIf { it.isExpense }
+        if (!cloud.isExpense || !cloud.amount.isFinite() || cloud.amount <= 0) return null
+        return com.example.sms.ParsedSms(
+            cloud.amount, cloud.currency, cloud.type, cloud.merchant, cloud.accountInfo,
+            cloud.category, true, body, parsedTimestamp = parser.extractDateTime(body)
+        )
+    }
+
     fun addManualExpense(
         amount: Double,
         merchant: String,
         category: String,
         type: ExpenseType,
-        accountInfo: String
+        accountInfo: String,
+        parsed: com.example.sms.ParsedSms? = null
     ) {
         viewModelScope.launch {
-            repository.addManualExpense(amount, merchant, category, type, accountInfo)
+            repository.addManualExpense(
+                amount, merchant, category, type, accountInfo,
+                parsed?.parsedTimestamp ?: System.currentTimeMillis(),
+                parsed?.currency?.ifBlank { preferences.currency } ?: preferences.currency
+            )
             _syncFeedback.value = "Added $merchant (${preferences.currency}$amount)"
         }
     }

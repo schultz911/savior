@@ -224,6 +224,7 @@ fun LedgerGroupedRow(
     isFirstInGroup: Boolean,
     isLastInGroup: Boolean,
     modifier: Modifier = Modifier,
+    isSelected: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val topRadius = if (isFirstInGroup) 18.dp else 0.dp
@@ -234,14 +235,16 @@ fun LedgerGroupedRow(
         bottomStart = bottomRadius,
         bottomEnd = bottomRadius
     )
-    val borderColor = GlassCardBorder
+    val borderColor by androidx.compose.animation.animateColorAsState(
+        if (isSelected) com.example.ui.theme.SavioAccentText else GlassCardBorder, label = "Ledger outline"
+    )
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(bottom = if (isLastInGroup) 6.dp else 0.dp)
             .drawWithContent {
                 drawContent()
-                val strokePx = 1.dp.toPx()
+                val strokePx = (if (isSelected) 1.5.dp else 1.dp).toPx()
                 val half = strokePx / 2f
                 val r = 18.dp.toPx()
                 val arcSize = Size(r * 2f - strokePx, r * 2f - strokePx)
@@ -600,6 +603,9 @@ fun TransactionItemCard(
         val showTransferChip = !isSelectionMode && onIdentifyTransfer != null && SmsParser.isUnknownAccountTransfer(expense)
         val isUncategorized = expense.category.equals("Uncategorized", ignoreCase = true)
 
+        val selectionColor by androidx.compose.animation.animateColorAsState(
+            if (isSelected) SavioEmeraldContainer else GlassCardBg, label = "Transaction selection"
+        )
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -650,15 +656,15 @@ fun TransactionItemCard(
                 ),
             shape = itemShape,
             colors = CardDefaults.cardColors(
-                containerColor = if (isSelected) SavioEmeraldContainer else GlassCardBg
+                containerColor = selectionColor
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             border = if (inGroupedSheet) {
-                if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, SavioEmerald) else null
+                null
             } else {
                 androidx.compose.foundation.BorderStroke(
                     width = if (isSelected) 1.5.dp else 1.dp,
-                    color = if (isSelected) SavioEmerald else GlassCardBorder
+                    color = if (isSelected) com.example.ui.theme.SavioAccentText else GlassCardBorder
                 )
             }
         ) {

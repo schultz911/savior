@@ -57,7 +57,7 @@ object SmsParser {
     )
 
     private val SPEND_KEYWORDS = listOf(
-        "spent", "purchase of", "charged", "swiped", "pos txn", "transaction of",
+        "spent", "purchase of", "charged", "swiped", "used at", "pos txn", "transaction of",
         "payment of", "paid at", "spent on", "apple pay", "google pay", "card ending",
         "txn of", "paid to", "paid via upi", "paid using upi", "upi/p2m"
     )
@@ -669,6 +669,8 @@ object SmsParser {
      * Quickly checks if an SMS message is a candidate financial transaction message
      * prior to dispatching to AI or full parsing.
      */
+    fun isSensitiveSms(body: String): Boolean = OTP_EXCLUSION_REGEX.containsMatchIn(body.lowercase(Locale.US))
+
     fun isCandidateFinancialSms(smsBody: String, sender: String = ""): Boolean {
         val clean = smsBody.trim()
         if (clean.length < 10) return false
