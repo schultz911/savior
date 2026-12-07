@@ -897,7 +897,9 @@ class SaviorE2eTest {
         composeRule.onNodeWithText("Backup Encrypted Vault").performClick()
         composeRule.onNodeWithTag("vault_passphrase_input").performTextInput("1234")
         composeRule.onNodeWithTag("vault_submit_button").assertIsNotEnabled()
-        composeRule.onNodeWithTag("vault_passphrase_input").performTextInput("5678")
+        composeRule.onNodeWithTag("vault_passphrase_input").performTextReplacement("12345678")
+        composeRule.onNodeWithTag("vault_submit_button").assertIsNotEnabled()
+        composeRule.onNodeWithTag("vault_confirm_passphrase_input").performTextInput("12345678")
         composeRule.onNodeWithTag("vault_submit_button").assertIsEnabled().performClick()
         assertEquals("12345678", exportedPass)
     }
