@@ -608,7 +608,7 @@ fun TransactionItemCard(
         val showTransferChip = !isSelectionMode && onIdentifyTransfer != null && SmsParser.isUnknownAccountTransfer(expense)
         val isUncategorized = expense.category.equals("Uncategorized", ignoreCase = true)
 
-        val selectionColor = androidx.compose.animation.animateColorAsState(
+        val selectionColor by androidx.compose.animation.animateColorAsState(
             if (isSelected) SavioEmeraldContainer else GlassCardBg, label = "Transaction selection"
         )
         Card(
@@ -636,7 +636,6 @@ fun TransactionItemCard(
                     translationX = desiredOffset - rawOffset
                 }
                 .clip(itemShape)
-                .drawBehind { drawRect(selectionColor.value) }
                 .combinedClickable(
                     onClick = {
                         if (isSelectionMode) {
@@ -662,7 +661,7 @@ fun TransactionItemCard(
                 ),
             shape = itemShape,
             colors = CardDefaults.cardColors(
-                containerColor = Color.Transparent
+                containerColor = selectionColor
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             border = if (inGroupedSheet) {

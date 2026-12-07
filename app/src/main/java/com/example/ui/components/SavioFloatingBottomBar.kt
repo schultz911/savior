@@ -123,36 +123,6 @@ fun SavioFloatingBottomBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Detached Deep Banknote Forest Satellite Add FAB
-            AddActionMenu(onAddTransaction, onParseSms) { openMenu ->
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    shadowElevation = 8.dp,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            role = Role.Button,
-                            onClick = openMenu
-                        )
-                        .testTag("open_manual_add_fab")
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Add",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-            }
-
             // Detached Floating Alabaster Navigation Pill with GPU-sliding indicator
             Surface(
                 modifier = Modifier
@@ -220,6 +190,35 @@ fun SavioFloatingBottomBar(
                     }
                 }
             }
+            // Detached Deep Banknote Forest Satellite Add FAB
+            AddActionMenu(onAddTransaction, onParseSms) { openMenu ->
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    shadowElevation = 8.dp,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            role = Role.Button,
+                            onClick = openMenu
+                        )
+                        .testTag("open_manual_add_fab")
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -235,13 +234,18 @@ internal fun AddActionMenu(
         anchor { expanded = true }
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false }
+            onDismissRequest = { expanded = false },
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            containerColor = GlassCardBg,
+            border = BorderStroke(1.dp, GlassCardBorder),
+            tonalElevation = 0.dp,
+            shadowElevation = 6.dp
         ) {
-            DropdownMenuItem(text = { Text("Add Transaction") }, onClick = {
+            DropdownMenuItem(text = { Text("Add Transaction", color = com.example.ui.theme.SavioSlateDark) }, onClick = {
                 expanded = false
                 onAddTransaction()
             })
-            DropdownMenuItem(text = { Text("Parse SMS") }, onClick = {
+            DropdownMenuItem(text = { Text("Parse SMS", color = com.example.ui.theme.SavioSlateDark) }, onClick = {
                 expanded = false
                 onParseSms()
             })

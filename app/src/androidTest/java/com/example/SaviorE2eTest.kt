@@ -1,6 +1,10 @@
 package com.example
 
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performTextReplacement
@@ -64,6 +68,48 @@ class SaviorE2eTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun transactionSelectionRedrawsWithoutScrollingInBothThemes() {
+        val selected = androidx.compose.runtime.mutableStateOf(false)
+        val dark = androidx.compose.runtime.mutableStateOf(false)
+        val expense = ExpenseEntity(id = 98765L, amount = 620.0, merchantOrRecipient = "Blinkit")
+        composeRule.setContent {
+            MyApplicationTheme(darkTheme = dark.value) {
+                androidx.compose.foundation.lazy.LazyColumn {
+                    item(key = expense.id) {
+                        com.example.ui.components.LedgerGroupedRow(
+                            isFirstInGroup = true,
+                            isLastInGroup = true,
+                            isSelected = selected.value
+                        ) {
+                            TransactionItemCard(
+                                expense = expense,
+                                currency = "₹",
+                                isSelectionMode = true,
+                                isSelected = selected.value,
+                                onToggleSelect = { selected.value = !selected.value },
+                                inGroupedSheet = true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        repeat(2) {
+            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)).assertIsOff()
+            val initial = composeRule.onNodeWithTag("expense_card_98765").captureToImage().toPixelMap()
+            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)).performClick()
+            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)).assertIsOn()
+            val active = composeRule.onNodeWithTag("expense_card_98765").captureToImage().toPixelMap()
+            assertTrue(initial[initial.width / 2, 5] != active[active.width / 2, 5])
+            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)).performClick()
+            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)).assertIsOff()
+            val restored = composeRule.onNodeWithTag("expense_card_98765").captureToImage().toPixelMap()
+            assertEquals(initial[initial.width / 2, 5], restored[restored.width / 2, 5])
+            composeRule.runOnIdle { dark.value = true }
+        }
+    }
 
     @Test
     fun duplicateSpendResolutionSheet_keepsSelectedAndDeletesOthers() {
