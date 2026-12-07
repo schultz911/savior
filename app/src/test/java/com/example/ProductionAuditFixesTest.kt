@@ -500,6 +500,10 @@ class ProductionAuditFixesTest {
         val manualId = dao.insertExpense(com.example.data.ExpenseEntity(amount = 50.0, sender = "Manual", timestamp = timestamp))
         val olderId = dao.insertExpense(com.example.data.ExpenseEntity(amount = 60.0, monthKey = "2000-01", timestamp = 1))
         var emptyInbox = false
+        val aiOnlyBody = "INR 753.00 credited to Sunshine Stores • VPA checkout reference 8832"
+        val aiOnlySender = "TX-SHOPNT"
+        assertTrue(com.example.sms.SmsParser.isCandidateFinancialSms(aiOnlyBody, aiOnlySender))
+        assertNull(com.example.sms.SmsParser.parse(aiOnlyBody, aiOnlySender))
 
         val provider = object : android.content.ContentProvider() {
             override fun onCreate() = true
@@ -514,7 +518,8 @@ class ProductionAuditFixesTest {
                 addRow(arrayOf<Any>(11L, sender, " $body ", timestamp))
                 addRow(arrayOf<Any>(12L, sender, legacy.rawBody, timestamp))
                 addRow(arrayOf<Any>(13L, sender, edited.rawBody, timestamp))
-                addRow(arrayOf<Any>(14L, sender, body.replace("750", "753"), timestamp))
+                addRow(arrayOf<Any>(14L, aiOnlySender, aiOnlyBody, timestamp))
+                addRow(arrayOf<Any>(15L, sender, "OTP 123456 for INR 999.00", timestamp))
                 }
             }
         }
@@ -522,7 +527,26 @@ class ProductionAuditFixesTest {
         org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("sms", provider)
 
         app.preferences.lastSyncTimestamp = timestamp - 86_400_000L
-        val result = app.repository.rescanAllInbox()
+        app.preferences.openRouterApiKey = "sk-or-test-key"
+        val seen = mutableListOf<String>()
+        ExpenseProcessingHelper.cloudParserOverride = { raw, _, _, _ ->
+            assertNotNull("The ledger must still exist while SMS are classified", dao.getExpenseById(existingId))
+            seen.add(raw.trim())
+            val amount = Regex("75[0-3]").find(raw)!!.value.toDouble()
+            com.example.ai.AiParsedTransaction(
+                isExpense = true, isRefund = false, classification = "expense", amount = amount,
+                currency = "₹", merchant = "Swiggy", accountInfo = "XX4821", category = "Food & Dining",
+                type = com.example.data.ExpenseType.MERCHANT, isAiClassified = true, rawText = raw
+            )
+        }
+        val result = try {
+            app.repository.rescanAllInbox()
+        } finally {
+            ExpenseProcessingHelper.cloudParserOverride = null
+            app.preferences.openRouterApiKey = ""
+        }
+        assertEquals(4, seen.size)
+        assertTrue(aiOnlyBody in seen)
         assertEquals(timestamp - 86_400_000L, app.preferences.lastSyncTimestamp)
 
         assertEquals(com.example.data.ExpenseRepository.InboxScanResult(4, 4, removed = 4), result)
@@ -531,6 +555,7 @@ class ProductionAuditFixesTest {
         assertNull(dao.getExpenseById(editedId))
         assertNull(dao.getExpenseById(manualId))
         assertEquals(5, dao.getAllExpensesSync().size)
+        assertEquals(753.0, dao.getAllExpensesSync().single { it.smsId == 14L }.amount, 0.0)
         emptyInbox = true
         assertTrue(app.repository.rescanAllInbox().confirmEmpty)
         assertEquals(5, dao.getAllExpensesSync().size)

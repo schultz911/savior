@@ -15,6 +15,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+/** Classify against the inbox before replacing any ledger rows. */
+internal class SmsRebuildWrites : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<SmsRebuildWrites>
+
+    val writes = mutableListOf<suspend () -> ExpenseEntity?>()
+}
+
 object ExpenseProcessingHelper {
     private val cardPaymentReference = Regex("""(?i)\b(?:UTR|RRN)\s*(?:no\.?\s*)?[:#-]?\s*([A-Z0-9]{10,24})\b""")
 
@@ -51,15 +58,14 @@ object ExpenseProcessingHelper {
         isBatchSync: Boolean = false,
         preloadedRules: List<MerchantRuleEntity>? = null,
         preloadedInstrumentRules: List<InstrumentRuleEntity>? = null,
-        replacingExpenseId: Long? = null,
-        localOnly: Boolean = false
+        replacingExpenseId: Long? = null
     ): ExpenseEntity? = withContext(Dispatchers.IO + (kotlinx.coroutines.currentCoroutineContext()[com.example.ai.CloudRequestSession] ?: com.example.ai.CloudRequestSession())) {
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext null
         val prefs = app.preferences
         val apiKey = prefs.openRouterApiKey.trim()
 
         // 0. Fast-path smsId deduplication — skip AI and parsing entirely for known SMS IDs.
-        if (smsId > 0L && replacingExpenseId == null) {
+        if (smsId > 0L && replacingExpenseId == null && kotlinx.coroutines.currentCoroutineContext()[SmsRebuildWrites] == null) {
             val dao = app.database.expenseDao()
             if (dao.existsBySmsId(smsId)) {
                 Log.d(TAG, "Fast-path smsId dedup: smsId=$smsId already stored, skipping.")
@@ -86,7 +92,7 @@ object ExpenseProcessingHelper {
 
         // 1. Cloud AI (OpenRouter) when the user has opted in with an API key — validates spend vs spam/promo/credit
         //    and extracts exact merchant/recipient names (with token-grounded amount & local refund corroboration).
-        val cloudAttempted = !localOnly && apiKey.isNotEmpty()
+        val cloudAttempted = apiKey.isNotEmpty()
         if (cloudAttempted) {
             val invokeCloud: suspend () -> com.example.ai.AiParsedTransaction? = {
                 cloudParserOverride?.invoke(rawText, sender, apiKey, prefs.openRouterModel)
@@ -150,7 +156,7 @@ object ExpenseProcessingHelper {
         }
 
         // 2. On-Device AI (Android AICore / Gemini Nano) fallback if OpenRouter is empty or unavailable
-        if (!localOnly && AiCoreCategorizer.isAiCoreAvailable(context)) {
+        if (AiCoreCategorizer.isAiCoreAvailable(context)) {
             val nanoParsed = AiCoreCategorizer.parseSmsTransaction(
                 context = context,
                 rawText = rawText,
@@ -213,8 +219,7 @@ object ExpenseProcessingHelper {
                     context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync,
                     preloadedRules, preloadedInstrumentRules,
                     cloudAlreadyAttempted = cloudAttempted,
-                    replacingExpenseId = replacingExpenseId,
-                    localOnly = localOnly
+                    replacingExpenseId = replacingExpenseId
                 )
             }
         }
@@ -269,6 +274,14 @@ object ExpenseProcessingHelper {
         isBatchSync: Boolean = false,
         replacingExpenseId: Long? = null
     ): ExpenseEntity? = withContext(Dispatchers.IO) {
+        val rebuild = kotlinx.coroutines.currentCoroutineContext()[SmsRebuildWrites]
+        if (rebuild != null) {
+            rebuild.writes.add {
+                handleRefund(context, parsed, sender, timestamp, smsId, isBatchSync, replacingExpenseId)
+            }
+            return@withContext null
+        }
+
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext null
         val dao = app.database.expenseDao()
         val prefs = app.preferences
@@ -406,21 +419,21 @@ object ExpenseProcessingHelper {
         preloadedRules: List<MerchantRuleEntity>? = null,
         preloadedInstrumentRules: List<InstrumentRuleEntity>? = null,
         cloudAlreadyAttempted: Boolean = false,
-        replacingExpenseId: Long? = null,
-        localOnly: Boolean = false
+        replacingExpenseId: Long? = null
     ): ExpenseEntity? = withContext(Dispatchers.IO) {
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext null
         val dao = app.database.expenseDao()
         val ruleDao = app.database.merchantRuleDao()
         val prefs = app.preferences
 
+        val rebuild = kotlinx.coroutines.currentCoroutineContext()[SmsRebuildWrites]
         // 0. Fast-path smsId check (indexed O(1)) — primary deduplication guard
-        if (smsId > 0L && replacingExpenseId == null && dao.existsBySmsId(smsId)) {
+        if (rebuild == null && smsId > 0L && replacingExpenseId == null && dao.existsBySmsId(smsId)) {
             Log.d(TAG, "Fast-path smsId dedup in processAndInsert: smsId=$smsId already stored, skipping.")
             return@withContext null
         }
 
-        if (replacingExpenseId == null && parsed.rawText.length > 10 && dao.existsByRawBody(
+        if (rebuild == null && replacingExpenseId == null && parsed.rawText.length > 10 && dao.existsByRawBody(
                 parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId
             )) return@withContext null
 
@@ -447,7 +460,7 @@ object ExpenseProcessingHelper {
             if (!rememberedCategory.isNullOrBlank() && rememberedCategory != "Uncategorized") {
                 finalCategory = rememberedCategory
                 isUnrecognized = false
-            } else if (!localOnly && !cloudAlreadyAttempted && apiKey.isNotEmpty() && (finalCategory.isBlank() || finalCategory.equals("General", ignoreCase = true) || finalCategory.equals("Uncategorized", ignoreCase = true))) {
+            } else if (!cloudAlreadyAttempted && apiKey.isNotEmpty() && (finalCategory.isBlank() || finalCategory.equals("General", ignoreCase = true) || finalCategory.equals("Uncategorized", ignoreCase = true))) {
                 val aiResult = OpenRouterCategorizer.categorizeSms(
                     rawText = parsed.rawText,
                     merchant = effectiveMerchant,
@@ -462,7 +475,7 @@ object ExpenseProcessingHelper {
                 } else {
                     finalCategory = aiResult.category
                 }
-            } else if (!localOnly && AiCoreCategorizer.isAiCoreAvailable(context) && (finalCategory.isBlank() || finalCategory.equals("General", ignoreCase = true) || finalCategory.equals("Uncategorized", ignoreCase = true))) {
+            } else if (AiCoreCategorizer.isAiCoreAvailable(context) && (finalCategory.isBlank() || finalCategory.equals("General", ignoreCase = true) || finalCategory.equals("Uncategorized", ignoreCase = true))) {
                 val nanoResult = AiCoreCategorizer.categorizeSms(
                     context = context,
                     rawText = parsed.rawText,
@@ -576,43 +589,52 @@ object ExpenseProcessingHelper {
             timestamp = timestamp
         ), preferredCurrency)
 
-        val insertedId = app.database.withTransaction {
-            if (smsId > 0 && dao.existsBySmsId(smsId, replacingExpenseId ?: 0)) return@withTransaction -1L
-            if (parsed.rawText.length > 10 && dao.existsByRawBody(
-                    parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId, replacingExpenseId ?: 0
-                )) return@withTransaction -1L
-            val reference = if (isCreditCardPayment) cardPaymentReference.find(parsed.rawText)?.groupValues?.get(1) else null
-            if (reference != null) {
-                val day = 86_400_000L
-                val recent = dao.getExpensesInTimeWindowSync(timestamp - day, timestamp + day, replacingExpenseId ?: 0)
-                val sourceCurrency = com.example.data.ExchangeRates.code(parsed.currency)
-                if (recent.any {
-                    it.isCreditCardBill && (it.sourceAmount ?: it.amount) == parsed.amount &&
-                        com.example.data.ExchangeRates.code(it.sourceCurrency ?: it.currency) == sourceCurrency &&
-                        cardPaymentReference.find(it.rawBody)?.groupValues?.get(1).equals(reference, ignoreCase = true)
-                }) return@withTransaction -1L
+        suspend fun writeExpense(): ExpenseEntity? {
+            val insertedId = app.database.withTransaction {
+                if (smsId > 0 && dao.existsBySmsId(smsId, replacingExpenseId ?: 0)) return@withTransaction -1L
+                if (parsed.rawText.length > 10 && dao.existsByRawBody(
+                        parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId, replacingExpenseId ?: 0
+                    )) return@withTransaction -1L
+                val reference = if (isCreditCardPayment) cardPaymentReference.find(parsed.rawText)?.groupValues?.get(1) else null
+                if (reference != null) {
+                    val day = 86_400_000L
+                    val recent = dao.getExpensesInTimeWindowSync(timestamp - day, timestamp + day, replacingExpenseId ?: 0)
+                    val sourceCurrency = com.example.data.ExchangeRates.code(parsed.currency)
+                    if (recent.any {
+                        it.isCreditCardBill && (it.sourceAmount ?: it.amount) == parsed.amount &&
+                            com.example.data.ExchangeRates.code(it.sourceCurrency ?: it.currency) == sourceCurrency &&
+                            cardPaymentReference.find(it.rawBody)?.groupValues?.get(1).equals(reference, ignoreCase = true)
+                    }) return@withTransaction -1L
+                }
+                dao.insertOrReplaceInboxExpense(entity, replacingExpenseId)
             }
-            dao.insertOrReplaceInboxExpense(entity, replacingExpenseId)
-        }
-        if (insertedId <= 0L) {
-            Log.d(TAG, "Duplicate expense ignored by Room unique index, skipping alerts.")
-            return@withContext null
-        }
-        val insertedExpense = if (replacingExpenseId == null) entity.copy(id = insertedId)
-        else dao.getExpenseById(insertedId) ?: return@withContext null
-        if (!isBatchSync && insertedExpense.isConversionPending) app.refreshDisplayAmounts()
+            if (insertedId <= 0L) {
+                Log.d(TAG, "Duplicate expense ignored by Room unique index, skipping alerts.")
+                return null
+            }
+            val insertedExpense = if (replacingExpenseId == null) entity.copy(id = insertedId)
+            else dao.getExpenseById(insertedId) ?: return null
+            if (!isBatchSync && insertedExpense.isConversionPending) app.refreshDisplayAmounts()
 
-        // Real-time alerts and guardrail checks (suppressed during batch sync to prevent notification storms & redundant I/O)
-        if (!isBatchSync && !insertedExpense.isConversionPending) {
-            dispatchPostInsertAlerts(context, prefs, insertedExpense, isUnrecognized, instrumentRules)
+            // Real-time alerts and guardrail checks (suppressed during batch sync to prevent notification storms & redundant I/O)
+            if (!isBatchSync && !insertedExpense.isConversionPending) {
+                dispatchPostInsertAlerts(context, prefs, insertedExpense, isUnrecognized, instrumentRules)
+            }
+
+            // 4. Update persistent notification (deferred during batch sync)
+            if (!isBatchSync && prefs.isPersistentNotificationEnabled) {
+                LiveExpenditureNotificationService.updateLiveExpenditure(context)
+            }
+
+            return insertedExpense
         }
 
-        // 4. Update persistent notification (deferred during batch sync)
-        if (!isBatchSync && prefs.isPersistentNotificationEnabled) {
-            LiveExpenditureNotificationService.updateLiveExpenditure(context)
+        if (rebuild != null) {
+            rebuild.writes.add(::writeExpense)
+            null
+        } else {
+            writeExpense()
         }
-
-        insertedExpense
     }
 
     private fun resolveMerchantRule(

@@ -509,8 +509,7 @@ class ExpenseRepository(
                         smsId = message.smsId,
                         isBatchSync = true,
                         preloadedRules = rules,
-                        preloadedInstrumentRules = instruments,
-                        localOnly = reset
+                        preloadedInstrumentRules = instruments
                     )
                     if (result != null) added++
                 }
@@ -519,6 +518,8 @@ class ExpenseRepository(
 
             val app = context.applicationContext as com.example.SpendTrackerApplication
             val result = if (reset) {
+                val rebuild = com.example.service.SmsRebuildWrites()
+                withContext(rebuild) { importMessages() }
                 try {
                     app.database.withTransaction {
                         val oldRows = expenseDao.getExpensesForMonthSync(monthKey)
@@ -529,7 +530,7 @@ class ExpenseRepository(
                             }
                         }
                         val removed = expenseDao.wipeMonth(monthKey)
-                        val added = importMessages()
+                        val added = rebuild.writes.count { it() != null }
                         if (added == 0 && removed > 0 && !allowEmpty) throw EmptyRescan()
                         InboxScanResult(messages.size, added, removed)
                     }

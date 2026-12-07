@@ -488,9 +488,9 @@ class LedgerInstrumentAndBackupTest {
   }
 
   @Test
-  fun `test version name is 3_0_2`() {
-    assertEquals("3.0.2", com.example.BuildConfig.VERSION_NAME)
-    assertEquals(35, com.example.BuildConfig.VERSION_CODE)
+  fun `test version name is 3_0_3`() {
+    assertEquals("3.0.3", com.example.BuildConfig.VERSION_NAME)
+    assertEquals(36, com.example.BuildConfig.VERSION_CODE)
   }
 
   @Test
