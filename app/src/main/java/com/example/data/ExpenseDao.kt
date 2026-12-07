@@ -201,7 +201,7 @@ interface ExpenseDao {
     suspend fun clearAll()
 
     @Query("""
-        SELECT CASE WHEN amount > refundedAmount THEN amount - refundedAmount ELSE 0.0 END FROM expenses 
+        SELECT CASE WHEN amount > refundedAmount THEN amount - refundedAmount ELSE 0.0 END FROM expenses
         WHERE timestamp >= :sinceTimestamp 
           AND isReversal = 0 
           AND isExcluded = 0 
