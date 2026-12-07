@@ -152,7 +152,9 @@ sealed interface LedgerFlatEntry {
         val dateKey: Int,
         val expense: ExpenseEntity,
         val isFirstInGroup: Boolean,
-        val isLastInGroup: Boolean
+        val isLastInGroup: Boolean,
+        val isSelectionMode: Boolean = false,
+        val isSelected: Boolean = false
     ) : LedgerFlatEntry {
         override val stableKey: String = "tx_${expense.id}"
     }

@@ -1191,6 +1191,19 @@ fun SpendTrackerScreen(
                     )
                 }
 
+                val dashboardEntriesWithSelection = remember(flatDashboardEntries, isSelectionMode, selectedExpenseIds) {
+                    flatDashboardEntries.map { entry ->
+                        if (entry is LedgerFlatEntry.RowItem) {
+                            entry.copy(
+                                isSelectionMode = isSelectionMode,
+                                isSelected = entry.expense.id in selectedExpenseIds
+                            )
+                        } else {
+                            entry
+                        }
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1512,7 +1525,7 @@ fun SpendTrackerScreen(
                     } else {
                         // Transaction Items
                         items(
-                            items = flatDashboardEntries,
+                            items = dashboardEntriesWithSelection,
                             key = { it.stableKey },
                             contentType = { if (it is LedgerFlatEntry.Header) "date_header" else "expense_row" }
                         ) { entry ->
@@ -1536,15 +1549,15 @@ fun SpendTrackerScreen(
                                     LedgerGroupedRow(
                                         isFirstInGroup = entry.isFirstInGroup,
                                         isLastInGroup = entry.isLastInGroup,
-                                        isSelected = expense.id in selectedExpenseIds,
+                                        isSelected = entry.isSelected,
                                         modifier = Modifier.padding(horizontal = 16.dp)
                                     ) {
                                         TransactionItemCard(
                                             expense = expense,
                                             currency = currency,
                                             isBlacklisted = isRowBlacklisted,
-                                            isSelectionMode = isSelectionMode,
-                                            isSelected = expense.id in selectedExpenseIds,
+                                            isSelectionMode = entry.isSelectionMode,
+                                            isSelected = entry.isSelected,
                                             onToggleSelect = {
                                                 selectedExpenseIds = if (expense.id in selectedExpenseIds) {
                                                     selectedExpenseIds - expense.id
