@@ -468,7 +468,6 @@ fun SpendTrackerScreen(
     }
 
     var showTestSmsSheet by remember { mutableStateOf(false) }
-    var showAddOptions by remember { mutableStateOf(false) }
     var showManualSms by remember { mutableStateOf(false) }
     var parsedManualSms by remember { mutableStateOf<com.example.sms.ParsedSms?>(null) }
     var showManualAddDialog by remember { mutableStateOf(false) }
@@ -844,12 +843,63 @@ fun SpendTrackerScreen(
             )
         },
         bottomBar = {
-            if (!isExpandedWidth) {
-                SavioFloatingBottomBar(
-                    currentTab = currentTab,
-                    onSelectTab = { viewModel.setTab(it) },
-                    onAddTransaction = { showAddOptions = true }
-                )
+            Column {
+                if (!isVaultLocked && currentTab == SavioScreenTab.DASHBOARD && isSelectionMode) {
+                    val allSelected = filteredExpenses.isNotEmpty() &&
+                        selectedExpenseIds.size == filteredExpenses.size
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = GlassCardBg,
+                        border = BorderStroke(1.dp, SavioEmeraldBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("bulk_selection_bar")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${selectedExpenseIds.size} selected",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = SavioSlateDark,
+                                modifier = Modifier.weight(1f).padding(start = 4.dp)
+                            )
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    selectedExpenseIds = if (allSelected) emptySet()
+                                        else filteredExpenses.mapTo(mutableSetOf()) { it.id }
+                                },
+                                enabled = filteredExpenses.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 6.dp)
+                            ) { Text(if (allSelected) "Clear" else "Select All") }
+                            androidx.compose.material3.TextButton(
+                                onClick = { showBulkDeleteConfirmDialog = true },
+                                enabled = selectedExpenseIds.isNotEmpty(),
+                                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                    contentColor = SavioSpendRose
+                                ),
+                                contentPadding = PaddingValues(horizontal = 6.dp)
+                            ) { Text("Delete") }
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    isSelectionMode = false
+                                    selectedExpenseIds = emptySet()
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp)
+                            ) { Text("Done") }
+                        }
+                    }
+                }
+                if (!isExpandedWidth) {
+                    SavioFloatingBottomBar(
+                        currentTab = currentTab,
+                        onSelectTab = { viewModel.setTab(it) },
+                        onAddTransaction = { showManualAddDialog = true },
+                        onParseSms = { showManualSms = true }
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -859,13 +909,18 @@ fun SpendTrackerScreen(
                     containerColor = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.padding(top = innerPadding.calculateTopPadding()),
                     header = {
-                        androidx.compose.material3.FloatingActionButton(
-                            onClick = { showAddOptions = true },
-                            containerColor = SavioEmerald,
-                            contentColor = com.example.ui.theme.SavioOnAccent,
-                            modifier = Modifier.testTag("open_manual_add_fab")
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Add Cash Expense")
+                        com.example.ui.components.AddActionMenu(
+                            onAddTransaction = { showManualAddDialog = true },
+                            onParseSms = { showManualSms = true }
+                        ) { openMenu ->
+                            androidx.compose.material3.FloatingActionButton(
+                                onClick = openMenu,
+                                containerColor = SavioEmerald,
+                                contentColor = com.example.ui.theme.SavioOnAccent,
+                                modifier = Modifier.testTag("open_manual_add_fab")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Add")
+                            }
                         }
                     }
                 ) {
@@ -1352,24 +1407,17 @@ fun SpendTrackerScreen(
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (filteredExpenses.isNotEmpty()) {
+                                if (filteredExpenses.isNotEmpty() && !isSelectionMode) {
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
-                                        color = if (isSelectionMode) SavioEmerald else GlassCardBg,
-                                        border = BorderStroke(1.dp, if (isSelectionMode) SavioEmerald else GlassCardBorder),
-                                        modifier = Modifier.clickable {
-                                            if (isSelectionMode) {
-                                                isSelectionMode = false
-                                                selectedExpenseIds = emptySet()
-                                            } else {
-                                                isSelectionMode = true
-                                            }
-                                        }
+                                        color = GlassCardBg,
+                                        border = BorderStroke(1.dp, GlassCardBorder),
+                                        modifier = Modifier.clickable { isSelectionMode = true }
                                     ) {
                                         Text(
-                                            text = if (isSelectionMode) "Done" else "Select",
+                                            text = "Select",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = if (isSelectionMode) com.example.ui.theme.SavioOnAccent else SavioSlateDark,
+                                            color = SavioSlateDark,
                                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                                         )
                                     }
@@ -1447,7 +1495,7 @@ fun SpendTrackerScreen(
                                         }
                                     } else {
                                         androidx.compose.material3.Button(
-                                            onClick = { showAddOptions = true },
+                                            onClick = { showManualAddDialog = true },
                                             shape = RoundedCornerShape(12.dp),
                                             colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                                                 containerColor = SavioEmerald,
@@ -1463,59 +1511,6 @@ fun SpendTrackerScreen(
                         }
                     } else {
                         // Transaction Items
-                        if (isSelectionMode) {
-                            item(key = "bulk_selection_bar") {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = GlassCardBg,
-                                    border = BorderStroke(1.dp, SavioEmeraldBorder),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "${selectedExpenseIds.size} selected",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = SavioSlateDark
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            androidx.compose.material3.TextButton(
-                                                onClick = {
-                                                    selectedExpenseIds = if (selectedExpenseIds.size == filteredExpenses.size) {
-                                                        emptySet()
-                                                    } else {
-                                                        filteredExpenses.map { it.id }.toSet()
-                                                    }
-                                                }
-                                            ) {
-                                                Text(
-                                                    text = if (selectedExpenseIds.size == filteredExpenses.size) "Clear" else "Select All",
-                                                    color = com.example.ui.theme.SavioAccentText,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                            androidx.compose.material3.Button(
-                                                onClick = { showBulkDeleteConfirmDialog = true },
-                                                enabled = selectedExpenseIds.isNotEmpty(),
-                                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = SavioSpendRose),
-                                                shape = RoundedCornerShape(10.dp),
-                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                                            ) {
-                                                Text("Delete (${selectedExpenseIds.size})", color = Color.White, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
                         items(
                             items = flatDashboardEntries,
                             key = { it.stableKey },
@@ -1599,24 +1594,6 @@ fun SpendTrackerScreen(
         )
     }
 
-    if (showAddOptions) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showAddOptions = false },
-            title = { Text("Add to ledger") },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    showAddOptions = false
-                    showManualAddDialog = true
-                }) { Text("Add Transaction") }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    showAddOptions = false
-                    showManualSms = true
-                }) { Text("Parse SMS") }
-            }
-        )
-    }
     if (showManualSms) {
         val instruments by viewModel.allInstrumentRules.collectAsStateWithLifecycle()
         com.example.ui.components.ManualSmsSheet(

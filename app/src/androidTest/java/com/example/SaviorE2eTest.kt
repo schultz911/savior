@@ -704,13 +704,15 @@ class SaviorE2eTest {
     fun floatingBottomBar_switchesTabsAndTriggersSatelliteFab() {
         val selectedTab = androidx.compose.runtime.mutableStateOf(SavioScreenTab.DASHBOARD)
         var addTriggered = false
+        var parseTriggered = false
 
         composeRule.setContent {
             MyApplicationTheme {
                 SavioFloatingBottomBar(
                     currentTab = selectedTab.value,
                     onSelectTab = { selectedTab.value = it },
-                    onAddTransaction = { addTriggered = true }
+                    onAddTransaction = { addTriggered = true },
+                    onParseSms = { parseTriggered = true }
                 )
             }
         }
@@ -729,7 +731,11 @@ class SaviorE2eTest {
         assertEquals(SavioScreenTab.DASHBOARD, selectedTab.value)
 
         composeRule.onNodeWithTag("open_manual_add_fab").performClick()
+        composeRule.onNodeWithText("Add Transaction").performClick()
         assertTrue(addTriggered)
+        composeRule.onNodeWithTag("open_manual_add_fab").performClick()
+        composeRule.onNodeWithText("Parse SMS").performClick()
+        assertTrue(parseTriggered)
     }
 
     @Test

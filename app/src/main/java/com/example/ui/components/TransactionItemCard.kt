@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -235,37 +237,40 @@ fun LedgerGroupedRow(
         bottomStart = bottomRadius,
         bottomEnd = bottomRadius
     )
-    val borderColor by androidx.compose.animation.animateColorAsState(
-        if (isSelected) com.example.ui.theme.SavioAccentText else GlassCardBorder, label = "Ledger outline"
-    )
+    val borderColor = GlassCardBorder
+    val outline = if (isSelected) {
+        Modifier.border(1.5.dp, com.example.ui.theme.SavioAccentText, shape)
+    } else {
+        Modifier.drawWithContent {
+            drawContent()
+            val strokePx = 1.dp.toPx()
+            val half = strokePx / 2f
+            val r = 18.dp.toPx()
+            val arcSize = Size(r * 2f - strokePx, r * 2f - strokePx)
+            val stroke = Stroke(strokePx)
+            val sideTop = if (isFirstInGroup) r else 0f
+            val sideBottom = if (isLastInGroup) size.height - r else size.height
+            drawLine(borderColor, Offset(half, sideTop), Offset(half, sideBottom), strokePx)
+            drawLine(borderColor, Offset(size.width - half, sideTop), Offset(size.width - half, sideBottom), strokePx)
+            if (isFirstInGroup) {
+                drawLine(borderColor, Offset(r, half), Offset(size.width - r, half), strokePx)
+                drawArc(borderColor, 180f, 90f, false, Offset(half, half), arcSize, style = stroke)
+                drawArc(borderColor, 270f, 90f, false, Offset(size.width - r * 2f + half, half), arcSize, style = stroke)
+            } else {
+                drawLine(borderColor, Offset(0f, half), Offset(size.width, half), strokePx)
+            }
+            if (isLastInGroup) {
+                drawLine(borderColor, Offset(r, size.height - half), Offset(size.width - r, size.height - half), strokePx)
+                drawArc(borderColor, 90f, 90f, false, Offset(half, size.height - r * 2f + half), arcSize, style = stroke)
+                drawArc(borderColor, 0f, 90f, false, Offset(size.width - r * 2f + half, size.height - r * 2f + half), arcSize, style = stroke)
+            }
+        }
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(bottom = if (isLastInGroup) 6.dp else 0.dp)
-            .drawWithContent {
-                drawContent()
-                val strokePx = (if (isSelected) 1.5.dp else 1.dp).toPx()
-                val half = strokePx / 2f
-                val r = 18.dp.toPx()
-                val arcSize = Size(r * 2f - strokePx, r * 2f - strokePx)
-                val stroke = Stroke(strokePx)
-                val sideTop = if (isFirstInGroup) r else 0f
-                val sideBottom = if (isLastInGroup) size.height - r else size.height
-                drawLine(borderColor, Offset(half, sideTop), Offset(half, sideBottom), strokePx)
-                drawLine(borderColor, Offset(size.width - half, sideTop), Offset(size.width - half, sideBottom), strokePx)
-                if (isFirstInGroup) {
-                    drawLine(borderColor, Offset(r, half), Offset(size.width - r, half), strokePx)
-                    drawArc(borderColor, 180f, 90f, false, Offset(half, half), arcSize, style = stroke)
-                    drawArc(borderColor, 270f, 90f, false, Offset(size.width - r * 2f + half, half), arcSize, style = stroke)
-                } else {
-                    drawLine(borderColor, Offset(0f, half), Offset(size.width, half), strokePx)
-                }
-                if (isLastInGroup) {
-                    drawLine(borderColor, Offset(r, size.height - half), Offset(size.width - r, size.height - half), strokePx)
-                    drawArc(borderColor, 90f, 90f, false, Offset(half, size.height - r * 2f + half), arcSize, style = stroke)
-                    drawArc(borderColor, 0f, 90f, false, Offset(size.width - r * 2f + half, size.height - r * 2f + half), arcSize, style = stroke)
-                }
-            },
+            .then(outline),
         shape = shape,
         color = GlassCardBg
     ) {
@@ -603,7 +608,7 @@ fun TransactionItemCard(
         val showTransferChip = !isSelectionMode && onIdentifyTransfer != null && SmsParser.isUnknownAccountTransfer(expense)
         val isUncategorized = expense.category.equals("Uncategorized", ignoreCase = true)
 
-        val selectionColor by androidx.compose.animation.animateColorAsState(
+        val selectionColor = androidx.compose.animation.animateColorAsState(
             if (isSelected) SavioEmeraldContainer else GlassCardBg, label = "Transaction selection"
         )
         Card(
@@ -631,6 +636,7 @@ fun TransactionItemCard(
                     translationX = desiredOffset - rawOffset
                 }
                 .clip(itemShape)
+                .drawBehind { drawRect(selectionColor.value) }
                 .combinedClickable(
                     onClick = {
                         if (isSelectionMode) {
@@ -656,7 +662,7 @@ fun TransactionItemCard(
                 ),
             shape = itemShape,
             colors = CardDefaults.cardColors(
-                containerColor = selectionColor
+                containerColor = Color.Transparent
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             border = if (inGroupedSheet) {

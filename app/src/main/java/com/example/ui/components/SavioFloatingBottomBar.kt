@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,6 +68,7 @@ fun SavioFloatingBottomBar(
     currentTab: SavioScreenTab,
     onSelectTab: (SavioScreenTab) -> Unit,
     onAddTransaction: () -> Unit,
+    onParseSms: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -119,6 +123,36 @@ fun SavioFloatingBottomBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Detached Deep Banknote Forest Satellite Add FAB
+            AddActionMenu(onAddTransaction, onParseSms) { openMenu ->
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    shadowElevation = 8.dp,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            role = Role.Button,
+                            onClick = openMenu
+                        )
+                        .testTag("open_manual_add_fab")
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+
             // Detached Floating Alabaster Navigation Pill with GPU-sliding indicator
             Surface(
                 modifier = Modifier
@@ -186,34 +220,31 @@ fun SavioFloatingBottomBar(
                     }
                 }
             }
+        }
+    }
+}
 
-            // Detached Deep Banknote Forest Satellite Add FAB
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                shadowElevation = 8.dp,
-                tonalElevation = 0.dp,
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .clickable(
-                        role = Role.Button,
-                        onClick = onAddTransaction
-                    )
-                    .testTag("open_manual_add_fab")
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Cash Expense",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
+@Composable
+internal fun AddActionMenu(
+    onAddTransaction: () -> Unit,
+    onParseSms: () -> Unit,
+    anchor: @Composable (openMenu: () -> Unit) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        anchor { expanded = true }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            DropdownMenuItem(text = { Text("Add Transaction") }, onClick = {
+                expanded = false
+                onAddTransaction()
+            })
+            DropdownMenuItem(text = { Text("Parse SMS") }, onClick = {
+                expanded = false
+                onParseSms()
+            })
         }
     }
 }
