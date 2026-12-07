@@ -74,7 +74,8 @@ data class SafeSpendPacing(
 data class RecurringBillsSummary(
     val reservedAmount: Double = 0.0,
     val prevMonthBillsCount: Int = 0,
-    val isBasedOnPreviousMonth: Boolean = false
+    val isBasedOnPreviousMonth: Boolean = false,
+    val pendingCount: Int = 0
 )
 
 data class MonthlyTotalsSummary(
@@ -377,9 +378,10 @@ class ExpenseViewModel(
     val predictedRecurringBills: StateFlow<List<PredictedRecurringBill>> = combine(
         allExpenses,
         _selectedMonthKey,
-        _ignoredRecurringMerchants
-    ) { allList, monthKey, ignored ->
-        RecurringDetectionEngine.detectRecurringBills(allList, monthKey, ignored)
+        _ignoredRecurringMerchants,
+        _currency
+    ) { allList, monthKey, ignored, currency ->
+        RecurringDetectionEngine.detectRecurringBills(allList.filter { it.hasDisplayAmount(currency) }, monthKey, ignored)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -389,8 +391,9 @@ class ExpenseViewModel(
     // Summary of recurring bills: total bill amount across all payments marked as bills in the previous month
     val recurringBillsSummary: StateFlow<RecurringBillsSummary> = combine(
         allExpenses,
-        _selectedMonthKey
-    ) { allList, selectedMonthKey ->
+        _selectedMonthKey,
+        _currency
+    ) { allList, selectedMonthKey, currency ->
         val parts = selectedMonthKey.split("-")
         val prevMonthKey = if (parts.size == 2) {
             val y = parts[0].toIntOrNull()
@@ -408,7 +411,7 @@ class ExpenseViewModel(
 
         // Non-excluded, non-refund, non-self, non-credit-card candidates
         val candidates = allList.filter { exp ->
-            !exp.isExcluded &&
+            exp.hasDisplayAmount(currency) && !exp.isExcluded &&
             !exp.isRefundOrReversal &&
             !isSelf(exp) &&
             !isCreditCard(exp)
@@ -428,6 +431,10 @@ class ExpenseViewModel(
             }
         } else emptyList()
 
+        val pendingCount = allList.count {
+            it.isRecurring && it.isCountableSpend &&
+                (it.monthKey == selectedMonthKey || it.monthKey == prevMonthKey) && !it.hasDisplayAmount(currency)
+        }
         if (prevMonthBills.isNotEmpty()) {
             var sum = 0.0
             for (bill in prevMonthBills) {
@@ -436,7 +443,8 @@ class ExpenseViewModel(
             RecurringBillsSummary(
                 reservedAmount = sum,
                 prevMonthBillsCount = prevMonthBills.size,
-                isBasedOnPreviousMonth = true
+                isBasedOnPreviousMonth = true,
+                pendingCount = pendingCount
             )
         } else {
             // Fallback: sum each payment marked as recurring/bill in the current month
@@ -451,7 +459,8 @@ class ExpenseViewModel(
             RecurringBillsSummary(
                 reservedAmount = sum,
                 prevMonthBillsCount = currentMonthBills.size,
-                isBasedOnPreviousMonth = false
+                isBasedOnPreviousMonth = false,
+                pendingCount = pendingCount
             )
         }
     }.flowOn(Dispatchers.Default).stateIn(
@@ -562,7 +571,7 @@ class ExpenseViewModel(
         _currency
     ) { currentExpenses, allExpenses, rules, blacklisted, currency ->
         val valid = currentExpenses.filter {
-            it.hasDisplayAmount(currency) && !it.isExcluded && !isBlacklistedMerchant(it.merchantOrRecipient, blacklisted) && !isSelf(it)
+            it.hasDisplayAmount(currency) && it.refundPurchaseId == null && !it.isExcluded && !isBlacklistedMerchant(it.merchantOrRecipient, blacklisted) && !isSelf(it)
         }
         val netMonthTotal = valid.sumOf { it.effectiveSpendAmount }.coerceAtLeast(0.0)
         val crossLinkMap = com.example.util.InstrumentResolver.buildCrossLinkMap(allExpenses)
@@ -700,7 +709,9 @@ class ExpenseViewModel(
                 val count = repository.syncInbox { current, total ->
                     _syncFeedback.value = "Validating transactions with AI ($current/$total)..."
                 }
-                _syncFeedback.value = if (count > 0) {
+                _syncFeedback.value = if (count == null) {
+                    "An inbox scan is already running."
+                } else if (count > 0) {
                     "AI validated & synced $count new expenditure(s) from SMS"
                 } else {
                     "SMS scan complete. No new expenditures detected."
@@ -722,12 +733,13 @@ class ExpenseViewModel(
                 val result = repository.rescanAllInbox { current, total ->
                     _syncFeedback.value = "Checking inbox messages ($current/$total)…"
                 }
-                _syncFeedback.value = when {
+                val protected = if (result.protected > 0) " Kept ${result.protected} protected transactions." else ""
+                _syncFeedback.value = (when {
                     result.checked == 0 -> "No financial SMS found in this month's inbox. Ledger unchanged."
                     result.rebuilt + result.added == 0 ->
                         "Checked ${result.checked} SMS. No transactions rebuilt or added."
                     else -> "Checked ${result.checked} SMS. Rebuilt ${result.rebuilt} and added ${result.added} transactions."
-                }
+                }) + protected
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

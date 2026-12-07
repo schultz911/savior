@@ -71,20 +71,15 @@ object RecurringDetectionEngine {
         }
 
         // 2. Past recurring transactions: show unpaid recurring bills individually in upcoming
-        val pastBills = recurringCandidates.filter { it.monthKey < currentMonthKey }
-        if (pastBills.isNotEmpty()) {
-            val pastByMerchant = pastBills.groupBy { it.merchantOrRecipient.trim().lowercase(Locale.US) }
-            val currentByMerchant = currentMonthBills.groupBy { it.merchantOrRecipient.trim().lowercase(Locale.US) }
-
-            for ((merchantKey, pastMerchantBills) in pastByMerchant) {
-                // Reference past month: latest month before currentMonthKey where this merchant had bills
-                val latestPastMonth = pastMerchantBills.map { it.monthKey }.maxOrNull() ?: continue
-                val referenceBills = pastMerchantBills.filter { it.monthKey == latestPastMonth }
-                    .sortedBy { it.timestamp }
-
-                val remainingUnpaid = referenceBills.toMutableList()
-                for (payment in currentByMerchant[merchantKey].orEmpty()) {
-                    val match = remainingUnpaid.asSequence()
+        val histories = recurringCandidates.filter { it.monthKey <= currentMonthKey }
+            .groupBy { it.merchantOrRecipient.trim().lowercase(Locale.US) }
+        for (history in histories.values) {
+            val active = mutableListOf<ExpenseEntity>()
+            for ((month, payments) in history.groupBy { it.monthKey }.toSortedMap()) {
+                val unmatched = active.toMutableList()
+                val observed = payments.sortedBy { it.timestamp }
+                for (payment in observed) {
+                    val match = unmatched.asSequence()
                         .filter { it.accountInfo.isBlank() || payment.accountInfo.isBlank() || it.accountInfo == payment.accountInfo }
                         .minWithOrNull(compareBy<ExpenseEntity> {
                             kotlin.math.abs((it.sourceAmount ?: it.amount) - (payment.sourceAmount ?: payment.amount))
@@ -94,28 +89,28 @@ object RecurringDetectionEngine {
                             cal.timeInMillis = payment.timestamp
                             kotlin.math.abs(dueDay - cal.get(Calendar.DAY_OF_MONTH))
                         })
-                    if (match != null) remainingUnpaid.remove(match)
+                    if (match != null) unmatched.remove(match)
                 }
-                if (remainingUnpaid.isNotEmpty()) {
-                    for (pastExp in remainingUnpaid) {
-                        cal.timeInMillis = pastExp.timestamp
-                        val day = cal.get(Calendar.DAY_OF_MONTH)
-                        result.add(
-                            PredictedRecurringBill(
-                                id = "upcoming_${pastExp.id}",
-                                merchant = pastExp.merchantOrRecipient.trim(),
-                                expectedAmount = pastExp.netAmount,
-                                currency = pastExp.currency,
-                                category = pastExp.category,
-                                typicalDayOfMonth = day,
-                                isPaidThisMonth = false,
-                                lastPaidTimestamp = pastExp.timestamp,
-                                isManuallyMarked = true,
-                                expenseId = pastExp.id
-                            )
-                        )
-                    }
-                }
+                active.clear()
+                active.addAll(unmatched)
+                if (month != currentMonthKey) active.addAll(observed)
+            }
+            for (bill in active) {
+                cal.timeInMillis = bill.timestamp
+                result.add(
+                    PredictedRecurringBill(
+                        id = "upcoming_${bill.id}",
+                        merchant = bill.merchantOrRecipient.trim(),
+                        expectedAmount = bill.netAmount,
+                        currency = bill.currency,
+                        category = bill.category,
+                        typicalDayOfMonth = cal.get(Calendar.DAY_OF_MONTH),
+                        isPaidThisMonth = false,
+                        lastPaidTimestamp = bill.timestamp,
+                        isManuallyMarked = true,
+                        expenseId = bill.id
+                    )
+                )
             }
         }
 

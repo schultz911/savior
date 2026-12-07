@@ -487,6 +487,9 @@ internal fun TransactionDetailBottomSheet(
                         renderedRows++
                     }
 
+                    if (expense.refundPurchaseId != null) {
+                        Text("Refund applied to its purchase", modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                    }
                     if (onToggleExclude != null) {
                         if (renderedRows > 0) {
                             androidx.compose.material3.HorizontalDivider(thickness = 1.dp, color = GlassCardBorderSubtle)

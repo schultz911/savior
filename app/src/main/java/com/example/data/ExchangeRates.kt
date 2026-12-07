@@ -31,6 +31,7 @@ internal class ExchangeRates(context: Context) {
             val target = preferences.currency
             val quote = code(target)
             val attempts = mutableMapOf<String, Double?>()
+            var transientFailures = 0
             for (expense in dao.getExpensesNeedingConversion(target)) {
                 if (preferences.currency != target) break
                 // Older builds stored the parsed number under the display label.
@@ -42,7 +43,13 @@ internal class ExchangeRates(context: Context) {
                         attempts[cacheKey]
                     } else {
                         val date = cacheKey.substringBefore('/')
-                        fetch(base, quote, date).also { attempts[cacheKey] = it }
+                        val fetched = if (transientFailures >= 2) null else try {
+                            fetch(base, quote, date).also { transientFailures = 0 }
+                        } catch (_: IOException) {
+                            transientFailures++
+                            null
+                        }
+                        fetched.also { attempts[cacheKey] = it }
                     }
                 }
                 val converted = project(original, target, rate)
@@ -69,6 +76,7 @@ internal class ExchangeRates(context: Context) {
             .build()
         return try {
             client.newCall(request).execute().use { response ->
+                if (response.code in 500..599 || response.code == 429) throw IOException("Rate service unavailable")
                 if (!response.isSuccessful) return null
                 val json = JSONArray(response.body?.string() ?: return null).optJSONObject(0) ?: return null
                 if (json.optString("base") != base || json.optString("quote") != quote) return null
@@ -76,8 +84,6 @@ internal class ExchangeRates(context: Context) {
                     cache.edit().putLong("$date/$base/$quote", rate.toBits()).apply()
                 }
             }
-        } catch (_: IOException) {
-            null
         } catch (_: org.json.JSONException) {
             null
         }

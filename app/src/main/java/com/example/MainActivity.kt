@@ -428,6 +428,8 @@ fun SpendTrackerScreen(
                         } else {
                             val message = if (res.exceptionOrNull() is DatabaseBackupHelper.VaultSaveException) {
                                 "Could not save restored data. Check device storage and try again."
+                            } else if (res.exceptionOrNull() is DatabaseBackupHelper.VaultOverlapException) {
+                                res.exceptionOrNull()?.message.orEmpty()
                             } else "Could not unlock vault. Check your passphrase and file, then try again."
                             snackbarHostState.showSnackbar(message)
                         }
@@ -1021,7 +1023,9 @@ fun SpendTrackerScreen(
                                     if (app.preferences.isPersistentNotificationEnabled) {
                                         LiveExpenditureNotificationService.updateLiveExpenditure(app)
                                     }
-                                    snackbarHostState.showSnackbar("Restored ${res.getOrNull()} transactions from latest snapshot.")
+                                    val restored = res.getOrThrow()
+                                    val date = com.example.util.Formatters.formatDate(restored.timestamp, "d MMM yyyy")
+                                    snackbarHostState.showSnackbar("Restored ${restored.transactionCount} transactions from the snapshot dated $date.")
                                 } else {
                                     snackbarHostState.showSnackbar("Could not restore local snapshot. Exported .savior vaults can still be restored.")
                                 }
@@ -1642,6 +1646,7 @@ fun SpendTrackerScreen(
             reservedAmount = recurringBillsSummary.reservedAmount,
             prevMonthBillsCount = recurringBillsSummary.prevMonthBillsCount,
             isBasedOnPreviousMonth = recurringBillsSummary.isBasedOnPreviousMonth,
+            pendingCount = recurringBillsSummary.pendingCount,
             currentMonthExpenses = currentMonthExpenses,
             onDismiss = { showRecurringCommitmentsSheet = false },
             onToggleRecurring = { m, isRec -> viewModel.toggleRecurringForMerchant(m, isRec) },

@@ -433,13 +433,13 @@ class ExpenseRepository(
             inserted != null
         }
 
-    suspend fun syncInbox(onProgress: ((current: Int, total: Int) -> Unit)? = null): Int =
-        scanInbox(replaceCurrentMonth = false, onProgress).added
+    suspend fun syncInbox(onProgress: ((current: Int, total: Int) -> Unit)? = null): Int? =
+        scanInbox(replaceCurrentMonth = false, onProgress).takeUnless { it.alreadyRunning }?.added
 
     suspend fun rescanAllInbox(onProgress: ((current: Int, total: Int) -> Unit)? = null): InboxScanResult =
         scanInbox(replaceCurrentMonth = true, onProgress)
 
-    data class InboxScanResult(val checked: Int, val rebuilt: Int, val added: Int)
+    data class InboxScanResult(val checked: Int, val rebuilt: Int, val added: Int, val protected: Int = 0, val alreadyRunning: Boolean = false)
 
     private suspend fun scanInbox(
         replaceCurrentMonth: Boolean,
@@ -448,7 +448,7 @@ class ExpenseRepository(
         check(SmsReader.hasReadSmsPermission(context)) { "SMS read permission is required." }
         if (!syncMutex.tryLock()) {
             check(!replaceCurrentMonth) { "An inbox scan is already running." }
-            return@withContext InboxScanResult(0, 0, 0)
+            return@withContext InboxScanResult(0, 0, 0, alreadyRunning = true)
         }
         try {
             val scanStartedAt = System.currentTimeMillis()
@@ -480,6 +480,7 @@ class ExpenseRepository(
 
             var insertedCount = 0
             var rebuiltCount = 0
+            var protectedCount = 0
             for ((index, message) in messages.withIndex()) {
                 onProgress?.invoke(index + 1, messages.size)
                 val identity = message.sender to message.body.trim()
@@ -487,6 +488,10 @@ class ExpenseRepository(
                     it.sender == message.sender && it.rawBody.trim() == identity.second
                 } ?: withoutSmsId[identity]?.singleOrNull()?.takeIf {
                     messageCounts[identity] == 1 && kotlin.math.abs(it.timestamp - message.timestamp) <= 60_000L
+                }
+                if (replaceCurrentMonth && previous == null && message.smsId > 0 && expenseDao.existsBySmsId(message.smsId)) {
+                    protectedCount++
+                    continue
                 }
                 val result = com.example.service.ExpenseProcessingHelper.processRawSms(
                     context = context,
@@ -510,7 +515,7 @@ class ExpenseRepository(
             if ((insertedCount > 0 || replaceCurrentMonth) && preferences.isPersistentNotificationEnabled) {
                 LiveExpenditureNotificationService.updateLiveExpenditure(context)
             }
-            InboxScanResult(messages.size, rebuiltCount, insertedCount)
+            InboxScanResult(messages.size, rebuiltCount, insertedCount, protectedCount)
         } finally {
             syncMutex.unlock()
         }

@@ -32,7 +32,7 @@ object SpendLedger {
         normalizedBlacklist: Set<String>
     ): Map<String, Pair<Double, Int>> {
         val eligible = expenses.filter {
-            !it.isExcluded && !it.isSelfTransfer && !it.isCreditCardBill &&
+            !it.isExcluded && it.refundPurchaseId == null && !it.isSelfTransfer && !it.isCreditCardBill &&
                 !isBlacklisted(it.merchantOrRecipient, normalizedBlacklist)
         }
         val purchaseCategories = eligible.filter { !it.isRefundOrReversal && it.category.isNotBlank() }
@@ -69,7 +69,7 @@ object SpendLedger {
         var selfTotal = 0.0
 
         for (exp in expenses) {
-            if (exp.isExcluded) continue
+            if (exp.isExcluded || exp.refundPurchaseId != null) continue
             if (isBlacklisted(exp.merchantOrRecipient, normalizedBlacklist)) continue
 
             when {
@@ -122,7 +122,7 @@ object SpendLedger {
     ): Double {
         var total = 0.0
         for (exp in expenses) {
-            if (exp.isExcluded || exp.isSelfTransfer || exp.isCreditCardBill) continue
+            if (exp.isExcluded || exp.refundPurchaseId != null || exp.isSelfTransfer || exp.isCreditCardBill) continue
             if (isBlacklisted(exp.merchantOrRecipient)) continue
             total += if (exp.isRefundOrReversal) -exp.amount else exp.netAmount
         }

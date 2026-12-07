@@ -73,7 +73,11 @@ data class ExpenseEntity(
         get() = isReversal || category.equals("Refund", ignoreCase = true) || category.equals("Reimbursement", ignoreCase = true)
 
     val effectiveSpendAmount: Double
-        get() = if (isRefundOrReversal) -amount else (amount - refundedAmount).coerceAtLeast(0.0)
+        get() = when {
+            refundPurchaseId != null -> 0.0
+            isRefundOrReversal -> -amount
+            else -> netAmount
+        }
 
     val isSelfTransfer: Boolean
         get() = type == ExpenseType.SELF || category.equals("Self", ignoreCase = true)
@@ -83,7 +87,7 @@ data class ExpenseEntity(
 
     /** True when this transaction counts toward net monthly spending (not excluded, refund, self, or credit card bill). */
     val isCountableSpend: Boolean
-        get() = !isExcluded && !isRefundOrReversal && !isSelfTransfer && !isCreditCardBill
+        get() = !isExcluded && refundPurchaseId == null && !isRefundOrReversal && !isSelfTransfer && !isCreditCardBill
 
     companion object {
         private val monthDisplayCache = java.util.concurrent.ConcurrentHashMap<String, String>()

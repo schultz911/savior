@@ -285,7 +285,8 @@ object ExpenseProcessingHelper {
                 sender = sender,
                 merchant = parsed.title,
                 minTimestamp = timestamp - 86400000L,
-                maxTimestamp = timestamp + 86400000L
+                maxTimestamp = timestamp + 86400000L,
+                smsId = smsId
             )
             if (isDuplicate) {
                 Log.d(TAG, "Duplicate refund detected within 24h window, skipping: amount=${parsed.amount}, merchant=${parsed.title}")
@@ -744,7 +745,7 @@ object ExpenseProcessingHelper {
 
         val monthExpenses = dao.getExpensesForMonthSync(expense.monthKey)
         val blacklisted = com.example.engine.SpendLedger.normalizeBlacklist(prefs.getBlacklistedMerchants())
-        val currentSpent = com.example.engine.SpendLedger.summarizeNetSpend(monthExpenses, blacklisted)
+        val currentSpent = com.example.engine.SpendLedger.summarizeNetSpend(monthExpenses.filter { it.hasDisplayAmount(prefs.currency) }, blacklisted)
 
         SpendAlertManager.checkAndNotifySpendVelocity(
             context = context,
@@ -761,7 +762,7 @@ object ExpenseProcessingHelper {
         val prefs = app.preferences
 
         val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000)
-        val recentAmounts = dao.getRecentDebitAmounts(thirtyDaysAgo)
+        val recentAmounts = dao.getRecentDebitAmounts(thirtyDaysAgo, prefs.currency)
         val median = com.example.engine.SpendLedger.trailingMedian(recentAmounts)
 
         SpendAlertManager.checkAndNotifyHighValueAnomaly(

@@ -152,7 +152,7 @@ object ExcelExportHelper {
                         w.write("""    <Cell ss:StyleID="Amount"><Data ss:Type="Number">${String.format(Locale.US, "%.2f", item.sourceAmount ?: item.amount)}</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">${sanitizeCellText(item.sourceCurrency ?: item.currency)}</Data></Cell>"""); w.newLine()
                         w.write(if (item.isConversionPending) """<Cell><Data ss:Type="String">Pending</Data></Cell>""" else "<Cell/>")
-                        val excluded = item.isExcluded || item.isSelfTransfer || item.isCreditCardBill ||
+                        val excluded = item.isExcluded || item.refundPurchaseId != null || item.isSelfTransfer || item.isCreditCardBill ||
                             com.example.engine.SpendLedger.isBlacklisted(item.merchantOrRecipient, blacklist)
                         val netSpend = if (excluded) 0.0 else item.effectiveSpendAmount
                         w.write("""<Cell><Data ss:Type="Number">${item.refundedAmount}</Data></Cell>""")

@@ -519,7 +519,7 @@ class ProductionAuditFixesTest {
         val result = app.repository.rescanAllInbox()
         assertEquals(timestamp - 86_400_000L, app.preferences.lastSyncTimestamp)
 
-        assertEquals(com.example.data.ExpenseRepository.InboxScanResult(4, 2, 1), result)
+        assertEquals(com.example.data.ExpenseRepository.InboxScanResult(4, 2, 1, protected = 1), result)
         assertEquals("Food & Dining", dao.getExpenseById(existingId)?.category)
         assertEquals(12L, dao.getExpenseById(legacyId)?.smsId)
         assertEquals("Food & Dining", dao.getExpenseById(legacyId)?.category)
@@ -613,5 +613,7 @@ class ProductionAuditFixesTest {
         val upcoming = detected.filter { !it.isPaidThisMonth }
         assertEquals(1, upcoming.size)
         assertEquals(8000.0, upcoming.first().expectedAmount, 0.01)
+        val followingMonth = com.example.engine.RecurringDetectionEngine.detectRecurringBills(bills, "2027-01")
+        assertEquals(listOf(1500.0, 8000.0), followingMonth.map { it.expectedAmount })
     }
 }

@@ -170,6 +170,8 @@ object DatabaseBackupHelper {
         }
     }
 
+    class VaultOverlapException(message: String) : IllegalArgumentException(message)
+
     suspend fun restoreEncryptedBackup(
         inputStream: InputStream,
         passphrase: String,
@@ -266,7 +268,6 @@ object DatabaseBackupHelper {
             val defaultCurrency = parsedCurrency ?: preferences.currency
             val expensesArray = rootJson.getJSONArray("expenses")
             val entitiesToInsert = mutableListOf<ExpenseEntity>()
-            val legacyPortableIds = mutableSetOf<String>()
             for (i in 0 until expensesArray.length()) {
                 val obj = expensesArray.getJSONObject(i)
                 val type = try {
@@ -282,7 +283,7 @@ object DatabaseBackupHelper {
                         .put(obj.optDouble("sourceAmount", obj.getDouble("amount")))
                         .put(obj.optString("sourceCurrency", obj.optString("currency", defaultCurrency)))
                     java.util.UUID.nameUUIDFromBytes(legacyIdentity.toString().toByteArray(Charsets.UTF_8))
-                        .toString().also(legacyPortableIds::add)
+                        .toString()
                 }
                 val restored = com.example.data.ExchangeRates.withLegacySource(
                     ExpenseEntity(
@@ -343,33 +344,50 @@ object DatabaseBackupHelper {
                         }
                     }
 
-                    val newExpenses = if (preserveDeviceSmsIds) {
-                        entitiesToInsert
-                    } else {
-                        data class LocalVaultKey(
-                            val timestamp: Long,
-                            val sender: String,
-                            val rawBody: String,
-                            val amount: Double,
-                            val currency: String
-                        )
-                        fun key(expense: ExpenseEntity) = LocalVaultKey(
-                            expense.timestamp, expense.sender, expense.rawBody,
-                            expense.sourceAmount ?: expense.amount, expense.sourceCurrency ?: expense.currency
-                        )
-                        val existingLocalKeys = dao.getAllExpensesSync().filter { it.smsId > 0L }
-                            .groupingBy(::key).eachCount()
-                        val legacyKeys = entitiesToInsert.filter { it.portableId in legacyPortableIds }
-                            .groupingBy(::key).eachCount()
-                        require(legacyKeys.none { (key, count) ->
-                            (existingLocalKeys[key] ?: 0) > 0 && (count > 1 || (existingLocalKeys[key] ?: 0) > 1)
-                        }) { "This older vault has transactions that match more than one row. Restore it to an empty ledger to keep them all." }
-                        var nextRestoredSmsId = (dao.getLowestRestoredSmsId() ?: 0L) - 1L
-                        entitiesToInsert.filterNot {
-                            it.portableId in legacyPortableIds && key(it) in existingLocalKeys
-                        }.map { it.copy(smsId = nextRestoredSmsId--) }
+                    val existing = dao.getAllExpensesSync()
+                    val byPortableId = existing.associateBy { it.portableId }
+                    fun smsKey(expense: ExpenseEntity) = listOf(
+                        expense.sender, expense.rawBody.trim(),
+                        expense.sourceAmount ?: expense.amount,
+                        com.example.data.ExchangeRates.code(expense.sourceCurrency ?: expense.currency)
+                    )
+                    fun isInboxRow(row: ExpenseEntity) = row.rawBody.isNotBlank() &&
+                        row.sender != "Manual" && !row.rawBody.startsWith("Manual Entry:")
+                    val existingSms = existing.filter(::isInboxRow).groupBy(::smsKey)
+                    val importedSms = entitiesToInsert.filter(::isInboxRow).groupBy(::smsKey)
+                    fun overlaps(candidate: ExpenseEntity, row: ExpenseEntity) =
+                        kotlin.math.abs(candidate.timestamp.toDouble() - row.timestamp) <= 60_000
+                    val matched = mutableMapOf<String, ExpenseEntity>()
+                    for (row in entitiesToInsert) {
+                        val exact = byPortableId[row.portableId]
+                        if (exact != null) {
+                            matched[row.portableId] = exact
+                        } else if (isInboxRow(row)) {
+                            val key = smsKey(row)
+                            val overlap = existingSms[key].orEmpty().filter { overlaps(it, row) }
+                            if (overlap.isNotEmpty()) {
+                                if (overlap.size != 1 || importedSms[key].orEmpty().count { overlaps(it, overlap.single()) } != 1) {
+                                    throw VaultOverlapException("Several transactions match this vault. Restore it to an empty ledger to keep them all.")
+                                }
+                                matched[row.portableId] = overlap.single()
+                            }
+                        }
                     }
-                    dao.insertExpenses(newExpenses)
+                    var nextRestoredSmsId = (dao.getLowestRestoredSmsId() ?: 0L) - 1L
+                    val newExpenses = entitiesToInsert.filterNot { it.portableId in matched }.map { row ->
+                        row.copy(
+                            smsId = if (preserveDeviceSmsIds) row.smsId else nextRestoredSmsId--,
+                            refundPurchaseId = row.refundPurchaseId?.let { matched[it]?.portableId ?: it }
+                        )
+                    }
+                    val inserted = dao.insertExpenses(newExpenses)
+                    for ((refund, id) in newExpenses.zip(inserted)) {
+                        val purchase = refund.refundPurchaseId?.let(byPortableId::get)
+                        if (id > 0 && purchase != null) {
+                            dao.applyRefund(purchase.id, refund.sourceAmount ?: refund.amount)
+                        }
+                    }
+                    inserted
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -580,24 +598,6 @@ object DatabaseBackupHelper {
 
     private fun isDeviceSnapshot(file: File) = file.name.startsWith(DEVICE_SNAPSHOT_PREFIX)
 
-    internal fun migrateLegacySnapshot(source: File, directory: File, secret: String, legacyPassphrase: String): File {
-        // Authenticate first. A bad password/corrupt file cannot replace or delete the original.
-        val plain = FileInputStream(source).use { decryptPayload(it, legacyPassphrase) }
-        val target = File(directory, DEVICE_SNAPSHOT_PREFIX + java.util.UUID.randomUUID() + ".savior")
-        val pending = File(directory, target.name + ".partial")
-        try {
-            FileOutputStream(pending).use { encryptPayload(plain, secret, it) }
-            val verified = FileInputStream(pending).use { decryptPayload(it, secret, false) }
-            check(plain.contentEquals(verified)) { "Snapshot verification failed; original preserved." }
-            check(pending.renameTo(target)) { "Could not publish migrated snapshot; original preserved." }
-            target.setLastModified(minOf(source.lastModified(), System.currentTimeMillis()))
-            check(source.delete()) { "Snapshot migrated but the old copy could not be removed." }
-            return target
-        } finally {
-            pending.delete()
-        }
-    }
-
     suspend fun createLocalRollingSnapshot(
         context: Context,
         dao: ExpenseDao,
@@ -657,6 +657,8 @@ object DatabaseBackupHelper {
         runCatching { listLocalSnapshots(context) }.getOrDefault(emptyList())
             .let { it.isNotEmpty() && it.none(::isDeviceSnapshot) }
 
+    data class RestoredSnapshot(val transactionCount: Int, val timestamp: Long)
+
     suspend fun restoreLatestLocalSnapshot(
         context: Context,
         dao: ExpenseDao,
@@ -664,20 +666,32 @@ object DatabaseBackupHelper {
         ruleDao: MerchantRuleDao?,
         passphrase: String = "",
         instrumentRuleDao: InstrumentRuleDao? = null
-    ): Result<Int> = withContext(Dispatchers.IO) {
+    ): Result<RestoredSnapshot> = withContext(Dispatchers.IO) {
         snapshotMutex.lock()
         try {
             val snapshots = listLocalSnapshots(context)
-            val latest = if (passphrase.isEmpty()) {
-                snapshots.firstOrNull { isDeviceSnapshot(it) } ?: snapshots.firstOrNull()
-            } else {
-                snapshots.firstOrNull { !isDeviceSnapshot(it) } ?: snapshots.firstOrNull()
-            } ?: error("No local snapshot available to restore.")
-            val secret = if (isDeviceSnapshot(latest) || passphrase.isEmpty()) {
+            val candidates = if (passphrase.isEmpty()) snapshots.filter(::isDeviceSnapshot)
+                else snapshots.filterNot(::isDeviceSnapshot).take(1)
+            check(candidates.isNotEmpty()) { "No local snapshot available to restore." }
+            val secret = if (passphrase.isEmpty()) {
                 com.example.security.SnapshotSecretStore(context).readOrCreate(allowCreation = false)
             } else passphrase
-            FileInputStream(latest).use { input ->
-                restoreEncryptedBackup(input, secret, dao, preferences, ruleDao, instrumentRuleDao = instrumentRuleDao, preserveDeviceSmsIds = true)
+            val file = candidates.firstOrNull { candidate ->
+                try {
+                    FileInputStream(candidate).use { decryptPayload(it, secret, !isDeviceSnapshot(candidate)) }
+                    true
+                } catch (_: java.io.IOException) {
+                    false
+                } catch (_: java.security.GeneralSecurityException) {
+                    false
+                } catch (_: IllegalArgumentException) {
+                    false
+                }
+            } ?: error("Could not unlock any available local snapshot.")
+            FileInputStream(file).use { input ->
+                restoreEncryptedBackup(input, secret, dao, preferences, ruleDao,
+                    instrumentRuleDao = instrumentRuleDao, preserveDeviceSmsIds = isDeviceSnapshot(file))
+                    .map { RestoredSnapshot(it, file.lastModified()) }
             }
         } catch (e: Exception) {
             Result.failure(e)

@@ -75,6 +75,7 @@ fun RecurringCommitmentsSheet(
     reservedAmount: Double = 0.0,
     prevMonthBillsCount: Int = 0,
     isBasedOnPreviousMonth: Boolean = false,
+    pendingCount: Int = 0,
     currentMonthExpenses: List<com.example.data.ExpenseEntity> = emptyList(),
     onToggleRecurring: ((merchant: String, isRecurring: Boolean) -> Unit)? = null,
     onRemoveRecurringBill: ((merchant: String) -> Unit)? = null,
@@ -212,6 +213,9 @@ fun RecurringCommitmentsSheet(
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = SavioSlateMuted
                             )
+                            if (pendingCount > 0) {
+                                Text("$pendingCount pending conversion", style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+                            }
                         }
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {

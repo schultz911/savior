@@ -379,7 +379,7 @@ fun TransactionItemCard(
     val onDelete = actions.onDelete
     val onAssignCategory = actions.onAssignCategory
     val onToggleBlacklist = actions.onToggleBlacklist
-    val onToggleExclude = actions.onToggleExclude
+    val onToggleExclude = actions.onToggleExclude.takeIf { expense.refundPurchaseId == null }
     val onToggleRecurring = actions.onToggleRecurring
     val onOpenMerchantSheet = actions.onOpenMerchantSheet
     val onEditMerchant = actions.onEditMerchant
@@ -1056,8 +1056,8 @@ fun TransactionItemCard(
                 onToggleBlacklist?.invoke(expense.merchantOrRecipient)
                 showDetailSheet = false
             },
-            onToggleExclude = {
-                onToggleExclude?.invoke(expense.id, !expense.isExcluded)
+            onToggleExclude = onToggleExclude?.let { toggle ->
+                { toggle(expense.id, !expense.isExcluded) }
             },
             onToggleRecurring = {
                 onToggleRecurring?.invoke(expense.id, !expense.isRecurring)

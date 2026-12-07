@@ -34,26 +34,25 @@ class SnapshotReadinessTest {
         assertTrue(runCatching { SnapshotSecretStore(context, { key }, name + "-missing").readOrCreate(false) }.isFailure)
     }
 
-    @Test fun migrationAuthenticatesAndVerifiesBeforeDeletingLegacyFile() = runBlocking {
+    @Test fun legacySnapshotRestoresWithoutPreservingInboxIdentityOrChangingFile() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
-        val dir = File(context.cacheDir, "snapshot-test-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        val dir = DatabaseBackupHelper.getSnapshotsDirectory(context)
         try {
             val dao = db.expenseDao()
             val prefs = ExpensePreferences(context)
-            dao.insertExpense(ExpenseEntity(amount = 733.0, merchantOrRecipient = "Legacy café", timestamp = 1725700000000L))
+            dao.insertExpense(ExpenseEntity(smsId = 33, amount = 733.0, merchantOrRecipient = "Legacy café", timestamp = 1725700000000L))
             val legacy = File(dir, "savior_snapshot_legacy.savior")
             legacy.outputStream().use { DatabaseBackupHelper.createEncryptedBackup(dao, prefs, "legacy", it).getOrThrow() }
             val original = legacy.readBytes()
-            assertTrue(runCatching { DatabaseBackupHelper.migrateLegacySnapshot(legacy, dir, "device-secret", "wrong") }.isFailure)
-            assertArrayEquals(original, legacy.readBytes())
-            val migrated = DatabaseBackupHelper.migrateLegacySnapshot(legacy, dir, "device-secret", "legacy")
-            assertFalse(legacy.exists())
-            assertTrue(migrated.name.startsWith("savior_snapshot_device_"))
             dao.clearAll()
-            migrated.inputStream().use { assertTrue(DatabaseBackupHelper.restoreEncryptedBackup(it, "device-secret", dao, prefs).isSuccess) }
+            assertTrue(DatabaseBackupHelper.restoreLatestLocalSnapshot(context, dao, prefs, null, "wrong").isFailure)
+            assertTrue(dao.getAllExpensesSync().isEmpty())
+            val restored = DatabaseBackupHelper.restoreLatestLocalSnapshot(context, dao, prefs, null, "legacy").getOrThrow()
+            assertEquals(1, restored.transactionCount)
             assertEquals("Legacy café", dao.getAllExpensesSync().single().merchantOrRecipient)
-            migrated.inputStream().use { assertTrue(DatabaseBackupHelper.restoreEncryptedBackup(it, "legacy", dao, prefs).isFailure) }
-        } finally { db.close(); dir.listFiles()?.forEach { it.delete() }; dir.delete() }
+            assertTrue(dao.getAllExpensesSync().single().smsId < 0)
+            assertArrayEquals(original, legacy.readBytes())
+        } finally { db.close(); File(dir, "savior_snapshot_legacy.savior").delete() }
     }
 }

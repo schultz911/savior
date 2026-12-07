@@ -21,10 +21,11 @@ class QueryReadinessTest {
             val dao = db.expenseDao()
             val eligible = dao.insertExpense(ExpenseEntity(amount = 500.0, merchantOrRecipient = "Store", timestamp = 1000))
             dao.insertExpense(ExpenseEntity(amount = 200.0, refundedAmount = 200.0, merchantOrRecipient = "Store", timestamp = 2000))
-            dao.insertExpense(ExpenseEntity(amount = 50.0, isReversal = true, sender = "BANK", rawBody = "Refund ref 123", timestamp = 3000))
-            assertEquals(eligible, dao.findMatchingDebitByMerchant("Store", 50.0, 0, 4000)?.id)
+            dao.insertExpense(ExpenseEntity(smsId = 4, amount = 50.0, isReversal = true, sender = "BANK", rawBody = "Refund ref 123", timestamp = 3000))
+            assertEquals(eligible, dao.getRefundCandidatesByMerchant("Store", 50.0, 0, 4000, null).single().id)
             assertFalse(dao.existsRefundDuplicate(50.0, "Refund ref 456", "BANK", "Other Store", 0, 4000))
             assertTrue(dao.existsRefundDuplicate(50.0, "Refund ref 123", "BANK", "Store", 0, 4000))
+            assertFalse(dao.existsRefundDuplicate(50.0, "Refund ref 123", "BANK", "Store", 0, 4000, smsId = 5))
         } finally { db.close() }
     }
 

@@ -75,6 +75,33 @@ class VaultReadinessTest {
         } finally { db.close() }
     }
 
+    @Test fun restoreMatchesInboxOverlapAndAppliesLinkedRefundOnlyOnce() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.expenseDao()
+            val prefs = ExpensePreferences(context)
+            val purchase = ExpenseEntity(smsId = 5, amount = 1000.0, refundedAmount = 200.0,
+                timestamp = 1000, sender = "BANK", rawBody = "Card purchase INR 1000")
+            val refund = ExpenseEntity(smsId = 6, amount = 200.0, timestamp = 2000, sender = "BANK",
+                rawBody = "Card refund INR 200", isExcluded = true, isReversal = true, refundPurchaseId = purchase.portableId)
+            dao.insertExpenses(listOf(purchase, refund))
+            val out = ByteArrayOutputStream()
+            DatabaseBackupHelper.createEncryptedBackup(dao, prefs, "portable", out).getOrThrow()
+            dao.clearAll()
+            val local = purchase.copy(smsId = 77, portableId = "local-purchase", refundedAmount = 0.0)
+            dao.insertExpense(local)
+            repeat(2) { attempt ->
+                val restored = DatabaseBackupHelper.restoreEncryptedBackup(ByteArrayInputStream(out.toByteArray()), "portable", dao, prefs)
+                assertEquals(1 - attempt, restored.getOrThrow())
+                val rows = dao.getAllExpensesSync()
+                assertEquals(2, rows.size)
+                assertEquals(200.0, rows.single { !it.isReversal }.refundedAmount, 0.0)
+                assertEquals(local.portableId, rows.single { it.isReversal }.refundPurchaseId)
+            }
+        } finally { db.close() }
+    }
+
     @Test fun unauthenticatedVaultNeverChangesPreferencesOrTransactions() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
