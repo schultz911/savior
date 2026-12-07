@@ -80,7 +80,7 @@ jobs:
             /certificate SHA-256 digest:/ { count++; if ($NF == "c6f39364fdf8d50b4510da35957e4d6bc45551763bb420c5150362101b93b269") matched++ }
             END { if (count != 1 || matched != 1) { print "Unexpected APK signing certificate." > "/dev/stderr"; exit 1 } }
           '
-          sha256sum "$apk" > app/build/outputs/apk/release/SHA256SUMS.txt
+          (cd "$(dirname "$apk")" && sha256sum "$(basename "$apk")" > SHA256SUMS.txt)
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

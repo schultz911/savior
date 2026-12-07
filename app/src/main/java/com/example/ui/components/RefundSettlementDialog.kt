@@ -164,7 +164,7 @@ fun RefundSettlementDialog(
 
             // Refunded Amount Input
             Text(
-                text = "REFUNDED / SETTLED AMOUNT",
+                text = "TOTAL REFUND / SETTLEMENT",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,

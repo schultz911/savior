@@ -35,12 +35,15 @@ interface ExpenseDao {
         UPDATE expenses SET currency = :newCurrency, amount = :newAmount, refundedAmount = :newRefund,
             sourceAmount = :sourceAmount, sourceCurrency = :sourceCurrency, sourceRefundedAmount = :sourceRefund
         WHERE id = :id AND currency = :previousCurrency AND amount = :previousAmount AND refundedAmount = :previousRefund
+          AND sourceAmount IS :previousSourceAmount AND sourceCurrency IS :previousSourceCurrency
+          AND sourceRefundedAmount IS :previousSourceRefund
     """)
     suspend fun updateConversion(
         id: Long, previousCurrency: String, previousAmount: Double, previousRefund: Double,
+        previousSourceAmount: Double?, previousSourceCurrency: String?, previousSourceRefund: Double?,
         newCurrency: String, newAmount: Double, newRefund: Double,
         sourceAmount: Double, sourceCurrency: String, sourceRefund: Double
-    )
+    ): Int
 
     @Query("SELECT DISTINCT monthKey FROM expenses ORDER BY monthKey DESC")
     fun getAllMonthKeys(): Flow<List<String>>
@@ -143,8 +146,17 @@ interface ExpenseDao {
     @Query("UPDATE expenses SET refundedAmount = MAX(0, MIN(amount, refundedAmount + CASE WHEN sourceAmount > 0 THEN :refundAmount * amount / sourceAmount ELSE :refundAmount END)), sourceRefundedAmount = CASE WHEN sourceAmount IS NULL THEN NULL ELSE MAX(0, MIN(sourceAmount, COALESCE(sourceRefundedAmount, 0) + :refundAmount)) END WHERE id = :id")
     suspend fun applyRefund(id: Long, refundAmount: Double)
 
-    @Query("UPDATE expenses SET isUserEdited = 1, refundedAmount = :refundAmount, sourceRefundedAmount = CASE WHEN sourceAmount > 0 AND amount > 0 THEN :refundAmount * sourceAmount / amount ELSE sourceRefundedAmount END WHERE id = :id")
-    suspend fun setRefundedAmount(id: Long, refundAmount: Double)
+    @Query("SELECT * FROM expenses WHERE refundPurchaseId = :purchaseId")
+    suspend fun getLinkedRefunds(purchaseId: String): List<ExpenseEntity>
+
+    @Query("UPDATE expenses SET isExcluded = 1, refundPurchaseId = :purchaseId WHERE id = :refundId")
+    suspend fun linkRestoredRefund(refundId: Long, purchaseId: String)
+
+    @Query("UPDATE expenses SET isUserEdited = 1, isRecurring = 0 WHERE id IN (:ids)")
+    suspend fun stopRecurringBills(ids: List<Long>)
+
+    @Query("UPDATE expenses SET isUserEdited = 1, refundedAmount = :refundAmount, sourceRefundedAmount = COALESCE(:sourceRefund, sourceRefundedAmount) WHERE id = :id")
+    suspend fun setRefundedAmount(id: Long, refundAmount: Double, sourceRefund: Double? = null)
 
     @Query("SELECT * FROM expenses WHERE timestamp >= :sinceTimestamp ORDER BY timestamp DESC")
     suspend fun getExpensesSinceSync(sinceTimestamp: Long): List<ExpenseEntity>
@@ -190,6 +202,9 @@ interface ExpenseDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM expenses WHERE id = :id AND (smsId > 0 OR (rawBody != '' AND rawBody NOT LIKE 'Manual Entry:%')) AND isUserEdited = 0 AND isReversal = 0 AND COALESCE(sourceRefundedAmount, refundedAmount) = 0 AND LOWER(category) NOT IN ('refund', 'reimbursement'))")
     suspend fun isUntouchedInboxExpense(id: Long): Boolean
+
+    @Query("DELETE FROM expenses WHERE monthKey = :monthKey")
+    suspend fun wipeMonth(monthKey: String): Int
 
     @Query("DELETE FROM expenses")
     suspend fun clearAll()

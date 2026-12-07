@@ -259,11 +259,11 @@ object SpendAlertManager {
             val dueDay = bill.typicalDayOfMonth.coerceAtMost(cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
             val diffDays = dueDay - currentDay
             if (diffDays in 0..2) {
-                val alertKey = "${currentMonthKey}_${bill.merchant}_${bill.typicalDayOfMonth}"
+                val alertKey = "${currentMonthKey}_${bill.historyIds.firstOrNull() ?: bill.expenseId}"
                 if (alertPrefs.getBoolean(alertKey, false)) continue
 
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                val notifId = 4000 + Math.abs(bill.merchant.hashCode()) % 1000
+                val notifId = "recurring_$alertKey".hashCode() and Int.MAX_VALUE
 
                 val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP

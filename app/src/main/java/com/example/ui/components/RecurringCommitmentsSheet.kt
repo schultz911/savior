@@ -72,13 +72,10 @@ fun RecurringCommitmentsSheet(
     bills: List<PredictedRecurringBill>,
     currency: String,
     onDismiss: () -> Unit,
-    reservedAmount: Double = 0.0,
-    prevMonthBillsCount: Int = 0,
-    isBasedOnPreviousMonth: Boolean = false,
     pendingCount: Int = 0,
     currentMonthExpenses: List<com.example.data.ExpenseEntity> = emptyList(),
     onToggleRecurring: ((merchant: String, isRecurring: Boolean) -> Unit)? = null,
-    onRemoveRecurringBill: ((merchant: String) -> Unit)? = null,
+    onRemoveRecurringBill: ((PredictedRecurringBill) -> Unit)? = null,
     onReconcileBill: ((bill: PredictedRecurringBill, expense: com.example.data.ExpenseEntity, saveAliasRule: Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -99,7 +96,6 @@ fun RecurringCommitmentsSheet(
 
     val upcomingTotal = remember(upcomingBills) { upcomingBills.sumOf { it.expectedAmount } }
     val paidTotal = remember(paidBills) { paidBills.sumOf { it.expectedAmount } }
-    val totalRecurring = upcomingTotal + paidTotal
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -193,7 +189,7 @@ fun RecurringCommitmentsSheet(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SavioSlateMuted
                             )
-                            val displayReserved = if (reservedAmount > 0.0) reservedAmount else totalRecurring
+                            val displayReserved = upcomingTotal
                             Text(
                                 text = "$currency${numberFormatter.format(displayReserved)}",
                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -203,13 +199,7 @@ fun RecurringCommitmentsSheet(
                                 )
                             )
                             Text(
-                                text = if (isBasedOnPreviousMonth && prevMonthBillsCount > 0) {
-                                    "$prevMonthBillsCount bill(s) last month"
-                                } else if (prevMonthBillsCount > 0) {
-                                    "$prevMonthBillsCount bill(s) this month"
-                                } else {
-                                    "${bills.size} tracked"
-                                },
+                                text = "${upcomingBills.size} unpaid",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = SavioSlateMuted
                             )
@@ -510,7 +500,7 @@ private fun RecurringBillItemCard(
     badgeBg: Color,
     isPaid: Boolean,
     onToggleRecurring: ((merchant: String, isRecurring: Boolean) -> Unit)?,
-    onRemoveRecurringBill: ((merchant: String) -> Unit)? = null,
+    onRemoveRecurringBill: ((PredictedRecurringBill) -> Unit)? = null,
     onReconcileClick: (() -> Unit)? = null
 ) {
     Surface(
@@ -619,12 +609,12 @@ private fun RecurringBillItemCard(
                 if (onRemoveRecurringBill != null) {
                     Spacer(modifier = Modifier.width(6.dp))
                     IconButton(
-                        onClick = { onRemoveRecurringBill(bill.merchant) },
+                        onClick = { onRemoveRecurringBill(bill) },
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Remove non-recurring bill",
+                            contentDescription = "Stop recurring bill",
                             tint = SavioSlateMuted,
                             modifier = Modifier.size(16.dp)
                         )

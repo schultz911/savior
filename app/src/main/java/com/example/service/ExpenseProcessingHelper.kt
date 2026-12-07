@@ -51,7 +51,8 @@ object ExpenseProcessingHelper {
         isBatchSync: Boolean = false,
         preloadedRules: List<MerchantRuleEntity>? = null,
         preloadedInstrumentRules: List<InstrumentRuleEntity>? = null,
-        replacingExpenseId: Long? = null
+        replacingExpenseId: Long? = null,
+        localOnly: Boolean = false
     ): ExpenseEntity? = withContext(Dispatchers.IO + (kotlinx.coroutines.currentCoroutineContext()[com.example.ai.CloudRequestSession] ?: com.example.ai.CloudRequestSession())) {
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext null
         val prefs = app.preferences
@@ -85,7 +86,7 @@ object ExpenseProcessingHelper {
 
         // 1. Cloud AI (OpenRouter) when the user has opted in with an API key — validates spend vs spam/promo/credit
         //    and extracts exact merchant/recipient names (with token-grounded amount & local refund corroboration).
-        val cloudAttempted = apiKey.isNotEmpty()
+        val cloudAttempted = !localOnly && apiKey.isNotEmpty()
         if (cloudAttempted) {
             val invokeCloud: suspend () -> com.example.ai.AiParsedTransaction? = {
                 cloudParserOverride?.invoke(rawText, sender, apiKey, prefs.openRouterModel)
@@ -149,7 +150,7 @@ object ExpenseProcessingHelper {
         }
 
         // 2. On-Device AI (Android AICore / Gemini Nano) fallback if OpenRouter is empty or unavailable
-        if (AiCoreCategorizer.isAiCoreAvailable(context)) {
+        if (!localOnly && AiCoreCategorizer.isAiCoreAvailable(context)) {
             val nanoParsed = AiCoreCategorizer.parseSmsTransaction(
                 context = context,
                 rawText = rawText,
@@ -212,7 +213,8 @@ object ExpenseProcessingHelper {
                     context, localParsed, sender, effectiveTimestamp, smsId, isBatchSync,
                     preloadedRules, preloadedInstrumentRules,
                     cloudAlreadyAttempted = cloudAttempted,
-                    replacingExpenseId = replacingExpenseId
+                    replacingExpenseId = replacingExpenseId,
+                    localOnly = localOnly
                 )
             }
         }
@@ -404,7 +406,8 @@ object ExpenseProcessingHelper {
         preloadedRules: List<MerchantRuleEntity>? = null,
         preloadedInstrumentRules: List<InstrumentRuleEntity>? = null,
         cloudAlreadyAttempted: Boolean = false,
-        replacingExpenseId: Long? = null
+        replacingExpenseId: Long? = null,
+        localOnly: Boolean = false
     ): ExpenseEntity? = withContext(Dispatchers.IO) {
         val app = context.applicationContext as? SpendTrackerApplication ?: return@withContext null
         val dao = app.database.expenseDao()
@@ -444,7 +447,7 @@ object ExpenseProcessingHelper {
             if (!rememberedCategory.isNullOrBlank() && rememberedCategory != "Uncategorized") {
                 finalCategory = rememberedCategory
                 isUnrecognized = false
-            } else if (!cloudAlreadyAttempted && apiKey.isNotEmpty() && (finalCategory.isBlank() || finalCategory.equals("General", ignoreCase = true) || finalCategory.equals("Uncategorized", ignoreCase = true))) {
+            } else if (!localOnly && !cloudAlreadyAttempted && apiKey.isNotEmpty() && (finalCategory.isBlank() || finalCategory.equals("General", ignoreCase = true) || finalCategory.equals("Uncategorized", ignoreCase = true))) {
                 val aiResult = OpenRouterCategorizer.categorizeSms(
                     rawText = parsed.rawText,
                     merchant = effectiveMerchant,
@@ -459,7 +462,7 @@ object ExpenseProcessingHelper {
                 } else {
                     finalCategory = aiResult.category
                 }
-            } else if (AiCoreCategorizer.isAiCoreAvailable(context) && (finalCategory.isBlank() || finalCategory.equals("General", ignoreCase = true) || finalCategory.equals("Uncategorized", ignoreCase = true))) {
+            } else if (!localOnly && AiCoreCategorizer.isAiCoreAvailable(context) && (finalCategory.isBlank() || finalCategory.equals("General", ignoreCase = true) || finalCategory.equals("Uncategorized", ignoreCase = true))) {
                 val nanoResult = AiCoreCategorizer.categorizeSms(
                     context = context,
                     rawText = parsed.rawText,
@@ -785,7 +788,11 @@ object ExpenseProcessingHelper {
 
         val candidates = dao.getExpensesInTimeWindowSync(minTimestamp, maxTimestamp, expense.id)
         val duplicates = candidates.filter { candidate ->
-            if (candidate.isRefundOrReversal || candidate.amount <= 0.0) return@filter false
+            if (candidate.isRefundOrReversal || candidate.amount <= 0.0 ||
+                !candidate.hasDisplayAmount(prefs.currency)) return@filter false
+            val merchant = expense.merchantOrRecipient.trim()
+            if (!com.example.sms.SmsParser.isSpecificMerchant(merchant) ||
+                !candidate.merchantOrRecipient.trim().equals(merchant, ignoreCase = true)) return@filter false
             val minAmt = expense.amount * 0.80
             val maxAmt = expense.amount * 1.20
             candidate.amount in minAmt..maxAmt || (candidate.amount > 0.0 && expense.amount in (candidate.amount * 0.80)..(candidate.amount * 1.20))

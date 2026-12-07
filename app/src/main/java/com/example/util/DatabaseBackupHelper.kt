@@ -183,7 +183,26 @@ object DatabaseBackupHelper {
         preserveDeviceSmsIds: Boolean = false
     ): Result<Int> = withContext(Dispatchers.IO) {
         try {
-            val decryptedBytes = decryptPayload(inputStream, passphrase, allowLegacyWithoutHeader)
+            restorePayload(decryptPayload(inputStream, passphrase, allowLegacyWithoutHeader),
+                dao, preferences, ruleDao, instrumentRuleDao, preserveDeviceSmsIds)
+        } catch (e: javax.crypto.AEADBadTagException) {
+            Result.failure(IllegalArgumentException("Incorrect passphrase or corrupted backup file."))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun restorePayload(
+        decryptedBytes: ByteArray,
+        dao: ExpenseDao,
+        preferences: ExpensePreferences,
+        ruleDao: MerchantRuleDao?,
+        instrumentRuleDao: InstrumentRuleDao?,
+        preserveDeviceSmsIds: Boolean
+    ): Result<Int> {
+        return try {
             // Transparent GZIP decompression with legacy fallback
             val isGzip = decryptedBytes.size >= 2 &&
                     decryptedBytes[0] == 0x1F.toByte() &&
@@ -381,10 +400,29 @@ object DatabaseBackupHelper {
                         )
                     }
                     val inserted = dao.insertExpenses(newExpenses)
-                    for ((refund, id) in newExpenses.zip(inserted)) {
-                        val purchase = refund.refundPurchaseId?.let(byPortableId::get)
-                        if (id > 0 && purchase != null) {
-                            dao.applyRefund(purchase.id, refund.sourceAmount ?: refund.amount)
+                    for (refund in entitiesToInsert) {
+                        val sourcePurchaseId = refund.refundPurchaseId ?: continue
+                        val purchaseId = matched[sourcePurchaseId]?.portableId ?: sourcePurchaseId
+                        val existingRefund = matched[refund.portableId]
+                        if (existingRefund?.refundPurchaseId == purchaseId) continue
+                        if (existingRefund?.refundPurchaseId != null) {
+                            throw VaultOverlapException("A refund is already linked to a different purchase. Review it before restoring.")
+                        }
+                        val purchase = dao.getExpenseByPortableId(purchaseId)
+                            ?: throw VaultOverlapException("A linked refund has no matching purchase in this vault or ledger.")
+                        val refundRow = existingRefund ?: dao.getExpenseByPortableId(refund.portableId) ?: continue
+                        if (!refundRow.isRefundOrReversal || purchase.isRefundOrReversal) {
+                            throw VaultOverlapException("A refund and its purchase could not be matched safely.")
+                        }
+                        if (existingRefund != null) dao.linkRestoredRefund(refundRow.id, purchaseId)
+                        if (purchaseId in byPortableId) {
+                            val amount = refund.sourceAmount ?: refund.amount
+                            val remaining = (purchase.sourceAmount ?: purchase.amount) -
+                                (purchase.sourceRefundedAmount ?: purchase.refundedAmount)
+                            if (remaining + 0.000001 < amount) {
+                                throw VaultOverlapException("A purchase already has a conflicting refund adjustment. Review it before restoring.")
+                            }
+                            dao.applyRefund(purchase.id, amount)
                         }
                     }
                     inserted
@@ -676,23 +714,21 @@ object DatabaseBackupHelper {
             val secret = if (passphrase.isEmpty()) {
                 com.example.security.SnapshotSecretStore(context).readOrCreate(allowCreation = false)
             } else passphrase
-            val file = candidates.firstOrNull { candidate ->
-                try {
+            for (candidate in candidates) {
+                val payload = try {
                     FileInputStream(candidate).use { decryptPayload(it, secret, !isDeviceSnapshot(candidate)) }
-                    true
                 } catch (_: java.io.IOException) {
-                    false
+                    continue
                 } catch (_: java.security.GeneralSecurityException) {
-                    false
+                    continue
                 } catch (_: IllegalArgumentException) {
-                    false
+                    continue
                 }
-            } ?: error("Could not unlock any available local snapshot.")
-            FileInputStream(file).use { input ->
-                restoreEncryptedBackup(input, secret, dao, preferences, ruleDao,
-                    instrumentRuleDao = instrumentRuleDao, preserveDeviceSmsIds = isDeviceSnapshot(file))
-                    .map { RestoredSnapshot(it, file.lastModified()) }
+                return@withContext restorePayload(payload, dao, preferences, ruleDao,
+                    instrumentRuleDao, isDeviceSnapshot(candidate))
+                    .map { RestoredSnapshot(it, candidate.lastModified()) }
             }
+            error("Could not unlock any available local snapshot.")
         } catch (e: Exception) {
             Result.failure(e)
         } finally { snapshotMutex.unlock() }

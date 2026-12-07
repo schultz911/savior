@@ -237,7 +237,16 @@ class ExpenseRepository(
     }
 
     suspend fun setRefundedAmount(id: Long, refundAmount: Double) = withContext(Dispatchers.IO) {
-        expenseDao.setRefundedAmount(id, refundAmount)
+        val app = context.applicationContext as com.example.SpendTrackerApplication
+        app.database.withTransaction {
+            val purchase = expenseDao.getExpenseById(id) ?: return@withTransaction
+            val linkedSource = expenseDao.getLinkedRefunds(purchase.portableId).sumOf { it.sourceAmount ?: it.amount }
+            val original = purchase.sourceAmount ?: purchase.amount
+            val requestedSource = if (purchase.amount > 0) refundAmount * original / purchase.amount else 0.0
+            val combined = maxOf(linkedSource, requestedSource).coerceAtMost(original)
+            val display = if (original > 0) combined * purchase.amount / original else 0.0
+            expenseDao.setRefundedAmount(id, display, combined.takeIf { purchase.sourceAmount != null })
+        }
         if (preferences.isPersistentNotificationEnabled) {
             LiveExpenditureNotificationService.updateLiveExpenditure(context)
         }
@@ -249,6 +258,13 @@ class ExpenseRepository(
 
     suspend fun updateIsRecurring(id: Long, isRecurring: Boolean) = withContext(Dispatchers.IO) {
         expenseDao.updateIsRecurring(id, isRecurring)
+    }
+
+    suspend fun stopRecurringBills(ids: List<Long>) = withContext(Dispatchers.IO) {
+        expenseDao.restoreVaultRows {
+            ids.chunked(500).forEach { expenseDao.stopRecurringBills(it) }
+            emptyList()
+        }
     }
 
     suspend fun updateIsExcluded(id: Long, isExcluded: Boolean) = withContext(Dispatchers.IO) {
@@ -415,7 +431,13 @@ class ExpenseRepository(
     }
 
     suspend fun clearAll() = withContext(Dispatchers.IO) {
-        expenseDao.clearAll()
+        syncMutex.lock()
+        try {
+            expenseDao.clearAll()
+            preferences.lastSyncTimestamp = System.currentTimeMillis() + 60_000L
+        } finally {
+            syncMutex.unlock()
+        }
         if (preferences.isPersistentNotificationEnabled) {
             LiveExpenditureNotificationService.updateLiveExpenditure(context)
         }
@@ -434,24 +456,30 @@ class ExpenseRepository(
         }
 
     suspend fun syncInbox(onProgress: ((current: Int, total: Int) -> Unit)? = null): Int? =
-        scanInbox(replaceCurrentMonth = false, onProgress).takeUnless { it.alreadyRunning }?.added
+        scanInbox(reset = false, onProgress = onProgress)?.added
 
-    suspend fun rescanAllInbox(onProgress: ((current: Int, total: Int) -> Unit)? = null): InboxScanResult =
-        scanInbox(replaceCurrentMonth = true, onProgress)
+    suspend fun rescanAllInbox(
+        allowEmpty: Boolean = false,
+        onProgress: ((current: Int, total: Int) -> Unit)? = null
+    ): InboxScanResult = checkNotNull(scanInbox(reset = true, allowEmpty = allowEmpty, onProgress = onProgress))
 
-    data class InboxScanResult(val checked: Int, val rebuilt: Int, val added: Int, val protected: Int = 0, val alreadyRunning: Boolean = false)
+    data class InboxScanResult(val checked: Int, val added: Int, val removed: Int = 0, val confirmEmpty: Boolean = false)
+
+    private class EmptyRescan : RuntimeException()
 
     private suspend fun scanInbox(
-        replaceCurrentMonth: Boolean,
+        reset: Boolean,
+        allowEmpty: Boolean = false,
         onProgress: ((current: Int, total: Int) -> Unit)?
-    ): InboxScanResult = withContext(Dispatchers.IO + com.example.ai.CloudRequestSession()) {
+    ): InboxScanResult? = withContext(Dispatchers.IO + com.example.ai.CloudRequestSession()) {
         check(SmsReader.hasReadSmsPermission(context)) { "SMS read permission is required." }
         if (!syncMutex.tryLock()) {
-            check(!replaceCurrentMonth) { "An inbox scan is already running." }
-            return@withContext InboxScanResult(0, 0, 0, alreadyRunning = true)
+            check(!reset) { "An inbox scan is already running." }
+            return@withContext null
         }
         try {
             val scanStartedAt = System.currentTimeMillis()
+            val monthKey = ExpenseEntity.formatMonthKey(scanStartedAt)
             val calendar = java.util.Calendar.getInstance().apply {
                 timeInMillis = scanStartedAt
                 set(java.util.Calendar.DAY_OF_MONTH, 1)
@@ -461,64 +489,65 @@ class ExpenseRepository(
                 set(java.util.Calendar.MILLISECOND, 0)
             }
             val lastSync = preferences.lastSyncTimestamp
-            val sinceTimestamp = if (replaceCurrentMonth || lastSync == 0L) {
-                calendar.timeInMillis
-            } else (lastSync - 60_000L).coerceAtLeast(1L)
+            val sinceTimestamp = if (reset || lastSync == 0L) calendar.timeInMillis
+                else (lastSync - 60_000L).coerceAtLeast(1L)
             val messages = SmsReader.readCandidateSmsMessages(context, sinceTimestamp)
+                .filter { !reset || ExpenseEntity.formatMonthKey(it.timestamp) == monthKey }
                 .sortedBy { it.timestamp }
             val rules = merchantRuleDao?.getAllRulesSync()
             val instruments = instrumentRuleDao?.getAllInstrumentsSync()
 
-            // Classify outside SQLite write locks. Replace only rows matched to the inbox.
-            val replaceable = if (replaceCurrentMonth) {
-                expenseDao.getUntouchedInboxExpensesForMonth(ExpenseEntity.formatMonthKey(scanStartedAt))
-            } else emptyList()
-            val bySmsId = replaceable.filter { it.smsId > 0 }.associateBy { it.smsId }
-            val withoutSmsId = replaceable.filter { it.smsId <= 0 }.groupBy { it.sender to it.rawBody.trim() }
-            val messageCounts = if (withoutSmsId.isEmpty()) emptyMap()
-                else messages.groupingBy { it.sender to it.body.trim() }.eachCount()
+            suspend fun importMessages(): Int {
+                var added = 0
+                for ((index, message) in messages.withIndex()) {
+                    onProgress?.invoke(index + 1, messages.size)
+                    val result = com.example.service.ExpenseProcessingHelper.processRawSms(
+                        context = context,
+                        rawText = message.body,
+                        sender = message.sender,
+                        timestamp = message.timestamp,
+                        smsId = message.smsId,
+                        isBatchSync = true,
+                        preloadedRules = rules,
+                        preloadedInstrumentRules = instruments,
+                        localOnly = reset
+                    )
+                    if (result != null) added++
+                }
+                return added
+            }
 
-            var insertedCount = 0
-            var rebuiltCount = 0
-            var protectedCount = 0
-            for ((index, message) in messages.withIndex()) {
-                onProgress?.invoke(index + 1, messages.size)
-                val identity = message.sender to message.body.trim()
-                val previous = bySmsId[message.smsId]?.takeIf {
-                    it.sender == message.sender && it.rawBody.trim() == identity.second
-                } ?: withoutSmsId[identity]?.singleOrNull()?.takeIf {
-                    messageCounts[identity] == 1 && kotlin.math.abs(it.timestamp - message.timestamp) <= 60_000L
+            val app = context.applicationContext as com.example.SpendTrackerApplication
+            val result = if (reset) {
+                try {
+                    app.database.withTransaction {
+                        val oldRows = expenseDao.getExpensesForMonthSync(monthKey)
+                        for (refund in oldRows) {
+                            val purchase = refund.refundPurchaseId?.let { expenseDao.getExpenseByPortableId(it) }
+                            if (purchase != null && purchase.monthKey != monthKey) {
+                                expenseDao.applyRefund(purchase.id, -(refund.sourceAmount ?: refund.amount))
+                            }
+                        }
+                        val removed = expenseDao.wipeMonth(monthKey)
+                        val added = importMessages()
+                        if (added == 0 && removed > 0 && !allowEmpty) throw EmptyRescan()
+                        InboxScanResult(messages.size, added, removed)
+                    }
+                } catch (_: EmptyRescan) {
+                    return@withContext InboxScanResult(messages.size, 0, confirmEmpty = true)
                 }
-                if (replaceCurrentMonth && previous == null && message.smsId > 0 && expenseDao.existsBySmsId(message.smsId)) {
-                    protectedCount++
-                    continue
-                }
-                val result = com.example.service.ExpenseProcessingHelper.processRawSms(
-                    context = context,
-                    rawText = message.body,
-                    sender = message.sender,
-                    timestamp = message.timestamp,
-                    smsId = message.smsId,
-                    isBatchSync = true,
-                    preloadedRules = rules,
-                    preloadedInstrumentRules = instruments,
-                    replacingExpenseId = previous?.id
-                )
-                if (result != null) {
-                    if (previous == null) insertedCount++ else rebuiltCount++
-                }
+            } else {
+                val added = importMessages()
+                preferences.lastSyncTimestamp = scanStartedAt
+                InboxScanResult(messages.size, added)
             }
-            if (!replaceCurrentMonth) preferences.lastSyncTimestamp = scanStartedAt
-            if (insertedCount + rebuiltCount > 0) {
-                (context.applicationContext as? com.example.SpendTrackerApplication)?.refreshDisplayAmounts()
-            }
-            if ((insertedCount > 0 || replaceCurrentMonth) && preferences.isPersistentNotificationEnabled) {
+            if (result.added > 0) app.refreshDisplayAmounts()
+            if ((result.added > 0 || reset) && preferences.isPersistentNotificationEnabled) {
                 LiveExpenditureNotificationService.updateLiveExpenditure(context)
             }
-            InboxScanResult(messages.size, rebuiltCount, insertedCount, protectedCount)
+            result
         } finally {
             syncMutex.unlock()
         }
     }
-
 }

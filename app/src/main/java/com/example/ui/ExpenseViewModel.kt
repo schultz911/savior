@@ -71,13 +71,6 @@ data class SafeSpendPacing(
     val upcomingRecurringTotal: Double = 0.0
 )
 
-data class RecurringBillsSummary(
-    val reservedAmount: Double = 0.0,
-    val prevMonthBillsCount: Int = 0,
-    val isBasedOnPreviousMonth: Boolean = false,
-    val pendingCount: Int = 0
-)
-
 data class MonthlyTotalsSummary(
     val monthlyTotal: Double = 0.0,
     val transfersTotal: Double = 0.0,
@@ -388,86 +381,9 @@ class ExpenseViewModel(
         initialValue = emptyList()
     )
 
-    // Summary of recurring bills: total bill amount across all payments marked as bills in the previous month
-    val recurringBillsSummary: StateFlow<RecurringBillsSummary> = combine(
-        allExpenses,
-        _selectedMonthKey,
-        _currency
-    ) { allList, selectedMonthKey, currency ->
-        val parts = selectedMonthKey.split("-")
-        val prevMonthKey = if (parts.size == 2) {
-            val y = parts[0].toIntOrNull()
-            val m = parts[1].toIntOrNull()
-            if (y != null && m != null) {
-                var prevM = m - 1
-                var prevY = y
-                if (prevM < 1) {
-                    prevM = 12
-                    prevY -= 1
-                }
-                "%04d-%02d".format(Locale.US, prevY, prevM)
-            } else null
-        } else null
-
-        // Non-excluded, non-refund, non-self, non-credit-card candidates
-        val candidates = allList.filter { exp ->
-            exp.hasDisplayAmount(currency) && !exp.isExcluded &&
-            !exp.isRefundOrReversal &&
-            !isSelf(exp) &&
-            !isCreditCard(exp)
-        }
-
-        // Merchants with at least one manually tagged recurring transaction
-        val recurringMerchants = candidates.filter { it.isRecurring }
-            .map { it.merchantOrRecipient.trim().lowercase(Locale.US) }
-            .filter { it.isNotBlank() && it != "unknown" && it != "merchant / payee" }
-            .toSet()
-
-        // Sum each payment marked as recurring/bill in the previous month
-        val prevMonthBills = if (prevMonthKey != null) {
-            candidates.filter { exp ->
-                exp.monthKey == prevMonthKey &&
-                (exp.isRecurring || recurringMerchants.contains(exp.merchantOrRecipient.trim().lowercase(Locale.US)))
-            }
-        } else emptyList()
-
-        val pendingCount = allList.count {
-            it.isRecurring && it.isCountableSpend &&
-                (it.monthKey == selectedMonthKey || it.monthKey == prevMonthKey) && !it.hasDisplayAmount(currency)
-        }
-        if (prevMonthBills.isNotEmpty()) {
-            var sum = 0.0
-            for (bill in prevMonthBills) {
-                sum += bill.netAmount
-            }
-            RecurringBillsSummary(
-                reservedAmount = sum,
-                prevMonthBillsCount = prevMonthBills.size,
-                isBasedOnPreviousMonth = true,
-                pendingCount = pendingCount
-            )
-        } else {
-            // Fallback: sum each payment marked as recurring/bill in the current month
-            val currentMonthBills = candidates.filter { exp ->
-                exp.monthKey == selectedMonthKey &&
-                (exp.isRecurring || recurringMerchants.contains(exp.merchantOrRecipient.trim().lowercase(Locale.US)))
-            }
-            var sum = 0.0
-            for (bill in currentMonthBills) {
-                sum += bill.netAmount
-            }
-            RecurringBillsSummary(
-                reservedAmount = sum,
-                prevMonthBillsCount = currentMonthBills.size,
-                isBasedOnPreviousMonth = false,
-                pendingCount = pendingCount
-            )
-        }
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = RecurringBillsSummary()
-    )
+    val pendingRecurringCount = combine(allExpenses, _selectedMonthKey, _currency) { rows, month, currency ->
+        rows.count { it.monthKey == month && it.isRecurring && it.isCountableSpend && !it.hasDisplayAmount(currency) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     // Adaptive Burn Rate & Safe Daily Spend Dynamic Pacing
     val safeSpendPacing: StateFlow<SafeSpendPacing> = combine(
@@ -565,7 +481,7 @@ class ExpenseViewModel(
     // Feature 5: Multi-Account & Instrument Liquidity Intelligence
     val instrumentSummaries: StateFlow<List<InstrumentSpendSummary>> = combine(
         currentMonthExpenses,
-        repository.allExpenses,
+        allExpenses,
         repository.allInstrumentRules,
         _blacklistedMerchants,
         _currency
@@ -600,7 +516,7 @@ class ExpenseViewModel(
 
     // 12-Month Historical Analytics Flow for the Spend vs Savings Graph (deducting blacklisted merchants, self, and credit cards)
     val last12MonthsAnalytics: StateFlow<List<MonthAnalytics>> = combine(
-        repository.allExpenses,
+        allExpenses,
         _monthlySalary,
         _blacklistedMerchants,
         _currency
@@ -724,22 +640,21 @@ class ExpenseViewModel(
         }
     }
 
-    fun resetAndRescanInbox() {
+    fun resetAndRescanInbox(allowEmpty: Boolean = false, onConfirmEmpty: () -> Unit = {}) {
         if (_isSyncing.value) return
         viewModelScope.launch {
             _isSyncing.value = true
             _syncFeedback.value = "Rescanning this month's SMS inbox…"
             try {
-                val result = repository.rescanAllInbox { current, total ->
+                val result = repository.rescanAllInbox(allowEmpty) { current, total ->
                     _syncFeedback.value = "Checking inbox messages ($current/$total)…"
                 }
-                val protected = if (result.protected > 0) " Kept ${result.protected} protected transactions." else ""
-                _syncFeedback.value = (when {
-                    result.checked == 0 -> "No financial SMS found in this month's inbox. Ledger unchanged."
-                    result.rebuilt + result.added == 0 ->
-                        "Checked ${result.checked} SMS. No transactions rebuilt or added."
-                    else -> "Checked ${result.checked} SMS. Rebuilt ${result.rebuilt} and added ${result.added} transactions."
-                }) + protected
+                if (result.confirmEmpty) {
+                    _syncFeedback.value = null
+                    onConfirmEmpty()
+                } else {
+                    _syncFeedback.value = "Removed ${result.removed} transactions and imported ${result.added} from this month’s SMS."
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -810,13 +725,36 @@ class ExpenseViewModel(
         }
     }
 
-    fun updateCurrency(currency: String) {
-        preferences.currency = currency
-        _currency.value = currency
-        (getApplication<Application>() as? com.example.SpendTrackerApplication)?.refreshDisplayAmounts()
-        val context = getApplication<Application>().applicationContext
-        if (_isPersistentNotificationEnabled.value) {
-            LiveExpenditureNotificationService.updateLiveExpenditure(context)
+    fun updateCurrency(
+        target: String,
+        newAmounts: List<Double>? = null,
+        onFinished: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            val app = getApplication<com.example.SpendTrackerApplication>()
+            val source = preferences.currency
+            val limits = preferences.getAllCategoryLimits()
+            val amounts = newAmounts ?: run {
+                val rate = app.exchangeRates.currentRate(source, target)
+                if (rate == null) {
+                    _syncFeedback.value = "Could not load the exchange rate. Try again or enter new amounts."
+                    onFinished(false)
+                    return@launch
+                }
+                (listOf(_monthlySalary.value, _monthlyBudget.value, _savingsGoal.value) +
+                    limits.toSortedMap().values).map { value -> kotlin.math.round(value * rate * 100) / 100 }
+            }
+            if (preferences.currency != source || amounts.size != 3 + limits.size ||
+                amounts.any { !it.isFinite() || it < 0 || it > com.example.util.InputValidation.MAX_FINANCIAL_AMOUNT }) {
+                _syncFeedback.value = "Currency settings changed or the new amounts are out of range. Try again."
+                onFinished(false)
+                return@launch
+            }
+            preferences.restoreVaultSettings(target, amounts[0], amounts[1], amounts[2], emptyList(),
+                limits.keys.sorted().zip(amounts.drop(3)).toMap())
+            refreshPreferencesFromStore()
+            app.refreshDisplayAmounts()
+            onFinished(true)
         }
     }
 
@@ -1112,12 +1050,10 @@ class ExpenseViewModel(
         }
     }
 
-    fun removeRecurringBill(merchant: String) {
+    fun removeRecurringBill(bill: PredictedRecurringBill) {
         viewModelScope.launch {
-            preferences.addIgnoredRecurringMerchant(merchant)
-            _ignoredRecurringMerchants.value = preferences.getIgnoredRecurringMerchants()
-            repository.updateIsRecurringForMerchant(merchant, false)
-            _syncFeedback.value = "Removed '$merchant' from recurring radar"
+            repository.stopRecurringBills(bill.historyIds.ifEmpty { listOf(bill.expenseId) })
+            _syncFeedback.value = "Stopped the recurring bill for '${bill.merchant}'"
             LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
         }
     }

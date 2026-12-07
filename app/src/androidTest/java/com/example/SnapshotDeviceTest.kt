@@ -24,4 +24,32 @@ class SnapshotDeviceTest {
             context.deleteSharedPreferences(name)
         }
     }
+
+    @Test fun damagedNewestSnapshotFallsBackToOlderCopy() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.AppDatabase::class.java).build()
+        val dao = db.expenseDao()
+        val prefs = com.example.data.ExpensePreferences(context)
+        val backup = com.example.util.DatabaseBackupHelper
+        var older: java.io.File? = null
+        var damaged: java.io.File? = null
+        try {
+            dao.insertExpense(com.example.data.ExpenseEntity(amount = 450.0, merchantOrRecipient = "Snapshot test"))
+            val valid = backup.createLocalRollingSnapshot(context, dao, prefs, null).getOrThrow()
+            older = valid
+            damaged = java.io.File(valid.parentFile, "savior_snapshot_device_damaged.savior").apply {
+                writeText("damaged")
+                setLastModified(valid.lastModified() + 2_000L)
+            }
+            dao.clearAll()
+            val restored = backup.restoreLatestLocalSnapshot(context, dao, prefs, null).getOrThrow()
+            assertEquals(valid.lastModified(), restored.timestamp)
+            assertEquals("Snapshot test", dao.getAllExpensesSync().single().merchantOrRecipient)
+        } finally {
+            older?.delete()
+            damaged?.delete()
+            db.close()
+        }
+    }
+
 }

@@ -351,7 +351,7 @@ fun SpendTrackerScreen(
     val isSearchExpanded by viewModel.isSearchExpanded.collectAsStateWithLifecycle()
     val isGlobalSearch by viewModel.isGlobalSearch.collectAsStateWithLifecycle()
     val predictedRecurringBills by viewModel.predictedRecurringBills.collectAsStateWithLifecycle()
-    val recurringBillsSummary by viewModel.recurringBillsSummary.collectAsStateWithLifecycle()
+    val pendingRecurringCount by viewModel.pendingRecurringCount.collectAsStateWithLifecycle()
     val safeSpendPacing by viewModel.safeSpendPacing.collectAsStateWithLifecycle()
 
     var selectedMerchantForSheet by remember { mutableStateOf<String?>(null) }
@@ -469,7 +469,9 @@ fun SpendTrackerScreen(
 
     var showTestSmsSheet by remember { mutableStateOf(false) }
     var showManualAddDialog by remember { mutableStateOf(false) }
+    var pendingCurrency by remember { mutableStateOf<String?>(null) }
     var showResetRescanSheet by remember { mutableStateOf(false) }
+    var confirmEmptyReset by remember { mutableStateOf(false) }
     var assignCategoryTargetExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var editingInstrumentRule by remember { mutableStateOf<InstrumentRuleEntity?>(null) }
     var identifyTransferTargetExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
@@ -930,7 +932,7 @@ fun SpendTrackerScreen(
                         categoryLimits = categoryLimits,
                         blacklistedMerchants = blacklistedMerchants,
                         isNotificationActive = isNotificationActive,
-                        onUpdateCurrency = { viewModel.updateCurrency(it) },
+                        onUpdateCurrency = { if (it != currency) pendingCurrency = it },
                         onUpdateSalary = { viewModel.updateSalary(it) },
                         onUpdateSavingsGoal = { viewModel.updateSavingsGoal(it) },
                         onUpdateBudget = { viewModel.updateBudget(it) },
@@ -1237,7 +1239,7 @@ fun SpendTrackerScreen(
                                 isSyncing = isSyncing,
                                 onRequestPermissions = { requestRequiredPermissions() },
                                 onSyncInbox = { viewModel.syncSmsInbox() },
-                                onResetAndRescan = { showResetRescanSheet = true }
+                                onResetAndRescan = { confirmEmptyReset = false; showResetRescanSheet = true }
                             )
                         }
                     }
@@ -1643,10 +1645,7 @@ fun SpendTrackerScreen(
         RecurringCommitmentsSheet(
             bills = predictedRecurringBills,
             currency = currency,
-            reservedAmount = recurringBillsSummary.reservedAmount,
-            prevMonthBillsCount = recurringBillsSummary.prevMonthBillsCount,
-            isBasedOnPreviousMonth = recurringBillsSummary.isBasedOnPreviousMonth,
-            pendingCount = recurringBillsSummary.pendingCount,
+            pendingCount = pendingRecurringCount,
             currentMonthExpenses = currentMonthExpenses,
             onDismiss = { showRecurringCommitmentsSheet = false },
             onToggleRecurring = { m, isRec -> viewModel.toggleRecurringForMerchant(m, isRec) },
@@ -1730,14 +1729,63 @@ fun SpendTrackerScreen(
         )
     }
 
+    pendingCurrency?.let { target ->
+        val limits by viewModel.categoryLimits.collectAsStateWithLifecycle()
+        val labels = listOf("Monthly income", "Monthly budget", "Savings goal") + limits.keys.sorted()
+        var enteringAmounts by remember(target) { mutableStateOf(false) }
+        var saving by remember(target) { mutableStateOf(false) }
+        val fields = remember(target, labels) { androidx.compose.runtime.mutableStateListOf<String>().apply {
+            addAll(List(labels.size) { "" })
+        } }
+        val parsed = fields.map { com.example.util.InputValidation.parseSafeAmount(it) }
+        com.example.ui.components.SettingsActionSheetScaffold(
+            title = "Change currency",
+            onDismiss = { if (!saving) pendingCurrency = null },
+            sheetTestTag = "currency_change_sheet"
+        ) {
+            Text("Your income, budget, savings goal, and category limits are in $currency. Convert them to $target or enter new amounts.")
+            if (enteringAmounts) {
+                labels.forEachIndexed { index, label ->
+                    androidx.compose.material3.OutlinedTextField(
+                        value = fields[index],
+                        onValueChange = { fields[index] = it },
+                        label = { Text("$label ($target)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            androidx.compose.material3.Button(
+                enabled = !saving && (!enteringAmounts || parsed.all { it != null }),
+                onClick = {
+                    saving = true
+                    viewModel.updateCurrency(target, if (enteringAmounts) parsed.filterNotNull() else null) { changed ->
+                        saving = false
+                        if (changed) pendingCurrency = null
+                    }
+                }
+            ) { Text(if (enteringAmounts) "Save new amounts" else "Convert amounts") }
+            if (!enteringAmounts) {
+                androidx.compose.material3.TextButton(enabled = !saving, onClick = { enteringAmounts = true }) {
+                    Text("Enter new amounts")
+                }
+            }
+            androidx.compose.material3.TextButton(enabled = !saving, onClick = { pendingCurrency = null }) { Text("Cancel") }
+        }
+    }
+
     if (showResetRescanSheet) {
         com.example.ui.components.SettingsActionSheetScaffold(
-            title = "Reset & Rescan Inbox",
+            title = if (confirmEmptyReset) "Erase this month?" else "Reset & Rescan Inbox",
             onDismiss = { showResetRescanSheet = false },
             sheetTestTag = "reset_rescan_sheet"
         ) {
             Text(
-                text = "Rebuild untouched transactions from this month’s SMS inbox. Earlier history, manual entries, edits and settled refunds are preserved.",
+                text = if (confirmEmptyReset) {
+                    "No importable SMS were found. Erasing this month will leave it empty."
+                } else {
+                    "Replace this month’s transactions, including manual entries and edits, with transactions rebuilt from this month’s SMS. Earlier transactions and saved rules are kept."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = SavioSlateMuted
             )
@@ -1755,7 +1803,10 @@ fun SpendTrackerScreen(
                 androidx.compose.material3.Button(
                     onClick = {
                         showResetRescanSheet = false
-                        viewModel.resetAndRescanInbox()
+                        viewModel.resetAndRescanInbox(allowEmpty = confirmEmptyReset) {
+                            confirmEmptyReset = true
+                            showResetRescanSheet = true
+                        }
                     },
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = com.example.ui.theme.SavioInputShape,
@@ -1764,7 +1815,7 @@ fun SpendTrackerScreen(
                         contentColor = com.example.ui.theme.SavioForestInk
                     )
                 ) {
-                    Text("Reset & Rescan")
+                    Text(if (confirmEmptyReset) "Erase month" else "Reset & Rescan")
                 }
             }
         }

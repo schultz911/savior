@@ -14,7 +14,8 @@ data class PredictedRecurringBill(
     val isPaidThisMonth: Boolean,
     val lastPaidTimestamp: Long,
     val isManuallyMarked: Boolean = true,
-    val expenseId: Long = 0L
+    val expenseId: Long = 0L,
+    val historyIds: List<Long> = emptyList()
 )
 
 object RecurringDetectionEngine {
@@ -73,6 +74,7 @@ object RecurringDetectionEngine {
         // 2. Past recurring transactions: show unpaid recurring bills individually in upcoming
         val histories = recurringCandidates.filter { it.monthKey <= currentMonthKey }
             .groupBy { it.merchantOrRecipient.trim().lowercase(Locale.US) }
+        val historyIds = mutableMapOf<Long, List<Long>>()
         for (history in histories.values) {
             val active = mutableListOf<ExpenseEntity>()
             for ((month, payments) in history.groupBy { it.monthKey }.toSortedMap()) {
@@ -90,6 +92,7 @@ object RecurringDetectionEngine {
                             kotlin.math.abs(dueDay - cal.get(Calendar.DAY_OF_MONTH))
                         })
                     if (match != null) unmatched.remove(match)
+                    historyIds[payment.id] = match?.let { historyIds[it.id].orEmpty() }.orEmpty() + payment.id
                 }
                 active.clear()
                 active.addAll(unmatched)
@@ -114,7 +117,7 @@ object RecurringDetectionEngine {
             }
         }
 
-        return result.sortedWith(
+        return result.map { it.copy(historyIds = historyIds[it.expenseId].orEmpty()) }.sortedWith(
             compareBy<PredictedRecurringBill> { it.isPaidThisMonth }
                 .thenBy { it.typicalDayOfMonth }
         )

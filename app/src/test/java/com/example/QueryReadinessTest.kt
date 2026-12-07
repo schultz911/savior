@@ -47,6 +47,19 @@ class QueryReadinessTest {
         } finally { db.close() }
     }
 
+    @Test fun staleConversionCannotOverwriteRefundOnPendingPurchase() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java).build()
+        try {
+            val dao = db.expenseDao()
+            val id = dao.insertExpense(ExpenseEntity(amount = 0.0, sourceAmount = 100.0,
+                sourceCurrency = "USD", sourceRefundedAmount = 0.0))
+            dao.applyRefund(id, 20.0)
+            assertEquals(0, dao.updateConversion(id, "₹", 0.0, 0.0, 100.0, "USD", 0.0,
+                "₹", 8500.0, 0.0, 100.0, "USD", 0.0))
+            assertEquals(20.0, dao.getExpenseById(id)?.sourceRefundedAmount)
+        } finally { db.close() }
+    }
+
     @Test fun inboxQueryWithoutAProviderFailsRatherThanReturningAnEmptyLedger() {
         val application = ApplicationProvider.getApplicationContext<android.app.Application>()
         org.robolectric.Shadows.shadowOf(application).grantPermissions(android.Manifest.permission.READ_SMS)

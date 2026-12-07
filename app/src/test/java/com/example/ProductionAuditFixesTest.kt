@@ -8,6 +8,7 @@ import com.example.service.ExpenseProcessingHelper
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -470,7 +471,7 @@ class ProductionAuditFixesTest {
     }
 
     @Test
-    fun rescanRebuildsMatchingInboxRowsAndPreservesProtectedRows() = runBlocking {
+    fun rescanReplacesCurrentMonthIncludingEditedRows() = runBlocking {
         val app = RuntimeEnvironment.getApplication() as SpendTrackerApplication
         org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.READ_SMS)
         app.preferences.openRouterApiKey = ""
@@ -496,6 +497,9 @@ class ProductionAuditFixesTest {
             sourceAmount = 752.0, sourceCurrency = "₹", sourceRefundedAmount = 0.0
         )
         val editedId = dao.insertExpense(edited)
+        val manualId = dao.insertExpense(com.example.data.ExpenseEntity(amount = 50.0, sender = "Manual", timestamp = timestamp))
+        val olderId = dao.insertExpense(com.example.data.ExpenseEntity(amount = 60.0, monthKey = "2000-01", timestamp = 1))
+        var emptyInbox = false
 
         val provider = object : android.content.ContentProvider() {
             override fun onCreate() = true
@@ -506,10 +510,12 @@ class ProductionAuditFixesTest {
             override fun query(uri: android.net.Uri, projection: Array<out String>?, selection: String?,
                 selectionArgs: Array<out String>?, sortOrder: String?
             ) = android.database.MatrixCursor(arrayOf("_id", "address", "body", "date")).apply {
+                if (!emptyInbox) {
                 addRow(arrayOf<Any>(11L, sender, " $body ", timestamp))
                 addRow(arrayOf<Any>(12L, sender, legacy.rawBody, timestamp))
                 addRow(arrayOf<Any>(13L, sender, edited.rawBody, timestamp))
                 addRow(arrayOf<Any>(14L, sender, body.replace("750", "753"), timestamp))
+                }
             }
         }
         provider.attachInfo(app, android.content.pm.ProviderInfo().apply { authority = "sms" })
@@ -519,12 +525,17 @@ class ProductionAuditFixesTest {
         val result = app.repository.rescanAllInbox()
         assertEquals(timestamp - 86_400_000L, app.preferences.lastSyncTimestamp)
 
-        assertEquals(com.example.data.ExpenseRepository.InboxScanResult(4, 2, 1, protected = 1), result)
-        assertEquals("Food & Dining", dao.getExpenseById(existingId)?.category)
-        assertEquals(12L, dao.getExpenseById(legacyId)?.smsId)
-        assertEquals("Food & Dining", dao.getExpenseById(legacyId)?.category)
-        assertEquals(edited.copy(id = editedId), dao.getExpenseById(editedId))
-        assertEquals(4, dao.getAllExpensesSync().size)
+        assertEquals(com.example.data.ExpenseRepository.InboxScanResult(4, 4, removed = 4), result)
+        assertNull(dao.getExpenseById(existingId))
+        assertNull(dao.getExpenseById(legacyId))
+        assertNull(dao.getExpenseById(editedId))
+        assertNull(dao.getExpenseById(manualId))
+        assertEquals(5, dao.getAllExpensesSync().size)
+        emptyInbox = true
+        assertTrue(app.repository.rescanAllInbox().confirmEmpty)
+        assertEquals(5, dao.getAllExpensesSync().size)
+        assertEquals(4, app.repository.rescanAllInbox(allowEmpty = true).removed)
+        assertEquals(olderId, dao.getAllExpensesSync().single().id)
     }
 
     @Test

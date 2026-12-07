@@ -14,7 +14,7 @@ import java.math.RoundingMode
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-internal class ExchangeRates(context: Context) {
+internal class ExchangeRates(private val context: Context) {
     private val cache = context.getSharedPreferences("reference_exchange_rates", Context.MODE_PRIVATE)
     private val refreshMutex = Mutex()
     private val client = OkHttpClient.Builder().callTimeout(4, TimeUnit.SECONDS).build()
@@ -55,17 +55,37 @@ internal class ExchangeRates(context: Context) {
                 val converted = project(original, target, rate)
                 if (converted != expense && preferences.currency == target) {
                     try {
-                        dao.updateConversion(
-                            expense.id, expense.currency, expense.amount, expense.refundedAmount,
-                            target, converted.amount, converted.refundedAmount,
-                            checkNotNull(converted.sourceAmount), checkNotNull(converted.sourceCurrency),
-                            checkNotNull(converted.sourceRefundedAmount)
-                        )
+                        val latest = dao.getExpenseById(expense.id) ?: continue
+                        val latestOriginal = withLegacySource(latest)
+                        if (latest.timestamp != expense.timestamp ||
+                            code(latestOriginal.sourceCurrency ?: latestOriginal.currency) != base) continue
+                        val updated = project(latestOriginal, target, rate)
+                        if (dao.updateConversion(
+                                latest.id, latest.currency, latest.amount, latest.refundedAmount,
+                                latest.sourceAmount, latest.sourceCurrency, latest.sourceRefundedAmount,
+                                target, updated.amount, updated.refundedAmount,
+                                checkNotNull(updated.sourceAmount), checkNotNull(updated.sourceCurrency),
+                                checkNotNull(updated.sourceRefundedAmount)
+                            ) > 0 && latest.isConversionPending && updated.hasDisplayAmount(target)) {
+                            com.example.service.ExpenseProcessingHelper.checkCategoryLimitAlert(context, updated)
+                        }
                     } catch (_: android.database.sqlite.SQLiteConstraintException) {
                         // Skip colliding pending row rather than aborting remaining conversions
                     }
                 }
             }
+        }
+    }
+
+    suspend fun currentRate(from: String, to: String): Double? = withContext(Dispatchers.IO) {
+        val base = code(from)
+        val quote = code(to)
+        if (base == quote) return@withContext 1.0
+        val date = com.example.util.Formatters.formatIsoDate(System.currentTimeMillis())
+        cachedRate("$date/$base/$quote") ?: try {
+            fetch(base, quote, date)
+        } catch (_: IOException) {
+            null
         }
     }
 
