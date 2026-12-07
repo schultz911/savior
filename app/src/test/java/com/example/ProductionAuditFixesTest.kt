@@ -471,12 +471,21 @@ class ProductionAuditFixesTest {
     }
 
     @Test
-    fun rescanReplacesCurrentMonthIncludingEditedRows() = runBlocking {
+    fun rescanReprocessesPreviouslyImportedSmsForSelectedMonth() = runBlocking {
         val app = RuntimeEnvironment.getApplication() as SpendTrackerApplication
         org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.READ_SMS)
         app.preferences.openRouterApiKey = ""
         val dao = app.database.expenseDao()
-        val timestamp = System.currentTimeMillis()
+        val timestamp = java.util.Calendar.getInstance().apply {
+            add(java.util.Calendar.MONTH, -2)
+            set(java.util.Calendar.DAY_OF_MONTH, 15)
+        }.timeInMillis
+        val targetMonth = com.example.data.ExpenseEntity.formatMonthKey(timestamp)
+        val start = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).parse(targetMonth)!!.time
+        val end = java.util.Calendar.getInstance().apply {
+            timeInMillis = start
+            add(java.util.Calendar.MONTH, 1)
+        }.timeInMillis
         val sender = "VM-HDFCBK"
         val body = "Debited Rs 750.00 on HDFC Card ending 4821 at SWIGGY BANGALORE on 06-Dec."
         val old = com.example.data.ExpenseEntity(
@@ -498,7 +507,10 @@ class ProductionAuditFixesTest {
         )
         val editedId = dao.insertExpense(edited)
         val manualId = dao.insertExpense(com.example.data.ExpenseEntity(amount = 50.0, sender = "Manual", timestamp = timestamp))
-        val olderId = dao.insertExpense(com.example.data.ExpenseEntity(amount = 60.0, monthKey = "2000-01", timestamp = 1))
+        val older = com.example.data.ExpenseEntity(smsId = 14, amount = 60.0, sender = sender, timestamp = start - 1)
+        val olderId = dao.insertExpense(older)
+        val newer = com.example.data.ExpenseEntity(amount = 70.0, timestamp = end)
+        val newerId = dao.insertExpense(newer)
         var emptyInbox = false
         val aiOnlyBody = "INR 753.00 credited to Sunshine Stores • VPA checkout reference 8832"
         val aiOnlySender = "TX-SHOPNT"
@@ -514,12 +526,16 @@ class ProductionAuditFixesTest {
             override fun query(uri: android.net.Uri, projection: Array<out String>?, selection: String?,
                 selectionArgs: Array<out String>?, sortOrder: String?
             ) = android.database.MatrixCursor(arrayOf("_id", "address", "body", "date")).apply {
+                assertEquals("date >= ? AND date < ?", selection)
+                assertEquals(listOf(start.toString(), end.toString()), selectionArgs?.toList())
                 if (!emptyInbox) {
                 addRow(arrayOf<Any>(11L, sender, " $body ", timestamp))
                 addRow(arrayOf<Any>(12L, sender, legacy.rawBody, timestamp))
                 addRow(arrayOf<Any>(13L, sender, edited.rawBody, timestamp))
                 addRow(arrayOf<Any>(14L, aiOnlySender, aiOnlyBody, timestamp))
                 addRow(arrayOf<Any>(15L, sender, "OTP 123456 for INR 999.00", timestamp))
+                addRow(arrayOf<Any>(16L, sender, body, start - 1))
+                addRow(arrayOf<Any>(17L, sender, body, end))
                 }
             }
         }
@@ -540,7 +556,7 @@ class ProductionAuditFixesTest {
             )
         }
         val result = try {
-            app.repository.rescanAllInbox()
+            app.repository.rescanAllInbox(targetMonth)
         } finally {
             ExpenseProcessingHelper.cloudParserOverride = null
             app.preferences.openRouterApiKey = ""
@@ -554,13 +570,13 @@ class ProductionAuditFixesTest {
         assertNull(dao.getExpenseById(legacyId))
         assertNull(dao.getExpenseById(editedId))
         assertNull(dao.getExpenseById(manualId))
-        assertEquals(5, dao.getAllExpensesSync().size)
-        assertEquals(753.0, dao.getAllExpensesSync().single { it.smsId == 14L }.amount, 0.0)
+        assertEquals(6, dao.getAllExpensesSync().size)
+        assertEquals(753.0, dao.getExpensesForMonthSync(targetMonth).single { it.smsId == 14L }.amount, 0.0)
         emptyInbox = true
-        assertTrue(app.repository.rescanAllInbox().confirmEmpty)
-        assertEquals(5, dao.getAllExpensesSync().size)
-        assertEquals(4, app.repository.rescanAllInbox(allowEmpty = true).removed)
-        assertEquals(olderId, dao.getAllExpensesSync().single().id)
+        assertTrue(app.repository.rescanAllInbox(targetMonth).confirmEmpty)
+        assertEquals(6, dao.getAllExpensesSync().size)
+        assertEquals(4, app.repository.rescanAllInbox(targetMonth, allowEmpty = true).removed)
+        assertEquals(setOf(olderId, newerId), dao.getAllExpensesSync().map { it.id }.toSet())
     }
 
     @Test

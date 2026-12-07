@@ -179,8 +179,8 @@ interface ExpenseDao {
     @Query("SELECT MIN(smsId) FROM expenses WHERE smsId < 0")
     suspend fun getLowestRestoredSmsId(): Long?
 
-    @Query("SELECT COUNT(*) > 0 FROM expenses WHERE smsId = :smsId AND smsId > 0 AND id != :excludeId")
-    suspend fun existsBySmsId(smsId: Long, excludeId: Long = 0): Boolean
+    @Query("SELECT COUNT(*) > 0 FROM expenses WHERE smsId = :smsId AND smsId > 0 AND id != :excludeId AND (:monthKey IS NULL OR monthKey = :monthKey)")
+    suspend fun existsBySmsId(smsId: Long, excludeId: Long = 0, monthKey: String? = null): Boolean
 
     @Query("SELECT COUNT(*) > 0 FROM expenses WHERE rawBody = :rawBody AND sender = :sender AND timestamp >= :minTimestamp AND timestamp <= :maxTimestamp AND (:smsId <= 0 OR smsId <= 0) AND id != :excludeId")
     suspend fun existsByRawBody(rawBody: String, sender: String, minTimestamp: Long, maxTimestamp: Long, smsId: Long = 0, excludeId: Long = 0): Boolean

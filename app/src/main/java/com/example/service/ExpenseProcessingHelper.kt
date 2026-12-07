@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /** Classify against the inbox before replacing any ledger rows. */
-internal class SmsRebuildWrites : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+internal class SmsRebuildWrites(val monthKey: String) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
     companion object Key : kotlin.coroutines.CoroutineContext.Key<SmsRebuildWrites>
 
     val writes = mutableListOf<suspend () -> ExpenseEntity?>()
@@ -272,12 +272,13 @@ object ExpenseProcessingHelper {
         timestamp: Long,
         smsId: Long = 0L,
         isBatchSync: Boolean = false,
-        replacingExpenseId: Long? = null
+        replacingExpenseId: Long? = null,
+        rebuildMonth: String? = null
     ): ExpenseEntity? = withContext(Dispatchers.IO) {
         val rebuild = kotlinx.coroutines.currentCoroutineContext()[SmsRebuildWrites]
         if (rebuild != null) {
             rebuild.writes.add {
-                handleRefund(context, parsed, sender, timestamp, smsId, isBatchSync, replacingExpenseId)
+                handleRefund(context, parsed, sender, timestamp, smsId, isBatchSync, replacingExpenseId, rebuild.monthKey)
             }
             return@withContext null
         }
@@ -288,7 +289,7 @@ object ExpenseProcessingHelper {
 
         val resultExpense = app.database.withTransaction {
             // 1. Fast-path smsId deduplication — skip if this SMS ID was already ingested
-            if (smsId > 0L && dao.existsBySmsId(smsId, replacingExpenseId ?: 0)) {
+            if (smsId > 0L && dao.existsBySmsId(smsId, replacingExpenseId ?: 0, rebuildMonth)) {
                 Log.d(TAG, "Fast-path smsId dedup in handleRefund: smsId=$smsId already stored, skipping.")
                 return@withTransaction null
             }
@@ -591,7 +592,7 @@ object ExpenseProcessingHelper {
 
         suspend fun writeExpense(): ExpenseEntity? {
             val insertedId = app.database.withTransaction {
-                if (smsId > 0 && dao.existsBySmsId(smsId, replacingExpenseId ?: 0)) return@withTransaction -1L
+                if (smsId > 0 && dao.existsBySmsId(smsId, replacingExpenseId ?: 0, rebuild?.monthKey)) return@withTransaction -1L
                 if (parsed.rawText.length > 10 && dao.existsByRawBody(
                         parsed.rawText, sender, timestamp - 60_000L, timestamp + 60_000L, smsId, replacingExpenseId ?: 0
                     )) return@withTransaction -1L

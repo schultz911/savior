@@ -456,30 +456,28 @@ class ExpenseRepository(
         }
 
     suspend fun syncInbox(onProgress: ((current: Int, total: Int) -> Unit)? = null): Int? =
-        scanInbox(reset = false, onProgress = onProgress)?.added
+        scanInbox(onProgress = onProgress)?.added
 
     suspend fun rescanAllInbox(
+        monthKey: String,
         allowEmpty: Boolean = false,
         onProgress: ((current: Int, total: Int) -> Unit)? = null
-    ): InboxScanResult = checkNotNull(scanInbox(reset = true, allowEmpty = allowEmpty, onProgress = onProgress))
+    ): InboxScanResult = checkNotNull(scanInbox(resetMonth = monthKey, allowEmpty = allowEmpty, onProgress = onProgress))
 
     data class InboxScanResult(val checked: Int, val added: Int, val removed: Int = 0, val confirmEmpty: Boolean = false)
 
     private class EmptyRescan : RuntimeException()
 
     private suspend fun scanInbox(
-        reset: Boolean,
+        resetMonth: String? = null,
         allowEmpty: Boolean = false,
         onProgress: ((current: Int, total: Int) -> Unit)?
     ): InboxScanResult? = withContext(Dispatchers.IO + com.example.ai.CloudRequestSession()) {
         check(SmsReader.hasReadSmsPermission(context)) { "SMS read permission is required." }
-        if (!syncMutex.tryLock()) {
-            check(!reset) { "An inbox scan is already running." }
-            return@withContext null
-        }
+        if (resetMonth != null) syncMutex.lock()
+        else if (!syncMutex.tryLock()) return@withContext null
         try {
             val scanStartedAt = System.currentTimeMillis()
-            val monthKey = ExpenseEntity.formatMonthKey(scanStartedAt)
             val calendar = java.util.Calendar.getInstance().apply {
                 timeInMillis = scanStartedAt
                 set(java.util.Calendar.DAY_OF_MONTH, 1)
@@ -488,11 +486,21 @@ class ExpenseRepository(
                 set(java.util.Calendar.SECOND, 0)
                 set(java.util.Calendar.MILLISECOND, 0)
             }
+            if (resetMonth != null) {
+                val monthFormat = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).apply {
+                    isLenient = false
+                }
+                calendar.time = requireNotNull(monthFormat.parse(resetMonth)) { "Invalid month." }
+                require(monthFormat.format(calendar.time) == resetMonth) { "Invalid month." }
+            }
             val lastSync = preferences.lastSyncTimestamp
-            val sinceTimestamp = if (reset || lastSync == 0L) calendar.timeInMillis
+            val sinceTimestamp = if (resetMonth != null || lastSync == 0L) calendar.timeInMillis
                 else (lastSync - 60_000L).coerceAtLeast(1L)
-            val messages = SmsReader.readCandidateSmsMessages(context, sinceTimestamp)
-                .filter { !reset || ExpenseEntity.formatMonthKey(it.timestamp) == monthKey }
+            val untilTimestamp = if (resetMonth != null) {
+                calendar.add(java.util.Calendar.MONTH, 1)
+                calendar.timeInMillis
+            } else null
+            val messages = SmsReader.readCandidateSmsMessages(context, sinceTimestamp, untilTimestamp = untilTimestamp)
                 .sortedBy { it.timestamp }
             val rules = merchantRuleDao?.getAllRulesSync()
             val instruments = instrumentRuleDao?.getAllInstrumentsSync()
@@ -517,19 +525,19 @@ class ExpenseRepository(
             }
 
             val app = context.applicationContext as com.example.SpendTrackerApplication
-            val result = if (reset) {
-                val rebuild = com.example.service.SmsRebuildWrites()
+            val result = if (resetMonth != null) {
+                val rebuild = com.example.service.SmsRebuildWrites(resetMonth)
                 withContext(rebuild) { importMessages() }
                 try {
                     app.database.withTransaction {
-                        val oldRows = expenseDao.getExpensesForMonthSync(monthKey)
+                        val oldRows = expenseDao.getExpensesForMonthSync(resetMonth)
                         for (refund in oldRows) {
                             val purchase = refund.refundPurchaseId?.let { expenseDao.getExpenseByPortableId(it) }
-                            if (purchase != null && purchase.monthKey != monthKey) {
+                            if (purchase != null && purchase.monthKey != resetMonth) {
                                 expenseDao.applyRefund(purchase.id, -(refund.sourceAmount ?: refund.amount))
                             }
                         }
-                        val removed = expenseDao.wipeMonth(monthKey)
+                        val removed = expenseDao.wipeMonth(resetMonth)
                         val added = rebuild.writes.count { it() != null }
                         if (added == 0 && removed > 0 && !allowEmpty) throw EmptyRescan()
                         InboxScanResult(messages.size, added, removed)
@@ -543,7 +551,7 @@ class ExpenseRepository(
                 InboxScanResult(messages.size, added)
             }
             if (result.added > 0) app.refreshDisplayAmounts()
-            if ((result.added > 0 || reset) && preferences.isPersistentNotificationEnabled) {
+            if ((result.added > 0 || resetMonth != null) && preferences.isPersistentNotificationEnabled) {
                 LiveExpenditureNotificationService.updateLiveExpenditure(context)
             }
             result

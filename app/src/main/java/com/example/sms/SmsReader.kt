@@ -34,7 +34,12 @@ object SmsReader {
     /**
      * Reads filtered candidate financial SMS messages from inbox for AI validation & enhancement.
      */
-    fun readCandidateSmsMessages(context: Context, sinceTimestamp: Long = 0L, limit: Int = Int.MAX_VALUE): List<RawSmsMessage> {
+    fun readCandidateSmsMessages(
+        context: Context,
+        sinceTimestamp: Long = 0L,
+        limit: Int = Int.MAX_VALUE,
+        untilTimestamp: Long? = null
+    ): List<RawSmsMessage> {
         check(hasReadSmsPermission(context)) { "SMS read permission is required." }
 
         val messages = mutableListOf<RawSmsMessage>()
@@ -45,13 +50,12 @@ object SmsReader {
             Telephony.Sms.DATE
         )
 
-        val selection = if (sinceTimestamp > 0) {
-            "${Telephony.Sms.DATE} >= ?"
-        } else null
-
-        val selectionArgs = if (sinceTimestamp > 0) {
-            arrayOf(sinceTimestamp.toString())
-        } else null
+        val bounds = buildList {
+            if (sinceTimestamp > 0) add("${Telephony.Sms.DATE} >= ?" to sinceTimestamp)
+            if (untilTimestamp != null) add("${Telephony.Sms.DATE} < ?" to untilTimestamp)
+        }
+        val selection = bounds.takeIf { it.isNotEmpty() }?.joinToString(" AND ") { it.first }
+        val selectionArgs = bounds.takeIf { it.isNotEmpty() }?.map { it.second.toString() }?.toTypedArray()
 
         val sortOrder = "${Telephony.Sms.DATE} DESC"
 
@@ -70,7 +74,8 @@ object SmsReader {
                 val body = it.getString(bodyCol) ?: ""
                 val timestamp = it.getLong(dateCol)
 
-                if (SmsParser.isCandidateFinancialSms(body, sender)) {
+                if (timestamp >= sinceTimestamp && (untilTimestamp == null || timestamp < untilTimestamp) &&
+                    SmsParser.isCandidateFinancialSms(body, sender)) {
                     messages.add(RawSmsMessage(smsId, sender, body, timestamp))
                 }
             }

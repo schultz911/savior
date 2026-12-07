@@ -470,7 +470,7 @@ fun SpendTrackerScreen(
     var showTestSmsSheet by remember { mutableStateOf(false) }
     var showManualAddDialog by remember { mutableStateOf(false) }
     var pendingCurrency by remember { mutableStateOf<String?>(null) }
-    var showResetRescanSheet by remember { mutableStateOf(false) }
+    var resetRescanMonth by remember { mutableStateOf<String?>(null) }
     var confirmEmptyReset by remember { mutableStateOf(false) }
     var assignCategoryTargetExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var editingInstrumentRule by remember { mutableStateOf<InstrumentRuleEntity?>(null) }
@@ -1239,7 +1239,10 @@ fun SpendTrackerScreen(
                                 isSyncing = isSyncing,
                                 onRequestPermissions = { requestRequiredPermissions() },
                                 onSyncInbox = { viewModel.syncSmsInbox() },
-                                onResetAndRescan = { confirmEmptyReset = false; showResetRescanSheet = true }
+                                onResetAndRescan = {
+                                    confirmEmptyReset = false
+                                    resetRescanMonth = selectedMonthKey
+                                }
                             )
                         }
                     }
@@ -1774,17 +1777,18 @@ fun SpendTrackerScreen(
         }
     }
 
-    if (showResetRescanSheet) {
+    resetRescanMonth?.let { monthKey ->
+        val month = ExpenseEntity.formatMonthDisplay(monthKey)
         com.example.ui.components.SettingsActionSheetScaffold(
-            title = if (confirmEmptyReset) "Erase this month?" else "Reset & Rescan Inbox",
-            onDismiss = { showResetRescanSheet = false },
+            title = if (confirmEmptyReset) "Erase $month?" else "Reset & Rescan Inbox",
+            onDismiss = { resetRescanMonth = null },
             sheetTestTag = "reset_rescan_sheet"
         ) {
             Text(
                 text = if (confirmEmptyReset) {
-                    "No importable SMS were found. Erasing this month will leave it empty."
+                    "No importable SMS were found for $month. Erasing it will leave the month empty."
                 } else {
-                    "Replace this month’s transactions, including manual entries and edits, with transactions rebuilt from this month’s SMS. Earlier transactions and saved rules are kept."
+                    "Replace transactions for $month, including manual entries and edits, with transactions rebuilt from that month’s SMS. Other months and saved rules are kept."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = SavioSlateMuted
@@ -1794,7 +1798,7 @@ fun SpendTrackerScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 androidx.compose.material3.OutlinedButton(
-                    onClick = { showResetRescanSheet = false },
+                    onClick = { resetRescanMonth = null },
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = com.example.ui.theme.SavioInputShape
                 ) {
@@ -1802,10 +1806,10 @@ fun SpendTrackerScreen(
                 }
                 androidx.compose.material3.Button(
                     onClick = {
-                        showResetRescanSheet = false
-                        viewModel.resetAndRescanInbox(allowEmpty = confirmEmptyReset) {
+                        resetRescanMonth = null
+                        viewModel.resetAndRescanInbox(monthKey, allowEmpty = confirmEmptyReset) {
                             confirmEmptyReset = true
-                            showResetRescanSheet = true
+                            resetRescanMonth = monthKey
                         }
                     },
                     modifier = Modifier.weight(1f).height(48.dp),

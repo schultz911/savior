@@ -640,20 +640,21 @@ class ExpenseViewModel(
         }
     }
 
-    fun resetAndRescanInbox(allowEmpty: Boolean = false, onConfirmEmpty: () -> Unit = {}) {
+    fun resetAndRescanInbox(monthKey: String, allowEmpty: Boolean = false, onConfirmEmpty: () -> Unit = {}) {
         if (_isSyncing.value) return
         viewModelScope.launch {
             _isSyncing.value = true
-            _syncFeedback.value = "Rescanning this month's SMS inbox…"
+            val month = ExpenseEntity.formatMonthDisplay(monthKey)
+            _syncFeedback.value = "Rescanning SMS for $month…"
             try {
-                val result = repository.rescanAllInbox(allowEmpty) { current, total ->
+                val result = repository.rescanAllInbox(monthKey, allowEmpty) { current, total ->
                     _syncFeedback.value = "Checking inbox messages ($current/$total)…"
                 }
                 if (result.confirmEmpty) {
                     _syncFeedback.value = null
                     onConfirmEmpty()
                 } else {
-                    _syncFeedback.value = "Removed ${result.removed} transactions and imported ${result.added} from this month’s SMS."
+                    _syncFeedback.value = "Removed ${result.removed} transactions and imported ${result.added} from SMS for $month."
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
