@@ -3,8 +3,6 @@ package com.example.ui.components
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -123,7 +121,6 @@ internal fun TransactionDetailBottomSheet(
     var renamePreview by remember(expense.id) { mutableStateOf<Pair<String, Set<Long>>?>(null) }
     var editingRenameRule by remember(expense.id) { mutableStateOf(false) }
     var renameCategory by remember(expense.id) { mutableStateOf(expense.category) }
-    var showRenameCategories by remember { mutableStateOf(false) }
     var renameError by remember { mutableStateOf(false) }
     var savingRenameRule by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -758,17 +755,13 @@ internal fun TransactionDetailBottomSheet(
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (editingRenameRule) {
-                            Box {
-                                TextButton(onClick = { showRenameCategories = true }) { Text(renameCategory) }
-                                DropdownMenu(expanded = showRenameCategories, onDismissRequest = { showRenameCategories = false }) {
-                                    com.example.ai.OpenRouterCategorizer.KNOWN_CATEGORIES.forEach { category ->
-                                        DropdownMenuItem(text = { Text(category) }, onClick = {
-                                            renameCategory = category
-                                            showRenameCategories = false
-                                        })
-                                    }
-                                }
-                            }
+                            SavioPicker(
+                                label = "Category",
+                                selected = renameCategory,
+                                options = com.example.ai.OpenRouterCategorizer.KNOWN_CATEGORIES,
+                                enabled = !savingRenameRule,
+                                onSelect = { renameCategory = it }
+                            )
                             if (renameError) Text("The rule could not be saved. Review the updated matches and try again.")
                             TextButton(onClick = { editingRenameRule = false }) { Text("This transaction only") }
                         } else if (renamePreview != null) {

@@ -17,6 +17,16 @@ class SaviorEnhancementsTest {
     // --- 1. Unknown-Account Transfer Detection ---
 
     @Test
+    fun transferPayeeMasksOnlyTheDestinationAndIgnoresReportInstructions() {
+        val sms = "INR 250 transferred from a/c XX9021 to a/c XX1234. To report fraud call 1800123456."
+        assertEquals("a/c **1234", SmsParser.transferPayee("Report", sms))
+        assertEquals("a/c **1234", SmsParser.parse(sms)?.title)
+        assertEquals("Asha Rao", SmsParser.transferPayee("Asha Rao", sms))
+        assertEquals("Transfer Recipient", SmsParser.transferPayee("Report",
+            "INR 250 debited from a/c XX9021. To report fraud call 1800123456."))
+    }
+
+    @Test
     fun `extractTransferDestinationToken preserves directional cue for destination account`() {
         val raw = "Rs.2500.00 debited from A/c XX1111 and credited to A/c XX9999 via IMPS."
         val token = SmsParser.extractTransferDestinationToken(raw, "Unknown")

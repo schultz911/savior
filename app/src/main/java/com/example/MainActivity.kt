@@ -508,16 +508,15 @@ fun SpendTrackerScreen(
     var identifyTransferTargetExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var duplicateResolutionExpenses by remember { mutableStateOf<List<ExpenseEntity>>(emptyList()) }
     val selectionMode = remember { mutableStateOf(false) }
-    val selectionIds = remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val selectionIds = remember { androidx.compose.runtime.mutableStateMapOf<Long, Unit>() }
     var isSelectionMode by selectionMode
-    var selectedExpenseIds by selectionIds
     var analyticsVisibleIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showBulkDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentTab, selectedMonthKey) {
         if (isSelectionMode) {
             isSelectionMode = false
-            selectedExpenseIds = emptySet()
+            selectionIds.clear()
         }
     }
 
@@ -527,33 +526,32 @@ fun SpendTrackerScreen(
     val selectableIds = if (currentTab == SavioScreenTab.ANALYTICS) analyticsVisibleIds else dashboardSelectableIds
     val toggleSelection: (Long) -> Unit = remember {
         { id ->
-            val ids = selectionIds.value
-            selectionIds.value = if (id in ids) ids - id else ids + id
+            if (selectionIds.remove(id) == null) selectionIds[id] = Unit
         }
     }
     val enterSelection: (Long?) -> Unit = remember {
         { id ->
             selectionMode.value = true
-            selectionIds.value = if (id == null) emptySet() else setOf(id)
+            selectionIds.clear()
+            if (id != null) selectionIds[id] = Unit
         }
     }
 
     LaunchedEffect(selectableIds, currentTab) {
         if (isSelectionMode) {
-            val visibleIds = selectableIds
-            val pruned = selectedExpenseIds.intersect(visibleIds)
-            if (pruned.isEmpty()) {
-                isSelectionMode = false
-                selectedExpenseIds = emptySet()
-            } else if (pruned.size != selectedExpenseIds.size) {
-                selectedExpenseIds = pruned
+            val hiddenIds = selectionIds.keys.filterNot { it in selectableIds }
+            if (hiddenIds.isNotEmpty()) {
+                androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                    hiddenIds.forEach { selectionIds.remove(it) }
+                }
             }
+            if (selectionIds.isEmpty()) isSelectionMode = false
         }
     }
 
     BackHandler(enabled = !isVaultLocked && isSelectionMode) {
         isSelectionMode = false
-        selectedExpenseIds = emptySet()
+        selectionIds.clear()
     }
 
     LaunchedEffect(manualAddTrigger, isVaultLocked) {
@@ -894,7 +892,8 @@ fun SpendTrackerScreen(
         bottomBar = {
             Column {
                 if (!isVaultLocked && (currentTab == SavioScreenTab.DASHBOARD || currentTab == SavioScreenTab.ANALYTICS) && isSelectionMode) {
-                    val allSelected = selectableIds.isNotEmpty() && selectedExpenseIds == selectableIds
+                    val allSelected = selectableIds.isNotEmpty() &&
+                        selectionIds.size == selectableIds.size && selectableIds.all(selectionIds::containsKey)
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = GlassCardBg,
@@ -909,22 +908,24 @@ fun SpendTrackerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${selectedExpenseIds.size} selected",
+                                text = "${selectionIds.size} selected",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = SavioSlateDark,
                                 modifier = Modifier.weight(1f).padding(start = 4.dp)
                             )
                             androidx.compose.material3.TextButton(
                                 onClick = {
-                                    selectedExpenseIds = if (allSelected) emptySet()
-                                        else selectableIds
+                                    androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                                        selectionIds.clear()
+                                        if (!allSelected) selectionIds.putAll(selectableIds.associateWith { Unit })
+                                    }
                                 },
                                 enabled = selectableIds.isNotEmpty(),
                                 contentPadding = PaddingValues(horizontal = 6.dp)
                             ) { Text(if (allSelected) "Clear" else "Select All") }
                             androidx.compose.material3.TextButton(
                                 onClick = { showBulkDeleteConfirmDialog = true },
-                                enabled = selectedExpenseIds.isNotEmpty(),
+                                enabled = selectionIds.isNotEmpty(),
                                 colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
                                     contentColor = SavioSpendRose
                                 ),
@@ -933,7 +934,7 @@ fun SpendTrackerScreen(
                             androidx.compose.material3.TextButton(
                                 onClick = {
                                     isSelectionMode = false
-                                    selectedExpenseIds = emptySet()
+                                    selectionIds.clear()
                                 },
                                 contentPadding = PaddingValues(horizontal = 6.dp)
                             ) { Text("Done") }
@@ -1761,7 +1762,7 @@ fun SpendTrackerScreen(
 
     // Bulk Delete Confirmation Dialog
     if (showBulkDeleteConfirmDialog) {
-        val count = selectedExpenseIds.size
+        val count = selectionIds.size
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showBulkDeleteConfirmDialog = false },
             title = {
@@ -1780,10 +1781,10 @@ fun SpendTrackerScreen(
             confirmButton = {
                 androidx.compose.material3.Button(
                     onClick = {
-                        val ids = selectedExpenseIds.toList()
+                        val ids = selectionIds.keys.toList()
                         showBulkDeleteConfirmDialog = false
                         isSelectionMode = false
-                        selectedExpenseIds = emptySet()
+                        selectionIds.clear()
                         deleteTransactions(ids)
                     },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = SavioSpendRose)

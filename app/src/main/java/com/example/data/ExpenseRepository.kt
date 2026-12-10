@@ -252,8 +252,13 @@ class ExpenseRepository(
     suspend fun repairUnnamedSmsTransactions() = withContext(Dispatchers.IO) {
         for (expense in expenseDao.getUnnamedSmsTransactions()) {
             val name = com.example.sms.SmsParser.parse(expense.rawBody, expense.sender)?.title ?: continue
-            if (com.example.sms.SmsParser.isNamedPayee(name)) {
-                expenseDao.repairSmsName(expense.id, expense.portableId, expense.merchantOrRecipient, name)
+            val parser = com.example.sms.SmsParser
+            if (expense.merchantOrRecipient.equals("Report", true) && !parser.isUnknownAccountTransfer(expense)) continue
+            val repairedName = if (parser.isUnknownAccountTransfer(expense)) {
+                parser.transferPayee(name, expense.rawBody)
+            } else name
+            if (parser.isNamedPayee(repairedName) || repairedName.startsWith("a/c **")) {
+                expenseDao.repairSmsName(expense.id, expense.portableId, expense.merchantOrRecipient, repairedName)
             }
         }
     }

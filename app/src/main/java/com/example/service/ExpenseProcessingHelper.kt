@@ -564,6 +564,10 @@ object ExpenseProcessingHelper {
             }
         }
 
+        if (resolvedType == com.example.data.ExpenseType.P2P) {
+            effectiveMerchant = SmsParser.transferPayee(effectiveMerchant, parsed.rawText)
+        }
+
         val firstParsedMerchant = when {
             parsed.title.isNotBlank() && !parsed.title.equals("Merchant / Payee", ignoreCase = true) && parsed.title.any { it.isLetter() } -> parsed.title.trim()
             effectiveMerchant.isNotBlank() -> effectiveMerchant.trim()

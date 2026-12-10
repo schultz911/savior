@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -9,12 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -28,6 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.sms.ParsedSms
 import com.example.ui.theme.GlassCardBg
+import androidx.compose.material3.ButtonDefaults
+import com.example.ui.theme.SavioForestBg
+import com.example.ui.theme.SavioForestInk
+import com.example.ui.theme.SavioInputShape
+import com.example.ui.theme.SavioSlateDark
+import com.example.ui.theme.SavioSlateMuted
+import com.example.ui.theme.SavioSpendRose
+import com.example.ui.theme.savioOutlinedTextFieldColors
 import com.example.ui.theme.SavioSheetShape
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -49,7 +53,6 @@ fun ManualSmsSheet(
         val now = SimpleDateFormat("dd/MM/yyyy 'at' HH:mm", Locale.US).format(Date())
         mutableStateOf("$instrumentPlaceholder spent $currency [Amount] at [Merchant] on $now.")
     }
-    var selecting by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -64,22 +67,13 @@ fun ManualSmsSheet(
             Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Parse SMS", style = MaterialTheme.typography.titleLarge)
-            Text("Fill in the amount, merchant, instrument, date and time, or paste a bank SMS.")
+            Text("Parse SMS", style = MaterialTheme.typography.titleLarge, color = SavioSlateDark)
+            Text("Fill in the amount, merchant, instrument, date and time, or paste a bank SMS.",
+                style = MaterialTheme.typography.bodyMedium, color = SavioSlateMuted)
             if (instruments.isNotEmpty()) {
-                Box {
-                    OutlinedButton(onClick = { selecting = true }, enabled = !working) {
-                        Text(selectedInstrument ?: "Choose instrument")
-                    }
-                    DropdownMenu(expanded = selecting, onDismissRequest = { selecting = false }) {
-                        instruments.forEach { instrument ->
-                            DropdownMenuItem(text = { Text(instrument) }, onClick = {
-                                body = body.replaceFirst(selectedInstrument ?: instrumentPlaceholder, instrument)
-                                selectedInstrument = instrument
-                                selecting = false
-                            })
-                        }
-                    }
+                SavioPicker("Instrument", selectedInstrument, instruments, enabled = !working) { instrument ->
+                    body = body.replaceFirst(selectedInstrument ?: instrumentPlaceholder, instrument)
+                    selectedInstrument = instrument
                 }
             }
             OutlinedTextField(
@@ -94,11 +88,15 @@ fun ManualSmsSheet(
                 label = { Text("SMS message") },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !working,
+                shape = SavioInputShape,
+                colors = savioOutlinedTextFieldColors(),
+                isError = error,
                 minLines = 3,
                 maxLines = 6
             )
-            Text("Uses OpenRouter when configured. Otherwise, parsing runs on this device.")
-            if (error) Text("No spending transaction found. Check the message and try again.")
+            Text("Uses OpenRouter when configured. Otherwise, parsing runs on this device.",
+                style = MaterialTheme.typography.bodySmall, color = SavioSlateMuted)
+            if (error) Text("No spending transaction found. Check the message and try again.", color = SavioSpendRose)
             Button(
                 enabled = !working && body.isNotBlank() && !body.contains("[Amount]") && !body.contains("[Merchant]"),
                 onClick = {
@@ -114,7 +112,9 @@ fun ManualSmsSheet(
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                shape = SavioInputShape,
+                colors = ButtonDefaults.buttonColors(containerColor = SavioForestBg, contentColor = SavioForestInk)
             ) { Text(if (working) "Parsing…" else "Review Transaction") }
         }
     }

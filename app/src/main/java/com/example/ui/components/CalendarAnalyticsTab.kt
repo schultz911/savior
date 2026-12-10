@@ -84,7 +84,7 @@ import java.util.Locale
 fun CalendarAnalyticsTab(
     currency: String,
     selectionMode: State<Boolean>? = null,
-    selectionIds: State<Set<Long>>? = null,
+    selectionIds: androidx.compose.runtime.snapshots.SnapshotStateMap<Long, Unit>? = null,
     onDisplayedExpensesChanged: (Set<Long>) -> Unit = {},
     onToggleSelection: (Long) -> Unit = {},
     onEnterSelection: (Long?) -> Unit = {},

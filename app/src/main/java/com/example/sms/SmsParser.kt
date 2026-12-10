@@ -423,7 +423,7 @@ object SmsParser {
             amount = amount,
             currency = currency,
             type = finalExpenseType,
-            title = merchant,
+            title = if (finalExpenseType == ExpenseType.P2P) transferPayee(merchant, cleanBody) else merchant,
             accountInfo = accountInfo,
             category = detectedCategory,
             isExpense = true,
@@ -542,7 +542,7 @@ object SmsParser {
     }
 
     fun preferredPayee(cloudName: String, localName: String?): String = when {
-        isNamedPayee(cloudName) -> cloudName
+        isNamedPayee(cloudName) && !isReportCue(cloudName) -> cloudName
         localName != null && isNamedPayee(localName) -> localName
         else -> cloudName
     }
@@ -908,6 +908,21 @@ object SmsParser {
         return cal.timeInMillis
     }
 
+    private val MASKED_TRANSFER_DESTINATION = Regex(
+        """(?i)\b(?:to|beneficiary)\s*:?\s*(?:(?:bank\s+)?(?:a\s*/\s*c|acct\.?|account|ac)\s*(?:(?:no\.?|number|ending(?:\s+in)?|[-:])\s*)*([x*•]*\d{4,18})|([x*•]{2,}\d{4}))\b"""
+    )
+
+    private fun isReportCue(name: String): Boolean =
+        name.trim().equals("Report", true) || name.trim().startsWith("Report fraud", true)
+
+    fun transferPayee(name: String, rawBody: String): String {
+        if (!isReportCue(name) && isNamedPayee(name)) return name
+        val match = MASKED_TRANSFER_DESTINATION.find(rawBody)
+        val account = match?.let { it.groupValues[1].ifBlank { it.groupValues[2] } }
+        return account?.let { "a/c **${it.takeLast(4)}" }
+            ?: if (isReportCue(name)) "Transfer Recipient" else name
+    }
+
     private val TRANSFER_DEST_ACCOUNT_REGEX = Regex(
         """(?i)(?:credited\s+to|trf\s+to|transferred\s+to|sent\s+to|to)\s+((?:a/c|acct|account|ac)\s*(?:no\.?|ending|-)*\s*[X*•0-9A-Za-z]{4,16})"""
     )
@@ -955,7 +970,7 @@ object SmsParser {
         if (!isTransfer) return false
 
         val norm = expense.merchantOrRecipient.trim().lowercase(Locale.US)
-        if (norm in GENERIC_TRANSFER_RECIPIENTS) return true
+        if (norm in GENERIC_TRANSFER_RECIPIENTS || isReportCue(norm)) return true
         if ('@' in norm || ACCOUNT_LIKE_MERCHANT_REGEX.matches(norm) || NORMALIZED_ACCOUNT_NAME.matches(norm)) return true
         return false
     }

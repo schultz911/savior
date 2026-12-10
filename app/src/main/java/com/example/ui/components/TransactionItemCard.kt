@@ -226,18 +226,16 @@ fun LedgerDateHeader(
 @Composable
 internal fun SelectableLedgerRow(
     selectionMode: State<Boolean>?,
-    selectionIds: State<Set<Long>>?,
+    selectionIds: androidx.compose.runtime.snapshots.SnapshotStateMap<Long, Unit>?,
     expenseId: Long,
     content: @Composable (selecting: Boolean, selected: Boolean) -> Unit
 ) {
     val selecting = selectionMode?.value == true
-    val selected by remember(expenseId, selectionIds) {
-        derivedStateOf(structuralEqualityPolicy()) { selectionIds?.value?.contains(expenseId) == true }
+    val currentSelection by rememberUpdatedState(selectionIds)
+    val selected by remember(expenseId) {
+        derivedStateOf(structuralEqualityPolicy()) { currentSelection?.containsKey(expenseId) == true }
     }
-    // Rebuild changed selection visuals without changing the lazy item's scroll identity.
-    key(selecting, selected) {
-        content(selecting, selected)
-    }
+    content(selecting, selected)
 }
 
 @Composable
@@ -627,9 +625,7 @@ fun TransactionItemCard(
         val showTransferChip = !isSelectionMode && onIdentifyTransfer != null && SmsParser.isUnknownAccountTransfer(expense)
         val isUncategorized = expense.category.equals("Uncategorized", ignoreCase = true)
 
-        val selectionColor by androidx.compose.animation.animateColorAsState(
-            if (isSelected) SavioEmeraldContainer else GlassCardBg, label = "Transaction selection"
-        )
+        val selectionColor = if (isSelected) SavioEmeraldContainer else GlassCardBg
         Card(
             modifier = Modifier
                 .fillMaxWidth()

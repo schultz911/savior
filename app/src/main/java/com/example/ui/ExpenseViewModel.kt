@@ -827,7 +827,7 @@ class ExpenseViewModel(
     fun updateMerchantName(expenseId: Long, newMerchant: String) {
         viewModelScope.launch {
             repository.updateMerchantName(expenseId, newMerchant)
-            _syncFeedback.value = "Merchant updated to '$newMerchant' and auto-rule saved"
+            _syncFeedback.value = "Merchant updated to '$newMerchant'"
         }
     }
 
@@ -844,8 +844,10 @@ class ExpenseViewModel(
         )
         if (cloud == null) return parser.parse(body)?.takeIf { it.isExpense }
         if (!cloud.isExpense || !cloud.amount.isFinite() || cloud.amount <= 0) return null
+        val preferredName = parser.preferredPayee(cloud.merchant, parser.parse(body)?.title)
+        val name = if (cloud.type == ExpenseType.P2P) parser.transferPayee(preferredName, body) else preferredName
         return com.example.sms.ParsedSms(
-            cloud.amount, cloud.currency, cloud.type, cloud.merchant, cloud.accountInfo,
+            cloud.amount, cloud.currency, cloud.type, name, cloud.accountInfo,
             cloud.category, true, body, parsedTimestamp = parser.extractDateTime(body)
         )
     }

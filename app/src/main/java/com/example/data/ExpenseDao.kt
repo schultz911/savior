@@ -84,7 +84,7 @@ interface ExpenseDao {
     @Query("UPDATE expenses SET isUserEdited = 1, merchantOrRecipient = :newMerchant WHERE id = :id")
     suspend fun updateMerchantName(id: Long, newMerchant: String)
 
-    @Query("SELECT * FROM expenses WHERE isUserEdited = 0 AND rawBody != '' AND LOWER(TRIM(merchantOrRecipient)) IN ('', 'unknown', 'merchant / payee', 'transfer recipient')")
+    @Query("SELECT * FROM expenses WHERE isUserEdited = 0 AND rawBody != '' AND LOWER(TRIM(merchantOrRecipient)) IN ('', 'unknown', 'merchant / payee', 'transfer recipient', 'report')")
     suspend fun getUnnamedSmsTransactions(): List<ExpenseEntity>
 
     @Query("UPDATE expenses SET merchantOrRecipient = :name WHERE id = :id AND portableId = :portableId AND merchantOrRecipient = :previous AND isUserEdited = 0")

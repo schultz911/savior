@@ -71,26 +71,34 @@ class SaviorE2eTest {
 
     @Test
     fun transactionSelectionRedrawsWithoutScrollingInBothThemes() {
-        val selected = androidx.compose.runtime.mutableStateOf(false)
+        val selected = androidx.compose.runtime.mutableStateMapOf<Long, Unit>()
+        val selecting = androidx.compose.runtime.mutableStateOf(true)
         val dark = androidx.compose.runtime.mutableStateOf(false)
         val expense = ExpenseEntity(id = 98765L, amount = 620.0, merchantOrRecipient = "Blinkit")
+        var cardCreations = 0
+        fun toggle() {
+            if (selected.remove(expense.id) == null) selected[expense.id] = Unit
+        }
         composeRule.setContent {
             MyApplicationTheme(darkTheme = dark.value) {
                 androidx.compose.foundation.lazy.LazyColumn {
                     item(key = expense.id) {
-                        com.example.ui.components.LedgerGroupedRow(
-                            isFirstInGroup = true,
-                            isLastInGroup = true,
-                            isSelected = selected.value
-                        ) {
-                            TransactionItemCard(
-                                expense = expense,
-                                currency = "₹",
-                                isSelectionMode = true,
-                                isSelected = selected.value,
-                                onToggleSelect = { selected.value = !selected.value },
-                                inGroupedSheet = true
-                            )
+                        com.example.ui.components.SelectableLedgerRow(selecting, selected, expense.id) { mode, checked ->
+                            androidx.compose.runtime.remember { cardCreations++ }
+                            com.example.ui.components.LedgerGroupedRow(
+                                isFirstInGroup = true,
+                                isLastInGroup = true,
+                                isSelected = checked
+                            ) {
+                                TransactionItemCard(
+                                    expense = expense,
+                                    currency = "₹",
+                                    isSelectionMode = mode,
+                                    isSelected = checked,
+                                    onToggleSelect = ::toggle,
+                                    inGroupedSheet = true
+                                )
+                            }
                         }
                     }
                 }
@@ -109,6 +117,7 @@ class SaviorE2eTest {
             assertEquals(initial[initial.width / 2, 5], restored[restored.width / 2, 5])
             composeRule.runOnIdle { dark.value = true }
         }
+        composeRule.runOnIdle { assertEquals(1, cardCreations) }
     }
 
     @Test
