@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-10 | Files scanned: 78 | Token estimate: ~650.0 -->
+<!-- Generated: 2026-12-10 | Files scanned: 79 | Token estimate: ~670 -->
 # Data and Security Codemap
 
 All financial records remain on-device (`android:allowBackup="false"`, full exclusions in `backup_rules.xml` and `data_extraction_rules.xml`).
@@ -17,6 +17,7 @@ All financial records remain on-device (`android:allowBackup="false"`, full excl
 ## Preferences and Secrets
 
 - `data/ExpensePreferences.kt`: Stores budget, salary, savings goal, currency, theme, lock timeout, privacy shield, blacklists, category limits, and Keystore-encrypted OpenRouter API key (fails closed when `AndroidKeyStore` is available).
+- Merchant blacklist entries are preferences. Matching transactions stay in Room, including when hidden from Dashboard, search, Analytics, and recurring bill candidates.
 - `security/SnapshotSecretStore.kt`: Wraps a 256-bit random local snapshot secret with an `AndroidKeyStore` AES-256-GCM key (`savio.local.snapshots.v1`).
 - `security/AppSecurityManager.kt`: Manages `BiometricPrompt`, timeout state, and per-process internal intent signing tokens.
 

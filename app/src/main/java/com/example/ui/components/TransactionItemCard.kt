@@ -1,5 +1,19 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.drawBehind
@@ -18,6 +31,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.padding
@@ -49,11 +63,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -70,7 +81,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -439,43 +449,25 @@ fun TransactionItemCard(
         isExcludedUi = expense.isExcluded
     }
 
-    // Debounce duplicate confirmValueChange callbacks emitted during a single Material3 fling/settle cycle.
-    var lastSwipeTriggerMs by remember(expense.id) { mutableStateOf(0L) }
-
-    // Keep one stable SwipeToDismissBoxState per expense.id (never re-key on isRecurring/isExcluded)
-    // so rapid consecutive swipes never tear down AnchoredDraggable mid-gesture.
-    val dismissState = key(expense.id) {
-        rememberSwipeToDismissBoxState(
-            positionalThreshold = { totalDistance ->
-                minOf(with(density) { 48.dp.toPx() }, totalDistance * 0.25f)
-            },
-            confirmValueChange = { targetValue ->
-                val now = android.os.SystemClock.uptimeMillis()
-                when (targetValue) {
-                    SwipeToDismissBoxValue.StartToEnd -> {
-                        if (now - lastSwipeTriggerMs >= 300L) {
-                            lastSwipeTriggerMs = now
-                            val nextRecurring = !isRecurringUi
-                            isRecurringUi = nextRecurring
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            currentOnToggleRecurring?.invoke(currentExpense.id, nextRecurring)
-                        }
-                        false
-                    }
-                    SwipeToDismissBoxValue.EndToStart -> {
-                        if (now - lastSwipeTriggerMs >= 300L) {
-                            lastSwipeTriggerMs = now
-                            val nextExcluded = !isExcludedUi
-                            isExcludedUi = nextExcluded
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            currentOnToggleExclude?.invoke(currentExpense.id, nextExcluded)
-                        }
-                        false
-                    }
-                    else -> false
-                }
-            }
+    var swipeOffset by remember(expense.id) { mutableFloatStateOf(0f) }
+    var rowWidth by remember(expense.id) { mutableIntStateOf(0) }
+    var settleJob by remember(expense.id) { mutableStateOf<Job?>(null) }
+    val canMarkRecurring = !isSelectionMode && onToggleRecurring != null
+    val canExclude = !isSelectionMode && onToggleExclude != null
+    val dragState = rememberDraggableState { delta ->
+        swipeOffset = (swipeOffset + delta).coerceIn(
+            if (canExclude) -rowWidth.toFloat() else 0f,
+            if (canMarkRecurring) rowWidth.toFloat() else 0f
         )
+    }
+    val swipeDirection by remember(expense.id) {
+        derivedStateOf { swipeOffset.compareTo(0f) }
+    }
+    androidx.compose.runtime.LaunchedEffect(isSelectionMode) {
+        if (isSelectionMode) {
+            settleJob?.cancel()
+            swipeOffset = 0f
+        }
     }
 
     val numberFormatter = sharedTransactionNumberFormatter
@@ -504,483 +496,426 @@ fun TransactionItemCard(
 
     val categoryIcon = getCategoryIcon(expense.category)
 
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = !isSelectionMode && onToggleRecurring != null,
-        enableDismissFromEndToStart = !isSelectionMode && onToggleExclude != null,
-        backgroundContent = {
-            // Derive swipe direction in derivedStateOf so backgroundContent only recomposes
-            // on direction transitions rather than on every dragged pixel at 120Hz.
-            val direction by remember(dismissState) {
-                derivedStateOf {
-                    val liveOffset = try {
-                        dismissState.requireOffset()
-                    } catch (_: Exception) {
-                        0f
+    Box(
+        modifier = modifier.fillMaxWidth().drawWithContent { clipRect { this@drawWithContent.drawContent() } }
+            .onSizeChanged { rowWidth = it.width }
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Horizontal,
+                enabled = canMarkRecurring || canExclude,
+                reverseDirection = LocalLayoutDirection.current == LayoutDirection.Rtl,
+                onDragStarted = { settleJob?.cancel() },
+                onDragStopped = {
+                    val released = swipeOffset
+                    val threshold = minOf(with(density) { 48.dp.toPx() }, rowWidth * 0.25f)
+                    // Settle on every release independently of when the edited row comes back from Room.
+                    settleJob = coroutineScope.launch {
+                        animate(released, 0f, animationSpec = tween(160)) { value, _ ->
+                            swipeOffset = value
+                        }
                     }
-                    when {
-                        dismissState.dismissDirection != SwipeToDismissBoxValue.Settled -> dismissState.dismissDirection
-                        liveOffset > 1f -> SwipeToDismissBoxValue.StartToEnd
-                        liveOffset < -1f -> SwipeToDismissBoxValue.EndToStart
-                        else -> SwipeToDismissBoxValue.Settled
-                    }
-                }
-            }
-            val alignment = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
-                SwipeToDismissBoxValue.EndToStart -> Alignment.CenterEnd
-                else -> Alignment.Center
-            }
-            val style = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> {
-                    if (isRecurringUi) {
-                        SwipeActionStyle(
-                            bgColor = SavioSpendRoseBg,
-                            icon = Icons.Default.EventBusy,
-                            text = "Unmark Recurring",
-                            tint = SavioSpendRose
-                        )
-                    } else {
-                        SwipeActionStyle(
-                            bgColor = SavioTransferIndigoBg,
-                            icon = Icons.Default.EventRepeat,
-                            text = "Mark Recurring",
-                            tint = SavioTransferIndigo
-                        )
+                    if (threshold > 0f && abs(released) >= threshold) {
+                        if (released > 0 && canMarkRecurring) {
+                            isRecurringUi = !isRecurringUi
+                            currentOnToggleRecurring?.invoke(currentExpense.id, isRecurringUi)
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        } else if (released < 0 && canExclude) {
+                            isExcludedUi = !isExcludedUi
+                            currentOnToggleExclude?.invoke(currentExpense.id, isExcludedUi)
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
                     }
                 }
-                SwipeToDismissBoxValue.EndToStart -> {
-                    if (isExcludedUi) {
-                        SwipeActionStyle(
-                            bgColor = SavioEmeraldContainer,
-                            icon = Icons.Default.CheckCircle,
-                            text = "Include in Spend",
-                            tint = com.example.ui.theme.SavioAccentText
-                        )
-                    } else {
-                        SwipeActionStyle(
-                            bgColor = SavioBlacklistBg,
-                            icon = Icons.Default.Block,
-                            text = "Exclude from Spend",
-                            tint = SavioBlacklistRed
-                        )
-                    }
-                }
+            )
+    ) {
+        val direction = if (isSelectionMode) 0 else swipeDirection
+        if (direction != 0) {
+            val alignment = if (direction > 0) Alignment.CenterStart else Alignment.CenterEnd
+            val style = when {
+                direction > 0 && isRecurringUi -> SwipeActionStyle(
+                    SavioSpendRoseBg, Icons.Default.EventBusy, "Unmark Recurring", SavioSpendRose
+                )
+                direction > 0 -> SwipeActionStyle(
+                    SavioTransferIndigoBg, Icons.Default.EventRepeat, "Mark Recurring", SavioTransferIndigo
+                )
+                isExcludedUi -> SwipeActionStyle(
+                    SavioEmeraldContainer, Icons.Default.CheckCircle, "Include in Spend",
+                    com.example.ui.theme.SavioAccentText
+                )
                 else -> SwipeActionStyle(
-                    bgColor = Color.Transparent,
-                    icon = Icons.Default.Check,
-                    text = "",
-                    tint = Color.Transparent
+                    SavioBlacklistBg, Icons.Default.Block, "Exclude from Spend", SavioBlacklistRed
                 )
             }
-
-            val itemCornerShape = if (inGroupedSheet) RoundedCornerShape(0.dp) else RoundedCornerShape(18.dp)
+            val backgroundShape = RoundedCornerShape(if (inGroupedSheet) 0.dp else 18.dp)
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(itemCornerShape)
-                    .background(style.bgColor)
+                modifier = Modifier.matchParentSize()
+                    .background(style.bgColor, backgroundShape)
                     .padding(horizontal = 20.dp),
                 contentAlignment = alignment
             ) {
-                if (direction != SwipeToDismissBoxValue.Settled) {
-                    Row(
-                        modifier = Modifier.onSizeChanged { size ->
-                            if (size.width > 0) {
-                                actionRowWidthPx = size.width.toFloat()
+                Row(
+                    modifier = Modifier.onSizeChanged { actionRowWidthPx = it.width.toFloat() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (direction > 0) Icon(style.icon, null, Modifier.size(20.dp), tint = style.tint)
+                    Text(style.text, style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold
+                    ), color = style.tint)
+                    if (direction < 0) Icon(style.icon, null, Modifier.size(20.dp), tint = style.tint)
+                }
+            }
+        }
+        key(expense, effectiveCurrency, isBlacklisted, isInstrumentUnregistered) {
+            val itemShape = if (inGroupedSheet) RoundedCornerShape(0.dp) else RoundedCornerShape(18.dp)
+            val isIgnored = isExcludedUi || isBlacklisted
+            val showTransferChip = !isSelectionMode && onIdentifyTransfer != null && SmsParser.isUnknownAccountTransfer(expense)
+            val isUncategorized = expense.category.equals("Uncategorized", ignoreCase = true)
+
+            val selectionColor = if (isSelected) SavioEmeraldContainer else GlassCardBg
+            val slide = if (isSelectionMode) Modifier else Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    val maxTravel = if (actionRowWidthPx > 0f) {
+                        actionRowWidthPx + horizontalPaddingPx + extraSlackPx
+                    } else defaultMaxSlidePx
+                    val offset = swipeOffset
+                    val bounded = offset.coerceIn(-maxTravel, maxTravel)
+                    placeable.placeRelative((bounded + (offset - bounded) * 0.12f).roundToInt(), 0)
+                }
+            }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("expense_card_${expense.id}")
+                    .then(slide)
+                    .clip(itemShape)
+                    .combinedClickable(
+                        onClick = {
+                            if (isSelectionMode) {
+                                onToggleSelect?.invoke()
+                            } else {
+                                showDetailSheet = true
                             }
                         },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (alignment == Alignment.CenterStart) {
-                            Icon(
-                                imageVector = style.icon,
-                                contentDescription = null,
-                                tint = style.tint,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = style.text,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = style.tint
-                            )
-                        } else {
-                            Text(
-                                text = style.text,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = style.tint
-                            )
-                            Icon(
-                                imageVector = style.icon,
-                                contentDescription = null,
-                                tint = style.tint,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        modifier = modifier.fillMaxWidth()
-    ) {
-        val itemShape = if (inGroupedSheet) RoundedCornerShape(0.dp) else RoundedCornerShape(18.dp)
-        val isIgnored = isExcludedUi || isBlacklisted
-        val showTransferChip = !isSelectionMode && onIdentifyTransfer != null && SmsParser.isUnknownAccountTransfer(expense)
-        val isUncategorized = expense.category.equals("Uncategorized", ignoreCase = true)
-
-        val selectionColor = if (isSelected) SavioEmeraldContainer else GlassCardBg
-        val swipeLayer = if (isSelectionMode) Modifier else Modifier.graphicsLayer {
-            val rawOffset = try {
-                dismissState.requireOffset()
-            } catch (e: Exception) {
-                0f
-            }
-            val maxAllowed = if (actionRowWidthPx > 0f) {
-                actionRowWidthPx + horizontalPaddingPx + extraSlackPx
-            } else {
-                defaultMaxSlidePx
-            }
-            val desiredOffset = if (rawOffset > 0f) {
-                if (rawOffset <= maxAllowed) rawOffset else maxAllowed + (rawOffset - maxAllowed) * 0.12f
-            } else if (rawOffset < 0f) {
-                if (rawOffset >= -maxAllowed) rawOffset else -maxAllowed + (rawOffset - (-maxAllowed)) * 0.12f
-            } else {
-                0f
-            }
-            translationX = desiredOffset - rawOffset
-        }
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("expense_card_${expense.id}")
-                .then(swipeLayer)
-                .clip(itemShape)
-                .combinedClickable(
-                    onClick = {
-                        if (isSelectionMode) {
-                            onToggleSelect?.invoke()
-                        } else {
-                            showDetailSheet = true
-                        }
-                    },
-                    onDoubleClick = {
-                        if (!isSelectionMode) {
+                        onDoubleClick = {
+                            if (!isSelectionMode) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onAssignCategory?.invoke(expense)
+                            }
+                        },
+                        onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onAssignCategory?.invoke(expense)
-                        }
-                    },
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        if (onEnterSelectionMode != null) {
-                            onEnterSelectionMode()
-                        } else {
-                            showDeleteConfirmDialog = true
-                        }
-                    }
-                ),
-            shape = itemShape,
-            colors = CardDefaults.cardColors(
-                containerColor = selectionColor
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            border = if (inGroupedSheet) {
-                null
-            } else {
-                androidx.compose.foundation.BorderStroke(
-                    width = if (isSelected) 1.5.dp else 1.dp,
-                    color = if (isSelected) com.example.ui.theme.SavioAccentText else GlassCardBorder
-                )
-            }
-        ) {
-            // Split Ticket Item Design: Upper wide merchant/amount zone + Lower tinted metadata footer
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    if (isSelectionMode) {
-                        androidx.compose.material3.Checkbox(
-                            checked = isSelected,
-                            onCheckedChange = { onToggleSelect?.invoke() },
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                    }
-
-                    // Left: Full-width merchant/payee + status badge + timestamp
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = expense.merchantOrRecipient,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    lineHeight = 19.sp,
-                                    textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
-                                ),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                color = if (isIgnored) SavioBlacklistMuted else SavioSlateDark,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-
-                            if (isExcludedUi) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = SavioBlacklistBg,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, SavioBlacklistRed.copy(alpha = 0.4f))
-                                ) {
-                                    Text(
-                                        text = "Excluded",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 9.5.sp
-                                        ),
-                                        color = SavioBlacklistRed,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            } else if (isBlacklisted) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = SavioBlacklistBg,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, SavioBlacklistRed.copy(alpha = 0.4f))
-                                ) {
-                                    Text(
-                                        text = "Blacklisted",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 9.5.sp
-                                        ),
-                                        color = SavioBlacklistRed,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            } else if (expense.isFullyRefunded) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = SavioEmeraldContainer,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, SavioEmeraldBorder)
-                                ) {
-                                    Text(
-                                        text = "Reversed",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.sp
-                                        ),
-                                        color = com.example.ui.theme.SavioAccentText,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            } else if (expense.type == ExpenseType.SELF || expense.type == ExpenseType.CREDIT_CARD) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = typeBg
-                                ) {
-                                    Text(
-                                        text = if (expense.type == ExpenseType.SELF) "Self" else "CC Bill",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 10.sp
-                                        ),
-                                        color = typeColor,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
+                            if (onEnterSelectionMode != null) {
+                                onEnterSelectionMode()
+                            } else {
+                                showDeleteConfirmDialog = true
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(3.dp))
-
-                        Text(
-                            text = formattedDate,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                            color = SavioSlateMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    // Right: Prominent Tabular Amount & Refund Settlement Note
-                    Column(horizontalAlignment = Alignment.End) {
-                        if (expense.isFullyRefunded) {
-                            Text(
-                                text = formattedAmount,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.5.sp,
-                                    fontFeatureSettings = "tnum",
-                                    textDecoration = TextDecoration.LineThrough
-                                ),
-                                color = SavioSlateMuted
-                            )
-                            Text(
-                                text = "+${effectiveCurrency}${numberFormatter.format(expense.refundedAmount)} Refunded",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.5.sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = com.example.ui.theme.SavioAccentText,
-                                modifier = Modifier.clickable { showRefundSettlementDialog = true }
-                            )
-                        } else if (expense.isPartiallyRefunded) {
-                            Text(
-                                text = "-${effectiveCurrency}${numberFormatter.format(expense.netAmount)}",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 16.sp,
-                                    letterSpacing = (-0.3).sp,
-                                    fontFeatureSettings = "tnum",
-                                    textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
-                                ),
-                                color = if (isIgnored) SavioBlacklistMuted else typeColor
-                            )
-                            Text(
-                                text = "(${effectiveCurrency}${numberFormatter.format(expense.refundedAmount)} refunded)",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 10.5.sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = com.example.ui.theme.SavioAccentText,
-                                modifier = Modifier.clickable { showRefundSettlementDialog = true }
-                            )
-                        } else {
-                            Text(
-                                text = formattedAmount,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 16.sp,
-                                    letterSpacing = (-0.3).sp,
-                                    fontFeatureSettings = "tnum",
-                                    textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
-                                ),
-                                color = if (isIgnored) SavioBlacklistMuted else typeColor
-                            )
-                        }
-                    }
-                }
-
-                // Hairline-separated Metadata Footer Strip
-                androidx.compose.material3.HorizontalDivider(
-                    thickness = 1.dp,
-                    color = GlassCardBorderSubtle
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (isSelected) SavioEmeraldContainer.copy(alpha = 0.7f) else GlassSurfaceTranslucent)
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = expense.accountInfo.ifBlank { "Manual Entry" },
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp
-                        ),
-                        color = SavioSlateBody,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                    ),
+                shape = itemShape,
+                colors = CardDefaults.cardColors(
+                    containerColor = selectionColor
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                border = if (inGroupedSheet) {
+                    null
+                } else {
+                    androidx.compose.foundation.BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) com.example.ui.theme.SavioAccentText else GlassCardBorder
                     )
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
+                }
+            ) {
+                // Split Ticket Item Design: Upper wide merchant/amount zone + Lower tinted metadata footer
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        if (showTransferChip) {
-                            Surface(
-                                shape = RoundedCornerShape(7.dp),
-                                color = SavioTransferIndigoBg,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, SavioTransferIndigoBorder),
-                                modifier = Modifier.clickable { onIdentifyTransfer?.invoke(expense) }
+                        if (isSelectionMode) {
+                            androidx.compose.material3.Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = { onToggleSelect?.invoke() },
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                        }
+
+                        // Left: Full-width merchant/payee + status badge + timestamp
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "Name / Mark Self",
+                                    text = expense.merchantOrRecipient,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        lineHeight = 19.sp,
+                                        textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
+                                    ),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (isIgnored) SavioBlacklistMuted else SavioSlateDark,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+
+                                if (isExcludedUi) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = SavioBlacklistBg,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, SavioBlacklistRed.copy(alpha = 0.4f))
+                                    ) {
+                                        Text(
+                                            text = "Excluded",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 9.5.sp
+                                            ),
+                                            color = SavioBlacklistRed,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                } else if (isBlacklisted) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = SavioBlacklistBg,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, SavioBlacklistRed.copy(alpha = 0.4f))
+                                    ) {
+                                        Text(
+                                            text = "Blacklisted",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 9.5.sp
+                                            ),
+                                            color = SavioBlacklistRed,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                } else if (expense.isFullyRefunded) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = SavioEmeraldContainer,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, SavioEmeraldBorder)
+                                    ) {
+                                        Text(
+                                            text = "Reversed",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp
+                                            ),
+                                            color = com.example.ui.theme.SavioAccentText,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                } else if (expense.type == ExpenseType.SELF || expense.type == ExpenseType.CREDIT_CARD) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = typeBg
+                                    ) {
+                                        Text(
+                                            text = if (expense.type == ExpenseType.SELF) "Self" else "CC Bill",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 10.sp
+                                            ),
+                                            color = typeColor,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(3.dp))
+
+                            Text(
+                                text = formattedDate,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                color = SavioSlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        // Right: Prominent Tabular Amount & Refund Settlement Note
+                        Column(horizontalAlignment = Alignment.End) {
+                            if (expense.isFullyRefunded) {
+                                Text(
+                                    text = formattedAmount,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.5.sp,
+                                        fontFeatureSettings = "tnum",
+                                        textDecoration = TextDecoration.LineThrough
+                                    ),
+                                    color = SavioSlateMuted
+                                )
+                                Text(
+                                    text = "+${effectiveCurrency}${numberFormatter.format(expense.refundedAmount)} Refunded",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp
+                                        fontSize = 10.5.sp,
+                                        fontFeatureSettings = "tnum"
                                     ),
-                                    color = SavioTransferIndigo,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    color = com.example.ui.theme.SavioAccentText,
+                                    modifier = Modifier.clickable { showRefundSettlementDialog = true }
+                                )
+                            } else if (expense.isPartiallyRefunded) {
+                                Text(
+                                    text = "-${effectiveCurrency}${numberFormatter.format(expense.netAmount)}",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.sp,
+                                        letterSpacing = (-0.3).sp,
+                                        fontFeatureSettings = "tnum",
+                                        textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
+                                    ),
+                                    color = if (isIgnored) SavioBlacklistMuted else typeColor
+                                )
+                                Text(
+                                    text = "(${effectiveCurrency}${numberFormatter.format(expense.refundedAmount)} refunded)",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.5.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = com.example.ui.theme.SavioAccentText,
+                                    modifier = Modifier.clickable { showRefundSettlementDialog = true }
+                                )
+                            } else {
+                                Text(
+                                    text = formattedAmount,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.sp,
+                                        letterSpacing = (-0.3).sp,
+                                        fontFeatureSettings = "tnum",
+                                        textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
+                                    ),
+                                    color = if (isIgnored) SavioBlacklistMuted else typeColor
                                 )
                             }
                         }
+                    }
 
-                        if (isRecurringUi) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = SavioTransferIndigoBg,
-                                modifier = Modifier.clickable {
-                                    val nextRecurring = !isRecurringUi
-                                    isRecurringUi = nextRecurring
-                                    onToggleRecurring?.invoke(expense.id, nextRecurring)
-                                }
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    // Hairline-separated Metadata Footer Strip
+                    androidx.compose.material3.HorizontalDivider(
+                        thickness = 1.dp,
+                        color = GlassCardBorderSubtle
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (isSelected) SavioEmeraldContainer.copy(alpha = 0.7f) else GlassSurfaceTranslucent)
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = expense.accountInfo.ifBlank { "Manual Entry" },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp
+                            ),
+                            color = SavioSlateBody,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            if (showTransferChip) {
+                                Surface(
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = SavioTransferIndigoBg,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, SavioTransferIndigoBorder),
+                                    modifier = Modifier.clickable { onIdentifyTransfer?.invoke(expense) }
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.EventRepeat,
-                                        contentDescription = "Bill",
-                                        tint = SavioTransferIndigo,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text(
-                                        text = "Bill",
+                                        text = "Name / Mark Self",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 10.sp
                                         ),
                                         color = SavioTransferIndigo,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
                             }
-                        }
 
-                        Text(
-                            text = expense.category,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (isUncategorized) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 11.5.sp
-                            ),
-                            color = if (isUncategorized) SavioSpendRose else SavioSlateMuted,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onAssignCategory?.invoke(expense) }
-                                .padding(horizontal = 3.dp, vertical = 1.dp)
-                        )
+                            if (isRecurringUi) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = SavioTransferIndigoBg,
+                                    modifier = Modifier.clickable {
+                                        val nextRecurring = !isRecurringUi
+                                        isRecurringUi = nextRecurring
+                                        onToggleRecurring?.invoke(expense.id, nextRecurring)
+                                    }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.EventRepeat,
+                                            contentDescription = "Bill",
+                                            tint = SavioTransferIndigo,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = "Bill",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp
+                                            ),
+                                            color = SavioTransferIndigo,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = expense.category,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isUncategorized) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 11.5.sp
+                                ),
+                                color = if (isUncategorized) SavioSpendRose else SavioSlateMuted,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onAssignCategory?.invoke(expense) }
+                                    .padding(horizontal = 3.dp, vertical = 1.dp)
+                            )
+                        }
                     }
                 }
             }

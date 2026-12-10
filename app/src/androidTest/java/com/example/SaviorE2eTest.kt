@@ -1,5 +1,7 @@
 package com.example
 
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -140,6 +142,120 @@ class SaviorE2eTest {
     }
 
     @Test
+    fun renamingVisibleTransactionRedrawsWithoutClosingDetailsOrScrolling() {
+        val initial = ExpenseEntity(id = 98765L, amount = 620.0, merchantOrRecipient = "Blinkit")
+        val expense = androidx.compose.runtime.mutableStateOf(initial)
+        val dark = androidx.compose.runtime.mutableStateOf(false)
+        var lazyItemCreations = 0
+        composeRule.setContent {
+            MyApplicationTheme(darkTheme = dark.value) {
+                androidx.compose.foundation.lazy.LazyColumn {
+                    item(key = initial.id) {
+                        androidx.compose.runtime.remember { lazyItemCreations++ }
+                        com.example.ui.components.LedgerGroupedRow(isFirstInGroup = true, isLastInGroup = true) {
+                            TransactionItemCard(
+                                expense = expense.value,
+                                currency = "₹",
+                                actions = TransactionCardActions(onEditMerchant = { id, name ->
+                                    check(id == initial.id)
+                                    expense.value = expense.value.copy(merchantOrRecipient = name)
+                                }),
+                                inGroupedSheet = true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val card = composeRule.onNodeWithTag("expense_card_98765")
+        listOf("Local Grocer", "Corner Store").forEachIndexed { index, name ->
+            composeRule.runOnIdle { dark.value = index == 1 }
+            val previous = expense.value.merchantOrRecipient
+            val before = card.captureToImage().toPixelMap()
+            card.performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                composeRule.onAllNodesWithTag("detail_rename_merchant").fetchSemanticsNodes().isNotEmpty()
+            }
+            val rename = composeRule.onNodeWithTag("detail_rename_merchant")
+            rename.performScrollTo().performClick()
+            composeRule.onNodeWithText("Merchant Name").performTextReplacement(name)
+            composeRule.onNodeWithText("Save").performClick()
+            rename.assertExists()
+
+            composeRule.onNodeWithContentDescription("Close").performScrollTo().performClick()
+            composeRule.onNodeWithText(previous).assertDoesNotExist()
+            composeRule.onNodeWithText(name).assertIsDisplayed()
+            val after = card.captureToImage().toPixelMap()
+            assertEquals(before.width, after.width)
+            assertEquals(before.height, after.height)
+            assertTrue((0 until before.height).any { y ->
+                (0 until before.width).any { x -> before[x, y] != after[x, y] }
+            })
+        }
+        composeRule.runOnIdle { assertEquals(1, lazyItemCreations) }
+    }
+
+    @Test
+    fun transactionSwipesSettleAfterTheTransactionUpdatesWithoutScrolling() {
+        val original = ExpenseEntity(id = 43210L, amount = 620.0, merchantOrRecipient = "Blinkit")
+        val expense = androidx.compose.runtime.mutableStateOf(original)
+        val dark = androidx.compose.runtime.mutableStateOf(false)
+        var recurringUpdates = 0
+        var exclusionUpdates = 0
+        composeRule.setContent {
+            MyApplicationTheme(darkTheme = dark.value) {
+                androidx.compose.foundation.lazy.LazyColumn {
+                    item(key = original.id) {
+                        TransactionItemCard(
+                            expense = expense.value,
+                            currency = "₹",
+                            actions = TransactionCardActions(
+                                onToggleRecurring = { id, recurring ->
+                                    check(id == original.id)
+                                    recurringUpdates++
+                                    expense.value = expense.value.copy(isRecurring = recurring)
+                                },
+                                onToggleExclude = { id, excluded ->
+                                    check(id == original.id)
+                                    exclusionUpdates++
+                                    expense.value = expense.value.copy(isExcluded = excluded)
+                                }
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        val card = composeRule.onNodeWithTag("expense_card_43210")
+        repeat(2) { theme ->
+            composeRule.runOnIdle { dark.value = theme == 1 }
+            val initial = card.captureToImage().toPixelMap()
+            card.performTouchInput { swipeRight() }
+            composeRule.runOnIdle { assertTrue(expense.value.isRecurring) }
+            composeRule.onNodeWithText("Unmark Recurring").assertDoesNotExist()
+            card.performTouchInput { swipeRight() }
+            composeRule.runOnIdle { assertFalse(expense.value.isRecurring) }
+
+            card.performTouchInput { swipeLeft() }
+            composeRule.runOnIdle { assertTrue(expense.value.isExcluded) }
+            composeRule.onNodeWithText("Include in Spend").assertDoesNotExist()
+            card.performTouchInput { swipeLeft() }
+            composeRule.runOnIdle {
+                assertFalse(expense.value.isExcluded)
+                assertEquals((theme + 1) * 2, recurringUpdates)
+                assertEquals((theme + 1) * 2, exclusionUpdates)
+            }
+            val settled = card.captureToImage().toPixelMap()
+            assertEquals(initial.width, settled.width)
+            assertEquals(initial.height, settled.height)
+            // The center and both exposed edges must be back in their original positions.
+            for (x in listOf(initial.width / 8, initial.width / 2, initial.width * 7 / 8)) {
+                for (y in 0 until initial.height) assertEquals(initial[x, y], settled[x, y])
+            }
+        }
+    }
+
+    @Test
     fun duplicateSpendResolutionSheet_keepsSelectedAndDeletesOthers() {
         val tx1 = ExpenseEntity(
             id = 101L,
@@ -264,6 +380,11 @@ class SaviorE2eTest {
 
         composeRule.onNodeWithTag("recurring_commitments_sheet").assertIsDisplayed()
         composeRule.onNodeWithText("Reconcile").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag("reconcile_bill_sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        val aliasRule = composeRule.onNodeWithText("Save alias rule for future months")
+        aliasRule.assertIsOn().performClick().assertIsOff().performClick().assertIsOn()
         composeRule.onNodeWithText("BILLDESK NETFLIX").performClick()
 
         assertEquals("Netflix", reconciledMerchant)

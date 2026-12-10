@@ -12,6 +12,7 @@ Historical optimization and sanitization logs (114 KB) are archived in [docs/OPT
 - Architecture codemaps: [docs/CODEMAPS/architecture.md](docs/CODEMAPS/architecture.md), [ui.md](docs/CODEMAPS/ui.md), [data.md](docs/CODEMAPS/data.md), [dependencies.md](docs/CODEMAPS/dependencies.md).
 - Entry and navigation: `app/src/main/java/com/example/MainActivity.kt`, `InternalNotificationRouterActivity.kt`, `app/src/main/java/com/example/ui/components/SavioFloatingBottomBar.kt`.
 - Ledger and modals: `TransactionItemCard.kt`, `TransactionDetailSheet.kt`, `RefundSettlementDialog.kt`, `AssignCategoryDialog.kt`, `MerchantDetailSheet.kt`, `InstrumentEditorSheet.kt`, `ManualAddExpenseDialog.kt`, `TestSmsBottomSheet.kt`.
+- Shared interactions: `SavioModalBottomSheet.kt` (drag distance), `AssignCategoryDialog.kt` (`CategoryPills`), and `PermissionsBanner.kt` (Scan Inbox and Reset & Rescan).
 - Analytics: `CalendarAnalyticsTab.kt`, `AnalyticsBarGraphs.kt`, `SpendBreakupPieChartCard.kt`, `DailyBurnDownChart.kt`, `InstrumentLiquidityCard.kt`.
 - Settings: `SettingsScreen.kt`, `SettingsActionSheets.kt` (Status Cockpit, Grouped Ledger Index, 9 Action-Sheet sub-sheets including Help & FAQ).
 - Notifications: `service/SpendAlertManager.kt`, `service/LiveExpenditureNotificationService.kt`, `service/WeeklySpendDigestWorker.kt`, `receiver/CategoryActionReceiver.kt`.
@@ -23,7 +24,7 @@ Historical optimization and sanitization logs (114 KB) are archived in [docs/OPT
 
 # Unit + Lint + Instrumented E2E + Debug APK
 ANDROID_HOME="$HOME/Library/Android/sdk" JAVA_HOME="/opt/homebrew/opt/openjdk@21" \
-  bash ./gradlew testDebugUnitTest lintDebug connectedDebugAndroidTest assembleDebug
+  bash ./gradlew testDebugUnitTest verifyRoborazziDebug lintDebug connectedDebugAndroidTest assembleDebug
 
 # Local pre-commit guardrails (Zero-Hex, Zero-Emoji, Markdown links)
 bash .githooks/pre-commit

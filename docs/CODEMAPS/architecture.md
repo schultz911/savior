@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-10 | Files scanned: 78 | Token estimate: ~780.0 -->
+<!-- Generated: 2026-12-10 | Files scanned: 79 | Token estimate: ~770 -->
 # Architecture Codemap
 
 Single-module local-first Android app (`app/`, API 24-36, Jetpack Compose, Room DB v11, v3.1.5 / `versionCode = 47`).
@@ -14,7 +14,7 @@ SMS Broadcast (SmsReceiver -> IncomingSmsWorker) / Inbox Sync (SmsCatchUpWorker 
        Offline fallback: SmsParser + MerchantRuleDao + remembered category (<1 ms offline)
        Guards: isValidAiAmount (token-grounded) + local refund corroboration and fallback
   -> ExpenseRepository -> Room (AppDatabase v11)
-  -> ExpenseViewModel (synchronous filterExpensesSync + Dispatchers.Default aggregations) -> Compose UI
+  -> ExpenseViewModel (blacklist-aware ledger filters + Dispatchers.Default aggregations) -> Compose UI
   -> SpendAlertManager / LiveExpenditureNotificationService / WeeklySpendDigestWorker
 ```
 
@@ -28,7 +28,7 @@ SMS Broadcast (SmsReceiver -> IncomingSmsWorker) / Inbox Sync (SmsCatchUpWorker 
 - `CategoryActionReceiver.kt` (`exported=false`): Handles 1-tap notification category actions and saves merchant rules.
 - `LiveExpenditureNotificationService.kt` (`exported=false`): Renders the ongoing Live HUD via `NotificationRefreshWorker`.
 
-Reset & Rescan reads the selected month again and stages parsed messages before replacing that month in one database transaction. An empty rebuild that would erase rows requires confirmation. A completed rebuild supersedes earlier deletions for that month.
+The Scan Inbox hold opens confirmation on completion. Once confirmed, Reset & Rescan stages parsed messages before replacing the selected month in one database transaction. An empty rebuild that would erase rows requires a second confirmation. A completed rebuild supersedes earlier deletions for that month.
 
 ## Core Engines
 

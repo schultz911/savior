@@ -1,5 +1,16 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.ui.semantics.Role
+import com.example.ui.theme.GlassSurfaceTranslucent
+import com.example.ui.theme.SavioAccentText
+import com.example.ui.theme.SavioCardShape
+import com.example.ui.theme.SavioEmerald
+import com.example.ui.theme.SavioOnAccent
+import com.example.ui.theme.SavioSheetShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -384,105 +395,160 @@ fun RecurringCommitmentsSheet(
         var saveAliasRule by remember(targetBill.id) { androidx.compose.runtime.mutableStateOf(true) }
         val txDateFmt = remember { SimpleDateFormat("dd MMM", Locale.US) }
 
-        androidx.compose.material3.AlertDialog(
+        SavioModalBottomSheet(
             onDismissRequest = { reconcilingBill = null },
-            title = {
-                Text(
-                    text = "Reconcile '${targetBill.merchant}'",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Pick a transaction from this month to match this recurring bill ($currency${numberFormatter.format(targetBill.expectedAmount)}):",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SavioSlateMuted
-                    )
+            shape = SavioSheetShape,
+            containerColor = GlassCardBg,
+            tonalElevation = 0.dp,
+            modifier = Modifier.navigationBarsPadding().testTag("reconcile_bill_sheet")
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { saveAliasRule = !saveAliasRule }
-                            .padding(vertical = 2.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        androidx.compose.material3.Checkbox(
-                            checked = saveAliasRule,
-                            onCheckedChange = { saveAliasRule = it }
-                        )
-                        Text(
-                            text = "Save alias rule for future months",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SavioSlateDark
-                        )
+                        Box(
+                            modifier = Modifier.size(42.dp).clip(CircleShape).background(SavioEmeraldContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.EventRepeat, contentDescription = null, tint = SavioAccentText)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Reconcile bill",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = SavioSlateDark
+                            )
+                            Text(
+                                "Choose a transaction from this month.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SavioSlateMuted
+                            )
+                        }
+                        IconButton(onClick = { reconcilingBill = null }) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = SavioSlateMuted)
+                        }
                     }
-                    if (candidates.isEmpty()) {
+                }
+                item {
+                    Surface(
+                        shape = SavioCardShape,
+                        color = SavioEmeraldContainer,
+                        border = BorderStroke(1.dp, SavioEmeraldBorder)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                targetBill.merchant,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = SavioSlateDark
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                "$currency${numberFormatter.format(targetBill.expectedAmount)}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = SavioAccentText
+                            )
+                        }
+                    }
+                }
+                if (candidates.isEmpty()) {
+                    item {
                         Text(
-                            text = "No unmatched transactions found for this month.",
+                            "No unmatched transactions found for this month.",
                             style = MaterialTheme.typography.bodySmall,
                             color = SavioSlateMuted,
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(260.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                    }
+                } else {
+                    item {
+                        Surface(
+                            shape = SavioCardShape,
+                            color = GlassSurfaceTranslucent,
+                            border = BorderStroke(1.dp, GlassCardBorder),
+                            modifier = Modifier.fillMaxWidth().clip(SavioCardShape).toggleable(
+                                value = saveAliasRule,
+                                role = Role.Checkbox,
+                                onValueChange = { saveAliasRule = it }
+                            )
                         ) {
-                            items(candidates, key = { it.id }) { tx ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = GlassCardBg,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            onReconcileBill?.invoke(targetBill, tx, saveAliasRule)
-                                            reconcilingBill = null
-                                        }
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = tx.merchantOrRecipient,
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = SavioSlateDark,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "${txDateFmt.format(Date(tx.timestamp))} • ${tx.category}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = SavioSlateMuted
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "$currency${numberFormatter.format(tx.netAmount)}",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
-                                            color = SavioSlateDark
-                                        )
-                                    }
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = saveAliasRule,
+                                    onCheckedChange = null,
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = SavioEmerald,
+                                        checkmarkColor = SavioOnAccent,
+                                        uncheckedColor = SavioSlateMuted
+                                    )
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "Save alias rule for future months",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = SavioSlateDark
+                                )
+                            }
+                        }
+                    }
+                    items(candidates, key = { it.id }) { tx ->
+                        Surface(
+                            onClick = {
+                                onReconcileBill?.invoke(targetBill, tx, saveAliasRule)
+                                reconcilingBill = null
+                            },
+                            shape = SavioCardShape,
+                            color = GlassCardBg,
+                            border = BorderStroke(1.dp, GlassCardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        tx.merchantOrRecipient,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SavioSlateDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${txDateFmt.format(Date(tx.timestamp))} • ${tx.category}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SavioSlateMuted
+                                    )
                                 }
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    "$currency${numberFormatter.format(tx.netAmount)}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SavioSlateDark
+                                )
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {},
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { reconcilingBill = null }) {
-                    Text("Cancel", color = SavioSlateMuted)
-                }
             }
-        )
+        }
     }
 }
 

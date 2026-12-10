@@ -1,6 +1,8 @@
 # Record non-spend movements in the ledger while excluding them from Net Spend
 
-Credit card bill payments, self transfers, blacklisted merchants, and paired refund rows are persisted alongside countable spends in the primary Room ledger, but excluded from `Net Spend` and budget pacing by a single shared calculation layer (`SpendLedger`).
+Credit card bill payments, self transfers, blacklisted merchant transactions, and paired refund rows stay in Room. `SpendLedger` excludes them from `Net Spend` and budget pacing.
+
+Since 3.1.5, the Dashboard, search, and Analytics also hide transactions for blacklisted merchants. Settings lists the merchant names. Removing a merchant from the blacklist restores its transaction rows because the records remain in Room.
 
 ## Considered Options
 

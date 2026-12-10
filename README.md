@@ -10,7 +10,7 @@ Local-first SMS expense tracker for Android.
 [![Room](https://img.shields.io/badge/Room_DB-v11_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Tests](https://img.shields.io/badge/Tests-163_Unit_+_26_E2E_Passed-brightgreen)](#building-and-testing)
+[![Android CI & Guardrails](https://github.com/schultz911/savior/actions/workflows/ci.yml/badge.svg?branch=main)](#building-and-testing)
 
 [Features](#features) |
 [Architecture](#architecture) |
@@ -39,7 +39,7 @@ Categorization runs in three tiers: optional OpenRouter classification with your
 - Detects transfers to unlabeled accounts or VPAs, lets you name the recipient or mark it as `Self`, and saves a directional rule for future messages.
 - Supports bulk selection and deletion from the pinned action bar. Enter selection with a long press or **Select** in the Transactions header.
 - The **+** menu offers **Add Transaction** and **Parse SMS**. The SMS workflow opens a review form before saving.
-- Long-press **Scan Inbox** to rebuild the selected month from eligible SMS, including previously processed messages. The rebuild replaces that month’s transactions, including manual entries. If no transactions can be imported, clearing the month requires a second confirmation.
+- Hold **Scan Inbox** until the confirmation opens. **Reset & Rescan** rebuilds the selected month from eligible SMS, including previously processed messages. The rebuild replaces that month’s transactions, including manual entries. If no transactions can be imported, clearing the month requires a second confirmation.
 - `WorkManager` inbox catch-up (`SmsCatchUpWorker`) imports historical SMS messages off the main thread without triggering notification floods.
 
 ### Hybrid AI categorization
@@ -60,7 +60,8 @@ Categorization runs in three tiers: optional OpenRouter classification with your
 - Spend breakup donut chart with category slices, totals, percentages, and inline category budget limits.
 - Daily burndown velocity chart comparing cumulative spend against an ideal budget slope, with month-end extrapolation.
 - Month-by-month calendar ledger with integer-arithmetic month-over-month deltas.
-- 12-month diverging salary vs. spend bar graph with year switching and blacklist filtering.
+- 12-month diverging salary vs. spend bar graph with year switching.
+- Blacklisting a merchant hides its transactions from the Dashboard, search, and Analytics and excludes them from Net Spend. Remove the merchant from **Settings > Blacklisted Merchants** to see its transactions again.
 - Merchant detail sheet showing transaction history, frequency, recurring status, and custom category rules.
 
 ### Spend radar and notifications
@@ -84,6 +85,7 @@ All notifications use an icon-free Ledger Ticker layout: no right-side large ico
 - Light (Banknote Forest Split) and Dark (Deep Forest-Charcoal) themes selectable under Settings > Appearance (`System`, `Light`, `Dark`), with WCAG 2.2 AA contrast and reduced-motion fallbacks.
 - Adaptive layouts across phones and tablets: floating bottom bar on phones, `NavigationRail` and width-capped content on `>=600dp` screens, and side-by-side burndown and category charts on `>=768dp` tablets.
 - Nine Settings action sheets covering security, AI classifier, income and category limits, recurring rules, exports, and an in-app Help & FAQ guide.
+- Drag a bottom sheet down about one-third of the screen to close it. Drag a shorter sheet nearly its full height. **Assign Category** and **Edit Merchant Name** use the same compact category pills.
 
 ### Privacy, security, and exports
 
@@ -203,8 +205,8 @@ savior/
 │   │   │   │   │   └── theme/             # Color.kt (Light/Dark LocalSavioColors), Type.kt, Theme.kt
 │   │   │   │   └── util/                  # Backup vaults, Excel export, Formatters, InputValidation, InstrumentResolver
 │   │   │   └── res/                       # Fonts (Host Grotesk), drawables, mipmaps, themes
-│   │   ├── test/                          # 163 unit, Robolectric, and Roborazzi tests
-│   │   └── androidTest/                   # 26 Compose instrumented E2E tests
+│   │   ├── test/                          # JVM, Robolectric, and Roborazzi tests
+│   │   └── androidTest/                   # Android and Compose instrumented tests
 │   └── build.gradle.kts                   # App module build config (v3.1.5 / versionCode 47)
 ├── docs/
 │   ├── CODEMAPS/                          # Token-lean architecture, UI, data, dependency maps
@@ -240,10 +242,10 @@ cd savior
 
 <!-- AUTO-GENERATED: env-vars -->
 | Variable | Required | Description | Example |
-| :--- | :--- | :--- | :--- |
-| `KEYSTORE_PATH` | No | Explicit path to the release upload keystore. Requires both signing passwords. | `/path/to/upload-key.jks` |
-| `STORE_PASSWORD` | No | Release keystore password when signing with a custom release keystore. | `your-store-password` |
-| `KEY_PASSWORD` | No | Release key alias (`upload`) password when signing with a custom release keystore. | `your-key-password` |
+| --- | --- | --- | --- |
+| `KEYSTORE_PATH` | For a locally signed release | Absolute path to the release upload keystore. | `/absolute/path/to/my-upload-key.jks` |
+| `STORE_PASSWORD` | When `KEYSTORE_PATH` is set | Password for the release upload keystore. | `your-keystore-password` |
+| `KEY_PASSWORD` | When `KEYSTORE_PATH` is set | Password for the `upload` key alias. | `your-upload-key-password` |
 <!-- END AUTO-GENERATED: env-vars -->
 
 To create a local signing configuration, copy the template, fill in the values, and export them from your shell before running Gradle.
@@ -257,13 +259,14 @@ OpenRouter API keys can be entered directly inside the app under Settings > AI C
 ## Building and testing
 
 <!-- AUTO-GENERATED: commands -->
-| Command | Description |
-| :--- | :--- |
-| `./gradlew assembleDebug` | Build debug APK (`app/build/outputs/apk/debug/app-debug.apk`). |
-| `./gradlew assembleRelease` | Build a minified, resource-shrunk APK in `app/build/outputs/apk/release/`. Defaults to unsigned. |
-| `./gradlew testDebugUnitTest` | Run unit and Robolectric tests. |
-| `./gradlew connectedDebugAndroidTest` | Run instrumented tests on a connected device or emulator. |
-| `./gradlew verifyRoborazziDebug` | Check Roborazzi Compose screenshot regressions. |
+| Command | Purpose |
+| --- | --- |
+| `./gradlew testDebugUnitTest` | Run JVM and Robolectric tests in `app/src/test/`. |
+| `./gradlew verifyRoborazziDebug` | Compare Compose screenshot baselines. |
+| `./gradlew lintDebug` | Run Android Lint. |
+| `./gradlew assembleDebug` | Build the debug APK in `app/build/outputs/apk/debug/`. |
+| `./gradlew assembleRelease` | Build the optimized release APK in `app/build/outputs/apk/release/`. Defaults to unsigned without signing configuration. |
+| `./gradlew connectedDebugAndroidTest` | Run instrumented tests in `app/src/androidTest/` on a device or emulator. |
 <!-- END AUTO-GENERATED: commands -->
 
 On Windows PowerShell, replace `./gradlew` with `.\gradlew.bat`.

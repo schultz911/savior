@@ -1,34 +1,39 @@
 Codemap refresh: 2026-12-10
-Previous scan baseline: fd31d94
+Source scanned: 6a9026a (Savior 3.1.5)
+Previous codemap source baseline: c59cd83
+Scan scope: 79 tracked Kotlin app sources, plus the Room schema, Gradle configuration, and CI workflows.
 
-Changed lines, counting a replacement once:
-- architecture.md: 15%
-- data.md: 17%
-- dependencies.md: 7%
-- ui.md: 13%
+Codemap changes from HEAD, counting a replacement once:
+- architecture.md: 8%
+- data.md: 7%
+- dependencies.md: 13%
+- ui.md: 22%
 
 Source changes since the previous scan (A added, M modified, D removed):
-A	app/schemas/com.example.data.AppDatabase/11.json
+M	app/build.gradle.kts
+A	app/src/androidTest/java/com/example/LedgerInteractionsTest.kt
 M	app/src/main/java/com/example/MainActivity.kt
-M	app/src/main/java/com/example/SpendTrackerApplication.kt
-M	app/src/main/java/com/example/data/AppDatabase.kt
-M	app/src/main/java/com/example/data/ExpenseDao.kt
-M	app/src/main/java/com/example/data/ExpenseRepository.kt
-A	app/src/main/java/com/example/data/LedgerDeletion.kt
-A	app/src/main/java/com/example/data/MerchantRenameRule.kt
-A	app/src/main/java/com/example/receiver/IncomingSmsWorker.kt
-M	app/src/main/java/com/example/receiver/SmsReceiver.kt
-M	app/src/main/java/com/example/service/ExpenseProcessingHelper.kt
-M	app/src/main/java/com/example/sms/SmsParser.kt
 M	app/src/main/java/com/example/ui/ExpenseViewModel.kt
+M	app/src/main/java/com/example/ui/components/AssignCategoryDialog.kt
 M	app/src/main/java/com/example/ui/components/CalendarAnalyticsTab.kt
+M	app/src/main/java/com/example/ui/components/DuplicateSpendResolutionSheet.kt
+M	app/src/main/java/com/example/ui/components/InstrumentEditorSheet.kt
+M	app/src/main/java/com/example/ui/components/ManualAddExpenseDialog.kt
 M	app/src/main/java/com/example/ui/components/ManualSmsSheet.kt
-A	app/src/main/java/com/example/ui/components/SavioPicker.kt
+M	app/src/main/java/com/example/ui/components/MerchantDetailSheet.kt
+M	app/src/main/java/com/example/ui/components/PermissionsBanner.kt
+M	app/src/main/java/com/example/ui/components/RecurringCommitmentsSheet.kt
+M	app/src/main/java/com/example/ui/components/RefundSettlementDialog.kt
+A	app/src/main/java/com/example/ui/components/SavioModalBottomSheet.kt
 M	app/src/main/java/com/example/ui/components/SettingsActionSheets.kt
+M	app/src/main/java/com/example/ui/components/TestSmsBottomSheet.kt
 M	app/src/main/java/com/example/ui/components/TransactionDetailSheet.kt
-M	app/src/main/java/com/example/ui/components/TransactionItemCard.kt
-M	app/src/main/java/com/example/util/DatabaseBackupHelper.kt
+M	app/src/main/java/com/example/ui/components/UnknownTransferSheet.kt
+M	app/src/test/java/com/example/LedgerInstrumentAndBackupTest.kt
+M	app/src/test/java/com/example/ProductionAuditFixesTest.kt
+M	gradle/libs.versions.toml
 
-Architecture changes: WorkManager SMS intake, Room v11 deletion history, restore preview, shared picker, and selection redraw.
-Dependencies: no additions or removals.
-Staleness: no tracked documentation exceeds 90 days.
+Architecture changes: hold-complete reset confirmation, shared category pills, distance-based sheet dismissal, and reversible blacklist visibility.
+Dependencies: Compose BOM 2025.02.00 to 2025.09.01. Material 3 1.4.0 provides the shared sheet thresholds.
+Working tree: uncommitted transaction-card, reconciliation, and instrumentation drafts were excluded from the scan.
+Staleness: no tracked Markdown files are 90 days old.

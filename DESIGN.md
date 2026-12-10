@@ -208,5 +208,11 @@ Don't:
 Map: app/src/main/java/com/example/ui/theme/Color.kt
 Map: app/src/main/java/com/example/ui/theme/Type.kt
 Map: app/src/main/java/com/example/ui/theme/Theme.kt
+
+## Sheet and hold gestures
+
+- Use `SavioModalBottomSheet` for bottom sheets. Dismiss after a downward drag of roughly one-third of the screen, capped at 90% of the sheet height for shorter sheets. Swipe speed alone never dismisses a sheet.
+- Use `CategoryPills` for compact category selection in **Assign Category** and in the matching rule in **Edit Merchant Name**.
+- Open the **Reset & Rescan** confirmation when the **Scan Inbox** hold completes. The rebuild starts after confirmation.
 Map: AUDIT.md
 Full: .impeccable/design-full.md (read a section when you need its detail)

@@ -1,17 +1,17 @@
-<!-- Generated: 2026-12-10 | Files scanned: 78 | Token estimate: ~490.0 -->
+<!-- Generated: 2026-12-10 | Files scanned: 79 | Token estimate: ~480 -->
 # Dependencies and Build Codemap
 
 Source of truth: `gradle/libs.versions.toml`, `app/build.gradle.kts`, `.github/workflows/`.
 
 ## Toolchain and SDK
 
-- Android Gradle Plugin: `9.1.1` | Kotlin: `2.2.10` | KSP: `2.3.5` | JDK: `21` (Java `11` bytecode)
-- `compileSdk = 36` (Android 16) | `minSdk = 24` (Android 7.0) | `targetSdk = 36`
+- Android Gradle Plugin: `9.1.1` | Kotlin Compose plugin: `2.2.10` | KSP: `2.3.5` | JDK: `21` (Java `11` bytecode)
+- `compileSdk`: 36.1 | `minSdk = 24` (Android 7.0) | `targetSdk = 36` (Android 16)
 - `applicationId = "com.aistudio.spendtracker.spndtr"` | `versionCode = 47` | `versionName = "3.1.5"`
 
 ## Runtime Libraries
 
-- **UI**: `androidx.compose:compose-bom:2025.09.01` (Material 3, UI, Icons), `activity-compose:1.10.1`, `lifecycle-*:2.8.7`
+- **UI**: Compose BOM `2025.09.01` (Material 3 `1.4.0` provides `SheetState` distance and velocity thresholds), `activity-compose:1.10.1`, `lifecycle-*:2.8.7`
 - **Persistence & Background**: `room-runtime` / `room-ktx` / `room-compiler:2.7.0`, `work-runtime-ktx:2.10.0`
 - **Security**: `androidx.biometric:1.1.0`, `fragment-ktx:1.8.6`
 - **Optional Cloud AI (Tier 3)**: `retrofit:2.12.0`, `converter-moshi:2.12.0`, `moshi-kotlin:1.15.2`, `okhttp:4.12.0`, `logging-interceptor:4.12.0` (disabled in release)

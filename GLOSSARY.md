@@ -57,7 +57,7 @@ The spending bucket assigned to a **Transaction** (such as Food & Dining, Grocer
 _Avoid_: Tag, Label, Bucket, Group
 
 **Blacklisted Merchant**:
-A **Merchant** whose **Transaction** rows are hidden from the ledger and excluded from **Net Spend** while blacklisted. Removing the merchant from the blacklist restores its rows.
+A **Merchant** whose **Transaction** records stay in the ledger while their rows are hidden and their amounts are excluded from **Net Spend**. Removing the **Merchant** from the blacklist makes those rows visible again.
 _Avoid_: Ignored Merchant, Hidden Merchant, Muted Merchant
 
 **Instrument**:
@@ -110,7 +110,7 @@ _Avoid_: Inbox Sync, Restore
 
 **Ledger Deletion**:
 A recorded removal of a **Transaction** that prevents it from reappearing during **Inbox Sync** or restore. Undo reverses it, and a later **Reset & Rescan** supersedes earlier deletions for that month.
-_Avoid_: Exclusion, Reset
+_Avoid_: Exclusion, Blacklisting, Reset
 
 **Vault**:
 A portable, passphrase-protected encrypted backup file containing the user's full ledger, deletion history, rules, and preferences for manual export or cross-device restore.

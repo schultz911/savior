@@ -30,7 +30,7 @@ Savior (Savio₹) parses transactional SMS messages locally on the user's phone,
 - Launcher and notification assets live at `app/src/main/res/mipmap-*/ic_savio_launcher.png` and `app/src/main/res/drawable/ic_savio_logo.xml`.
 
 ## Evidence on Hand
-- Production Android codebase (`app/src/main/java/com/example/`) with 163 unit tests (`app/src/test/`) and 26 Compose instrumented E2E tests (`app/src/androidTest/`).
+- Savior 3.1.5 passed 177 JVM tests and 31 Android 16 instrumented tests, plus screenshot verification and Android Lint.
 - Project documentation in `README.md`, navigation index in `AGENTS.md`, design system in `DESIGN.md`, and archived optimization log in `docs/OPTIMIZATION_LOG.md`.
 - No user testimonials, external reviews, or benchmark claims are on hand; future copy must not fabricate them.
 
@@ -38,6 +38,7 @@ Savior (Savio₹) parses transactional SMS messages locally on the user's phone,
 - Privacy by architecture: financial data stays on-device by default, and any external call requires explicit user opt-in with their own API key.
 - Deterministic before probabilistic: user rules, aliases, and instrument rules always outrank AI guesses.
 - One source of truth for money: spend totals, refund deductions, blacklist exclusions, and budget pacing stay numerically identical across Dashboard, Analytics, HUD, digests, and alerts.
+- Merchant blacklisting is reversible. It hides matching ledger rows from the Dashboard, search, and Analytics and excludes them from Net Spend. Settings lists the blacklisted merchants and lets users restore their rows.
 - Fast resolution over passive logging: ambiguous events (unknown transfers, unseen instruments, duplicate spends, mismatched recurring bills) offer direct one-tap resolution flows that teach future runs.
 
 ## Accessibility & Inclusion
