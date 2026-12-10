@@ -68,6 +68,10 @@ _Avoid_: Account, Card, Source, Funding Method
 A saved identity for an **Instrument** (bank name, card or account name, last four characters, and matching markers) used to group fragmented SMS references under one **Instrument**.
 _Avoid_: Account Rule, Card Mapping
 
+**Transfer Destination**:
+The receiving party or account on a **Transfer**. When no recipient name is known, the ledger may display the destination account’s masked suffix.
+_Avoid_: Funding Source, Instrument
+
 ### Budgets, Pacing, and Radar
 
 **Monthly Budget**:
@@ -104,8 +108,12 @@ _Avoid_: Reset & Rescan, Restore
 A rebuild of a selected calendar month's **Transaction** records from eligible SMS on the device. The rebuild replaces the existing records for that month, including manually added **Transaction** records.
 _Avoid_: Inbox Sync, Restore
 
+**Ledger Deletion**:
+A recorded removal of a **Transaction** that prevents it from reappearing during **Inbox Sync** or restore. Undo reverses it, and a later **Reset & Rescan** supersedes earlier deletions for that month.
+_Avoid_: Exclusion, Reset
+
 **Vault**:
-A portable, passphrase-protected encrypted backup file containing the user's full ledger, rules, and preferences for manual export or cross-device restore.
+A portable, passphrase-protected encrypted backup file containing the user's full ledger, deletion history, rules, and preferences for manual export or cross-device restore.
 _Avoid_: Backup File, Export Archive
 
 **Local Snapshot**:

@@ -7,7 +7,7 @@ Local-first SMS expense tracker for Android.
 [![Platform](https://img.shields.io/badge/Platform-Android_7.0+_(API_24--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Room](https://img.shields.io/badge/Room_DB-v10_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
+[![Room](https://img.shields.io/badge/Room_DB-v11_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Tests](https://img.shields.io/badge/Tests-163_Unit_+_26_E2E_Passed-brightgreen)](#building-and-testing)
@@ -117,7 +117,7 @@ graph TD
 
     subgraph DataLayer ["3. STORAGE & SECURITY"]
         Rules --> Repo
-        Repo --> RoomDB[(Room SQLite DB v10)]
+        Repo --> RoomDB[(Room SQLite DB v11)]
         Repo --> Prefs[ExpensePreferences]
         RoomDB -. Keystore .- SnapSec[SnapshotSecretStore]
         RoomDB -. Backup/Restore .- Vault[AES-256-GCM Backup Vault]
@@ -159,7 +159,7 @@ Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during bat
 ├─────────────────────────────────────────────────────────────┤
 │   [ Biometric Lock Screen: Fingerprint / Face / PIN ]       │
 ├─────────────────────────────────────────────────────────────┤
-│   Room Database (v10)  │   Device Snapshot Secret            │
+│   Room Database (v11)  │   Device Snapshot Secret            │
 │   (SQLite on Flash)   │   (Android Keystore Hardware Key)   │
 ├───────────────────────┴─────────────────────────────────────┤
 │   Encrypted Vault Export:                                   │
@@ -191,7 +191,7 @@ savior/
 │   │   │   │   ├── InternalNotificationRouterActivity.kt # Non-exported notification trampoline
 │   │   │   │   ├── SpendTrackerApplication.kt # App lifecycle and WorkManager setup
 │   │   │   │   ├── ai/                    # AICore, OpenRouter client/categorizer, session guard
-│   │   │   │   ├── data/                  # Room v10 DB, entities, DAOs, repository, prefs
+│   │   │   │   ├── data/                  # Room v11 DB, entities, DAOs, repository, prefs
 │   │   │   │   ├── engine/                # SpendLedger and RecurringDetectionEngine
 │   │   │   │   ├── receiver/              # BootReceiver, CategoryActionReceiver, SmsReceiver
 │   │   │   │   ├── security/              # AppSecurityManager and SnapshotSecretStore

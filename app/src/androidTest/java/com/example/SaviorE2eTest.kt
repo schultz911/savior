@@ -1,5 +1,8 @@
 package com.example
 
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsOff
@@ -72,10 +75,10 @@ class SaviorE2eTest {
     @Test
     fun transactionSelectionRedrawsWithoutScrollingInBothThemes() {
         val selected = androidx.compose.runtime.mutableStateMapOf<Long, Unit>()
-        val selecting = androidx.compose.runtime.mutableStateOf(true)
+        val selecting = androidx.compose.runtime.mutableStateOf(false)
         val dark = androidx.compose.runtime.mutableStateOf(false)
         val expense = ExpenseEntity(id = 98765L, amount = 620.0, merchantOrRecipient = "Blinkit")
-        var cardCreations = 0
+        var lazyItemCreations = 0
         fun toggle() {
             if (selected.remove(expense.id) == null) selected[expense.id] = Unit
         }
@@ -83,8 +86,8 @@ class SaviorE2eTest {
             MyApplicationTheme(darkTheme = dark.value) {
                 androidx.compose.foundation.lazy.LazyColumn {
                     item(key = expense.id) {
+                        androidx.compose.runtime.remember { lazyItemCreations++ }
                         com.example.ui.components.SelectableLedgerRow(selecting, selected, expense.id) { mode, checked ->
-                            androidx.compose.runtime.remember { cardCreations++ }
                             com.example.ui.components.LedgerGroupedRow(
                                 isFirstInGroup = true,
                                 isLastInGroup = true,
@@ -96,6 +99,10 @@ class SaviorE2eTest {
                                     isSelectionMode = mode,
                                     isSelected = checked,
                                     onToggleSelect = ::toggle,
+                                    onEnterSelectionMode = {
+                                        selecting.value = true
+                                        selected[expense.id] = Unit
+                                    },
                                     inGroupedSheet = true
                                 )
                             }
@@ -104,20 +111,32 @@ class SaviorE2eTest {
                 }
             }
         }
+        val card = composeRule.onNodeWithTag("expense_card_98765")
+        val checkbox = composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+            androidx.compose.ui.semantics.SemanticsProperties.ToggleableState
+        ))
         repeat(2) {
-            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)).assertIsOff()
-            val initial = composeRule.onNodeWithTag("expense_card_98765").captureToImage().toPixelMap()
-            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)).performClick()
-            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)).assertIsOn()
-            val active = composeRule.onNodeWithTag("expense_card_98765").captureToImage().toPixelMap()
+            checkbox.assertDoesNotExist()
+            val initial = card.captureToImage().toPixelMap()
+            card.performTouchInput { longClick() }
+            checkbox.assertIsOn()
+            val active = card.captureToImage().toPixelMap()
             assertTrue(initial[initial.width / 2, 5] != active[active.width / 2, 5])
-            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)).performClick()
-            composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)).assertIsOff()
-            val restored = composeRule.onNodeWithTag("expense_card_98765").captureToImage().toPixelMap()
+
+            checkbox.performTouchInput { click() }
+            checkbox.assertIsOff()
+            val restored = card.captureToImage().toPixelMap()
             assertEquals(initial[initial.width / 2, 5], restored[restored.width / 2, 5])
-            composeRule.runOnIdle { dark.value = true }
+
+            checkbox.performTouchInput { click() }
+            checkbox.assertIsOn()
+            composeRule.runOnIdle {
+                selected.clear()
+                selecting.value = false
+                dark.value = true
+            }
         }
-        composeRule.runOnIdle { assertEquals(1, cardCreations) }
+        composeRule.runOnIdle { assertEquals(1, lazyItemCreations) }
     }
 
     @Test

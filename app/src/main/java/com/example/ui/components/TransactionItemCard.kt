@@ -235,7 +235,11 @@ internal fun SelectableLedgerRow(
     val selected by remember(expenseId) {
         derivedStateOf(structuralEqualityPolicy()) { currentSelection?.containsKey(expenseId) == true }
     }
-    content(selecting, selected)
+    // The outer lazy item keeps its scroll identity. Recreate the row's rendering
+    // subtree together so its outline, checkbox and tint cannot get out of sync.
+    key(selecting, selected) {
+        content(selecting, selected)
+    }
 }
 
 @Composable
@@ -626,30 +630,31 @@ fun TransactionItemCard(
         val isUncategorized = expense.category.equals("Uncategorized", ignoreCase = true)
 
         val selectionColor = if (isSelected) SavioEmeraldContainer else GlassCardBg
+        val swipeLayer = if (isSelectionMode) Modifier else Modifier.graphicsLayer {
+            val rawOffset = try {
+                dismissState.requireOffset()
+            } catch (e: Exception) {
+                0f
+            }
+            val maxAllowed = if (actionRowWidthPx > 0f) {
+                actionRowWidthPx + horizontalPaddingPx + extraSlackPx
+            } else {
+                defaultMaxSlidePx
+            }
+            val desiredOffset = if (rawOffset > 0f) {
+                if (rawOffset <= maxAllowed) rawOffset else maxAllowed + (rawOffset - maxAllowed) * 0.12f
+            } else if (rawOffset < 0f) {
+                if (rawOffset >= -maxAllowed) rawOffset else -maxAllowed + (rawOffset - (-maxAllowed)) * 0.12f
+            } else {
+                0f
+            }
+            translationX = desiredOffset - rawOffset
+        }
         Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("expense_card_${expense.id}")
-                .graphicsLayer {
-                    val rawOffset = try {
-                        dismissState.requireOffset()
-                    } catch (e: Exception) {
-                        0f
-                    }
-                    val maxAllowed = if (actionRowWidthPx > 0f) {
-                        actionRowWidthPx + horizontalPaddingPx + extraSlackPx
-                    } else {
-                        defaultMaxSlidePx
-                    }
-                    val desiredOffset = if (rawOffset > 0f) {
-                        if (rawOffset <= maxAllowed) rawOffset else maxAllowed + (rawOffset - maxAllowed) * 0.12f
-                    } else if (rawOffset < 0f) {
-                        if (rawOffset >= -maxAllowed) rawOffset else -maxAllowed + (rawOffset - (-maxAllowed)) * 0.12f
-                    } else {
-                        0f
-                    }
-                    translationX = desiredOffset - rawOffset
-                }
+                .then(swipeLayer)
                 .clip(itemShape)
                 .combinedClickable(
                     onClick = {

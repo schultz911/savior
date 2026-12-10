@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-07 | Files scanned: 98 | Token estimate: ~520 -->
+<!-- Generated: 2026-12-10 | Files scanned: 78 | Token estimate: ~490.0 -->
 # Dependencies and Build Codemap
 
 Source of truth: `gradle/libs.versions.toml`, `app/build.gradle.kts`, `.github/workflows/`.
@@ -7,7 +7,7 @@ Source of truth: `gradle/libs.versions.toml`, `app/build.gradle.kts`, `.github/w
 
 - Android Gradle Plugin: `9.1.1` | Kotlin: `2.2.10` | KSP: `2.3.5` | JDK: `21` (Java `11` bytecode)
 - `compileSdk = 36` (Android 16) | `minSdk = 24` (Android 7.0) | `targetSdk = 36`
-- `applicationId = "com.aistudio.spendtracker.spndtr"` | `versionCode = 42` | `versionName = "3.1"`
+- `applicationId = "com.aistudio.spendtracker.spndtr"` | `versionCode = 45` | `versionName = "3.1.3"`
 
 ## Runtime Libraries
 
