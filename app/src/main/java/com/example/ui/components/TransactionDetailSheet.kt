@@ -37,7 +37,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -45,7 +44,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -123,7 +121,6 @@ internal fun TransactionDetailBottomSheet(
     var renameCategory by remember(expense.id) { mutableStateOf(expense.category) }
     var renameError by remember { mutableStateOf(false) }
     var savingRenameRule by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboardManager = LocalClipboardManager.current
     var copiedToClipboard by remember { mutableStateOf(false) }
     var showEditMerchantDialog by remember { mutableStateOf(false) }
@@ -155,9 +152,8 @@ internal fun TransactionDetailBottomSheet(
         !originalParsedMerchant.equals(expense.merchantOrRecipient, ignoreCase = true)
     val isIgnored = isExcludedState || isBlacklisted
 
-    ModalBottomSheet(
+    SavioModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,
@@ -733,7 +729,7 @@ internal fun TransactionDetailBottomSheet(
                     )
                 },
                 text = {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                         Text(
                             text = if (editingRenameRule) {
                                 val preview = renamePreview
@@ -755,10 +751,15 @@ internal fun TransactionDetailBottomSheet(
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (editingRenameRule) {
-                            SavioPicker(
-                                label = "Category",
+                            Spacer(Modifier.height(12.dp))
+                            Text("Category", style = MaterialTheme.typography.labelLarge, color = SavioSlateDark)
+                            Spacer(Modifier.height(6.dp))
+                            CategoryPills(
+                                categories = (listOf(expense.category) +
+                                    com.example.ai.OpenRouterCategorizer.KNOWN_CATEGORIES)
+                                    .filter(String::isNotBlank)
+                                    .distinctBy { it.lowercase() },
                                 selected = renameCategory,
-                                options = com.example.ai.OpenRouterCategorizer.KNOWN_CATEGORIES,
                                 enabled = !savingRenameRule,
                                 onSelect = { renameCategory = it }
                             )

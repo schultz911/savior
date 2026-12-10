@@ -325,6 +325,15 @@ fun SpendTrackerScreen(
     val monthlySummary by viewModel.monthlyTotalsSummary.collectAsStateWithLifecycle()
     val (monthlyTotal, transfersTotal, spendsTotal, creditCardsTotal, selfTotal) = monthlySummary
     val blacklistedMerchants by viewModel.blacklistedMerchants.collectAsStateWithLifecycle()
+    val normalizedBlacklist = remember(blacklistedMerchants) {
+        com.example.engine.SpendLedger.normalizeBlacklist(blacklistedMerchants)
+    }
+    val isBlacklistedLookup = remember(normalizedBlacklist) {
+        { merchant: String -> com.example.engine.SpendLedger.isBlacklisted(merchant, normalizedBlacklist) }
+    }
+    val currentMonthLedgerExpenses = remember(currentMonthExpenses, isBlacklistedLookup) {
+        currentMonthExpenses.filterNot { isBlacklistedLookup(it.merchantOrRecipient) }
+    }
     val monthlySavings by viewModel.monthlySavings.collectAsStateWithLifecycle()
     val monthlySalary by viewModel.monthlySalary.collectAsStateWithLifecycle()
     val savingsGoal by viewModel.savingsGoal.collectAsStateWithLifecycle()
@@ -571,7 +580,7 @@ fun SpendTrackerScreen(
     LaunchedEffect(initialAssignExpenseId, isVaultLocked) {
         if (!isVaultLocked && initialAssignExpenseId != null && initialAssignExpenseId > 0) {
             viewModel.getExpensesByIds(listOf(initialAssignExpenseId)) { found ->
-                found.firstOrNull()?.let { assignCategoryTargetExpense = it }
+                found.firstOrNull { !isBlacklistedLookup(it.merchantOrRecipient) }?.let { assignCategoryTargetExpense = it }
                 onAssignHandled()
             }
         }
@@ -581,7 +590,7 @@ fun SpendTrackerScreen(
     LaunchedEffect(initialIdentifyInstrumentExpenseId, isVaultLocked) {
         if (!isVaultLocked && initialIdentifyInstrumentExpenseId != null && initialIdentifyInstrumentExpenseId > 0) {
             viewModel.getExpensesByIds(listOf(initialIdentifyInstrumentExpenseId)) { found ->
-                val exp = found.firstOrNull()
+                val exp = found.firstOrNull { !isBlacklistedLookup(it.merchantOrRecipient) }
                 if (exp != null) {
                     editingInstrumentRule = com.example.util.InstrumentResolver.draftRuleFromExpense(exp)
                 }
@@ -593,7 +602,7 @@ fun SpendTrackerScreen(
     LaunchedEffect(initialIdentifyTransferExpenseId, isVaultLocked) {
         if (!isVaultLocked && initialIdentifyTransferExpenseId != null && initialIdentifyTransferExpenseId > 0) {
             viewModel.getExpensesByIds(listOf(initialIdentifyTransferExpenseId)) { found ->
-                found.firstOrNull()?.let { identifyTransferTargetExpense = it }
+                found.firstOrNull { !isBlacklistedLookup(it.merchantOrRecipient) }?.let { identifyTransferTargetExpense = it }
                 onTransferIdentified()
             }
         }
@@ -603,8 +612,9 @@ fun SpendTrackerScreen(
         val ids = initialDuplicateExpenseIds
         if (!isVaultLocked && !ids.isNullOrEmpty()) {
             viewModel.getExpensesByIds(ids) { found ->
-                if (found.size >= 2) {
-                    duplicateResolutionExpenses = found
+                val visibleDuplicates = found.filterNot { isBlacklistedLookup(it.merchantOrRecipient) }
+                if (visibleDuplicates.size >= 2) {
+                    duplicateResolutionExpenses = visibleDuplicates
                 }
                 onDuplicatesHandled()
             }
@@ -1155,14 +1165,6 @@ fun SpendTrackerScreen(
                 val registeredInstrumentNames = remember(instrumentRules) {
                     instrumentRules.map { it.canonicalName }.toSet()
                 }
-                val normalizedAnalyticsBlacklist = remember(blacklistedMerchants) {
-                    com.example.engine.SpendLedger.normalizeBlacklist(blacklistedMerchants)
-                }
-                val isBlacklistedLookup = remember(normalizedAnalyticsBlacklist) {
-                    { merchant: String ->
-                        com.example.engine.SpendLedger.isBlacklisted(merchant, normalizedAnalyticsBlacklist)
-                    }
-                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1211,16 +1213,13 @@ fun SpendTrackerScreen(
 
             SavioScreenTab.DASHBOARD -> {
                 val allInstrumentRulesForDashboard by viewModel.allInstrumentRules.collectAsStateWithLifecycle()
-                val normalizedDashboardBlacklist = remember(blacklistedMerchants) {
-                    com.example.engine.SpendLedger.normalizeBlacklist(blacklistedMerchants)
-                }
-                val firstUnknownTransfer = remember(currentMonthExpenses) {
-                    currentMonthExpenses.firstOrNull {
+                val firstUnknownTransfer = remember(currentMonthLedgerExpenses) {
+                    currentMonthLedgerExpenses.firstOrNull {
                         com.example.sms.SmsParser.isUnknownAccountTransfer(it)
                     }
                 }
-                val firstUnregisteredInstrument = remember(currentMonthExpenses, allInstrumentRulesForDashboard) {
-                    currentMonthExpenses.firstOrNull {
+                val firstUnregisteredInstrument = remember(currentMonthLedgerExpenses, allInstrumentRulesForDashboard) {
+                    currentMonthLedgerExpenses.firstOrNull {
                         com.example.util.InstrumentResolver.isUnidentified(it, allInstrumentRulesForDashboard)
                     }
                 }
@@ -1238,10 +1237,10 @@ fun SpendTrackerScreen(
                     }
                 }
 
-                val flatDashboardEntries = remember(filteredExpenses, normalizedDashboardBlacklist) {
+                val flatDashboardEntries = remember(filteredExpenses, normalizedBlacklist) {
                     flattenLedgerGroups(
                         groupExpensesByDate(filteredExpenses) { merchant ->
-                            com.example.engine.SpendLedger.isBlacklisted(merchant, normalizedDashboardBlacklist)
+                            com.example.engine.SpendLedger.isBlacklisted(merchant, normalizedBlacklist)
                         }
                     )
                 }
@@ -1585,8 +1584,8 @@ fun SpendTrackerScreen(
                                     val isUnregisteredInstrument = remember(expense.id, expense.accountInfo, allInstrumentRulesForDashboard) {
                                         com.example.util.InstrumentResolver.isUnidentified(expense, allInstrumentRulesForDashboard)
                                     }
-                                    val isRowBlacklisted = remember(expense.merchantOrRecipient, normalizedDashboardBlacklist) {
-                                        com.example.engine.SpendLedger.isBlacklisted(expense.merchantOrRecipient, normalizedDashboardBlacklist)
+                                    val isRowBlacklisted = remember(expense.merchantOrRecipient, normalizedBlacklist) {
+                                        com.example.engine.SpendLedger.isBlacklisted(expense.merchantOrRecipient, normalizedBlacklist)
                                     }
                                     SelectableLedgerRow(selectionMode, selectionIds, expense.id) { selecting, selected ->
                                         LedgerGroupedRow(
@@ -1695,7 +1694,7 @@ fun SpendTrackerScreen(
     }
 
     // Native Merchant Intelligence & Drilldown Sheet
-    selectedMerchantForSheet?.let { merchant ->
+    selectedMerchantForSheet?.takeUnless(isBlacklistedLookup)?.let { merchant ->
         val allExpensesForSheet by viewModel.allExpenses.collectAsStateWithLifecycle()
         val merchantExpenses = remember(merchant, allExpensesForSheet) {
             allExpensesForSheet.filter { it.merchantOrRecipient.equals(merchant, ignoreCase = true) }
@@ -1706,7 +1705,10 @@ fun SpendTrackerScreen(
             isBlacklisted = viewModel.isBlacklistedMerchant(merchant, blacklistedMerchants),
             expenses = merchantExpenses,
             onDismiss = { selectedMerchantForSheet = null },
-            onToggleBlacklist = { viewModel.toggleBlacklistMerchant(it) },
+            onToggleBlacklist = {
+                selectedMerchantForSheet = null
+                viewModel.blacklistMerchant(it)
+            },
             onToggleRecurring = { m, isRec -> viewModel.toggleRecurringForMerchant(m, isRec) }
         )
     }
@@ -1717,7 +1719,7 @@ fun SpendTrackerScreen(
             bills = predictedRecurringBills,
             currency = currency,
             pendingCount = pendingRecurringCount,
-            currentMonthExpenses = currentMonthExpenses,
+            currentMonthExpenses = currentMonthLedgerExpenses,
             onDismiss = { showRecurringCommitmentsSheet = false },
             onToggleRecurring = { m, isRec -> viewModel.toggleRecurringForMerchant(m, isRec) },
             onRemoveRecurringBill = { viewModel.removeRecurringBill(it) },

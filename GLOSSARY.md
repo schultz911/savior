@@ -57,7 +57,7 @@ The spending bucket assigned to a **Transaction** (such as Food & Dining, Grocer
 _Avoid_: Tag, Label, Bucket, Group
 
 **Blacklisted Merchant**:
-A **Merchant** whose **Transaction** rows are excluded from **Net Spend** and analytics totals without deleting them from the ledger.
+A **Merchant** whose **Transaction** rows are hidden from the ledger and excluded from **Net Spend** while blacklisted. Removing the merchant from the blacklist restores its rows.
 _Avoid_: Ignored Merchant, Hidden Merchant, Muted Merchant
 
 **Instrument**:

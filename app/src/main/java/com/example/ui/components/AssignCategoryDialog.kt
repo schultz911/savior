@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -30,12 +31,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,7 +70,7 @@ import com.example.ui.theme.SavioSlateSubtle
 import java.text.NumberFormat
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AssignCategoryDialog(
     expense: ExpenseEntity,
@@ -79,7 +78,6 @@ fun AssignCategoryDialog(
     onAssign: (Long, String, String?, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedCategory by remember(expense.id) { mutableStateOf(expense.category.ifBlank { "Transfers" }) }
     var customCategory by remember(expense.id) { mutableStateOf("") }
     var isCustom by remember(expense.id) { mutableStateOf(false) }
@@ -99,9 +97,8 @@ fun AssignCategoryDialog(
         selectedCategory
     }
 
-    ModalBottomSheet(
+    SavioModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,
@@ -189,41 +186,15 @@ fun AssignCategoryDialog(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Category Pills Flow
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                OpenRouterCategorizer.KNOWN_CATEGORIES.forEach { cat ->
-                    val isChosen = !isCustom && selectedCategory.equals(cat, ignoreCase = true)
-                    Surface(
-                        shape = RoundedCornerShape(99.dp),
-                        color = if (isChosen) SavioEmerald else GlassSurfaceTranslucent,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isChosen) SavioEmerald else GlassCardBorder
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(99.dp))
-                            .clickable {
-                                isCustom = false
-                                customCategory = ""
-                                selectedCategory = cat
-                            }
-                            .testTag("choose_cat_$cat")
-                    ) {
-                        Text(
-                            text = cat,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = if (isChosen) FontWeight.Bold else FontWeight.SemiBold,
-                                fontSize = 12.sp
-                            ),
-                            color = if (isChosen) SavioOnAccent else SavioSlateDark,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                        )
-                    }
+            CategoryPills(
+                categories = OpenRouterCategorizer.KNOWN_CATEGORIES,
+                selected = selectedCategory.takeUnless { isCustom },
+                onSelect = {
+                    isCustom = false
+                    customCategory = ""
+                    selectedCategory = it
                 }
-            }
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -345,6 +316,45 @@ fun AssignCategoryDialog(
             }
 
             Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CategoryPills(
+    categories: List<String>,
+    selected: String?,
+    enabled: Boolean = true,
+    onSelect: (String) -> Unit
+) {
+    val shape = RoundedCornerShape(99.dp)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        categories.forEach { category ->
+            val isChosen = category.equals(selected, ignoreCase = true)
+            Surface(
+                shape = shape,
+                color = if (isChosen) SavioEmerald else GlassSurfaceTranslucent,
+                border = BorderStroke(1.dp, if (isChosen) SavioEmerald else GlassCardBorder),
+                modifier = Modifier
+                    .clip(shape)
+                    .selectable(selected = isChosen, enabled = enabled, onClick = { onSelect(category) })
+                    .testTag("choose_cat_$category")
+            ) {
+                Text(
+                    text = category,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    ),
+                    color = if (isChosen) SavioOnAccent else SavioSlateDark,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
         }
     }
 }

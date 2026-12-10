@@ -29,10 +29,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -79,7 +77,6 @@ fun RecurringCommitmentsSheet(
     onReconcileBill: ((bill: PredictedRecurringBill, expense: com.example.data.ExpenseEntity, saveAliasRule: Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var reconcilingBill by remember { androidx.compose.runtime.mutableStateOf<PredictedRecurringBill?>(null) }
     val numberFormatter = remember {
         NumberFormat.getNumberInstance(Locale.US).apply {
@@ -97,9 +94,8 @@ fun RecurringCommitmentsSheet(
     val upcomingTotal = remember(upcomingBills) { upcomingBills.sumOf { it.expectedAmount } }
     val paidTotal = remember(paidBills) { paidBills.sumOf { it.expectedAmount } }
 
-    ModalBottomSheet(
+    SavioModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         shape = com.example.ui.theme.SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,

@@ -36,13 +36,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -100,10 +98,8 @@ internal fun SettingsActionSheetScaffold(
     sheetTestTag: String,
     content: @Composable () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    SavioModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,
@@ -759,7 +755,7 @@ internal fun BlacklistActionSheet(
 
     SettingsActionSheetScaffold(
         title = "Blacklisted Merchants",
-        subtitle = "Ignored from monthly spend and savings totals",
+        subtitle = "Transactions are hidden from the ledger and excluded from spend totals",
         onDismiss = onDismiss,
         sheetTestTag = "settings_sheet_blacklist"
     ) {

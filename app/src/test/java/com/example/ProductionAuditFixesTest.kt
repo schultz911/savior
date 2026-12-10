@@ -238,6 +238,12 @@ class ProductionAuditFixesTest {
         // Combined recurring + amount range + category filter
         val combined = vm.filterExpensesSync(all, com.example.ui.ExpenseFilter.ALL, "", "Bills & Utilities", com.example.ui.AmountRange.OVER_2000, true)
         assertEquals(listOf(3L), combined.map { it.id })
+
+        val blacklist = com.example.engine.SpendLedger.normalizeBlacklist(setOf("  NETFLIX  "))
+        val visible = vm.filterExpensesSync(all, com.example.ui.ExpenseFilter.ALL, "", null, com.example.ui.AmountRange.ALL, false, blacklist)
+        assertEquals(listOf(1L, 3L), visible.map { it.id })
+        val search = vm.filterExpensesSync(all, com.example.ui.ExpenseFilter.ALL, "1499", null, com.example.ui.AmountRange.ALL, false, blacklist)
+        assertTrue(search.isEmpty())
     }
 
     @Test

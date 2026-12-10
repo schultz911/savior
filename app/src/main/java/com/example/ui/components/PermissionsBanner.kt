@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +70,10 @@ import com.example.ui.theme.SavioOnAccent
 import com.example.ui.theme.SavioSlateBody
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.StatusActiveGreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val RESCAN_HOLD_MILLIS = 1_500
 
 @Composable
 fun ScanInboxButton(
@@ -82,6 +86,8 @@ fun ScanInboxButton(
     val haptic = LocalHapticFeedback.current
     val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
     val progress = remember { Animatable(0f) }
+    val scanInbox by rememberUpdatedState(onSyncInbox)
+    val resetAndRescan by rememberUpdatedState(onResetAndRescan)
     var isHolding by remember { mutableStateOf(false) }
 
     val fillColor = com.example.ui.theme.SavioAccentText.copy(alpha = 0.35f)
@@ -118,21 +124,23 @@ fun ScanInboxButton(
             .pointerInput(isSyncing, isReducedMotion) {
                 if (isSyncing) return@pointerInput
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
                     isHolding = true
                     var completed = false
                     val animJob = scope.launch {
                         progress.snapTo(0f)
                         if (isReducedMotion) {
-                            kotlinx.coroutines.delay(1500)
+                            delay(RESCAN_HOLD_MILLIS.toLong())
                             progress.snapTo(1f)
                         } else {
                             progress.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 1500, easing = LinearEasing)
+                                animationSpec = tween(durationMillis = RESCAN_HOLD_MILLIS, easing = LinearEasing)
                             )
                         }
                         completed = true
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        resetAndRescan()
                     }
                     val up = try {
                         waitForUpOrCancellation()
@@ -144,17 +152,15 @@ fun ScanInboxButton(
                     if (up == null) {
                         // Interrupted/cancelled gesture (scroll, second finger, focus loss): reset cleanly, never misfire
                         scope.launch { progress.snapTo(0f) }
-                    } else if (completed || progress.value >= 0.98f) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    } else if (completed) {
                         scope.launch { progress.snapTo(0f) }
-                        onResetAndRescan()
                     } else {
-                        val wasQuickTap = progress.value < 0.25f
+                        val wasQuickTap = up.uptimeMillis - down.uptimeMillis < RESCAN_HOLD_MILLIS / 4
                         scope.launch {
                             if (isReducedMotion) progress.snapTo(0f) else progress.animateTo(0f, tween(150))
                         }
                         if (wasQuickTap) {
-                            onSyncInbox()
+                            scanInbox()
                         }
                     }
                 }

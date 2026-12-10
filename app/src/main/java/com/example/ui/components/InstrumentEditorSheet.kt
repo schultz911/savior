@@ -30,12 +30,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -80,7 +78,6 @@ fun InstrumentEditorSheet(
     onDelete: ((Long) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var bankName by remember(initialRule.id, initialRule) { mutableStateOf(initialRule.bankName) }
     var cardOrAccountName by remember(initialRule.id, initialRule) { mutableStateOf(initialRule.cardOrAccountName) }
@@ -106,9 +103,8 @@ fun InstrumentEditorSheet(
         }
     }
 
-    ModalBottomSheet(
+    SavioModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,

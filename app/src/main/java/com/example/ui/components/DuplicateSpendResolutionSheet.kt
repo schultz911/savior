@@ -27,13 +27,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,7 +76,6 @@ fun DuplicateSpendResolutionSheet(
         return
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedKeepId by remember(duplicates) { mutableStateOf(duplicates.first().id) }
 
     val numberFormatter = remember {
@@ -89,9 +86,8 @@ fun DuplicateSpendResolutionSheet(
     }
     val timeFormatter = remember { SimpleDateFormat("MMM dd, hh:mm:ss a", Locale.US) }
 
-    ModalBottomSheet(
+    SavioModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         shape = com.example.ui.theme.SavioSheetShape,
         containerColor = com.example.ui.theme.GlassCardBg,
         tonalElevation = 0.dp,

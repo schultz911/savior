@@ -250,8 +250,9 @@ fun CalendarAnalyticsTab(
         com.example.util.InstrumentResolver.buildCrossLinkMap(sourceList)
     }
 
-    val displayedExpenses = remember(selectedMonthExpenses, analyticsFilter, selectedAccount, instrumentRules, crossLinkMap) {
+    val displayedExpenses = remember(selectedMonthExpenses, analyticsFilter, selectedAccount, instrumentRules, crossLinkMap, isBlacklistedMerchant) {
         selectedMonthExpenses.filter { item ->
+            if (isBlacklistedMerchant?.invoke(item.merchantOrRecipient) == true) return@filter false
             val matchesFilter = when (analyticsFilter) {
                 ExpenseFilter.ALL -> true
                 ExpenseFilter.SPENDS -> item.type == ExpenseType.MERCHANT &&
@@ -505,7 +506,9 @@ fun CalendarAnalyticsTab(
                     .testTag("selected_month_summary_card")
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
-                    val pendingCount = selectedMonthExpenses.count { !it.hasDisplayAmount(currency) }
+                    val pendingCount = selectedMonthExpenses.count {
+                        !it.hasDisplayAmount(currency) && isBlacklistedMerchant?.invoke(it.merchantOrRecipient) != true
+                    }
                     if (pendingCount > 0) {
                         Text("Subtotal · $pendingCount pending conversion", style = MaterialTheme.typography.bodySmall)
                     }

@@ -31,10 +31,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +75,6 @@ fun ManualAddExpenseDialog(
     onDismiss: () -> Unit,
     parsed: com.example.sms.ParsedSms? = null
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var amountInput by remember { mutableStateOf(parsed?.amount?.toBigDecimal()?.toPlainString().orEmpty()) }
     var merchantInput by remember { mutableStateOf(parsed?.title.orEmpty()) }
@@ -99,9 +96,8 @@ fun ManualAddExpenseDialog(
         )
     }
 
-    ModalBottomSheet(
+    SavioModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,

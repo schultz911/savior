@@ -7,11 +7,11 @@ Source of truth: `gradle/libs.versions.toml`, `app/build.gradle.kts`, `.github/w
 
 - Android Gradle Plugin: `9.1.1` | Kotlin: `2.2.10` | KSP: `2.3.5` | JDK: `21` (Java `11` bytecode)
 - `compileSdk = 36` (Android 16) | `minSdk = 24` (Android 7.0) | `targetSdk = 36`
-- `applicationId = "com.aistudio.spendtracker.spndtr"` | `versionCode = 45` | `versionName = "3.1.3"`
+- `applicationId = "com.aistudio.spendtracker.spndtr"` | `versionCode = 47` | `versionName = "3.1.5"`
 
 ## Runtime Libraries
 
-- **UI**: `androidx.compose:compose-bom:2025.02.00` (Material 3, UI, Icons), `activity-compose:1.10.1`, `lifecycle-*:2.8.7`
+- **UI**: `androidx.compose:compose-bom:2025.09.01` (Material 3, UI, Icons), `activity-compose:1.10.1`, `lifecycle-*:2.8.7`
 - **Persistence & Background**: `room-runtime` / `room-ktx` / `room-compiler:2.7.0`, `work-runtime-ktx:2.10.0`
 - **Security**: `androidx.biometric:1.1.0`, `fragment-ktx:1.8.6`
 - **Optional Cloud AI (Tier 3)**: `retrofit:2.12.0`, `converter-moshi:2.12.0`, `moshi-kotlin:1.15.2`, `okhttp:4.12.0`, `logging-interceptor:4.12.0` (disabled in release)

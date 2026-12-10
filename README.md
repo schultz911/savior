@@ -205,7 +205,7 @@ savior/
 │   │   │   └── res/                       # Fonts (Host Grotesk), drawables, mipmaps, themes
 │   │   ├── test/                          # 163 unit, Robolectric, and Roborazzi tests
 │   │   └── androidTest/                   # 26 Compose instrumented E2E tests
-│   └── build.gradle.kts                   # App module build config (v3.1.3 / versionCode 45)
+│   └── build.gradle.kts                   # App module build config (v3.1.5 / versionCode 47)
 ├── docs/
 │   ├── CODEMAPS/                          # Token-lean architecture, UI, data, dependency maps
 │   ├── adr/                               # Architecture Decision Records (0001-0003)

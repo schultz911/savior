@@ -9,6 +9,7 @@ import com.example.data.ExpenseEntity
 import com.example.data.ExpensePreferences
 import com.example.data.ExpenseRepository
 import com.example.data.ExpenseType
+import com.example.engine.SpendLedger
 import com.example.service.LiveExpenditureNotificationService
 import com.example.sms.SampleSmsData
 import com.example.ui.models.MonthAnalytics
@@ -292,7 +293,8 @@ class ExpenseViewModel(
         query: String,
         categoryFilter: String?,
         amountRange: AmountRange,
-        onlyRecurring: Boolean
+        onlyRecurring: Boolean,
+        normalizedBlacklist: Set<String> = emptySet()
     ): List<ExpenseEntity> {
         if (expenses.isEmpty()) return emptyList()
         val hasQuery = query.isNotBlank()
@@ -301,11 +303,13 @@ class ExpenseViewModel(
             !hasQuery &&
             categoryFilter == null &&
             amountRange == AmountRange.ALL &&
-            !onlyRecurring
+            !onlyRecurring &&
+            normalizedBlacklist.isEmpty()
         ) {
             return expenses
         }
         return expenses.filter { item ->
+            if (SpendLedger.isBlacklisted(item.merchantOrRecipient, normalizedBlacklist)) return@filter false
             val matchesFilter = when (filter) {
                 ExpenseFilter.ALL -> true
                 ExpenseFilter.SPENDS -> isMerchantSpend(item)
@@ -338,14 +342,17 @@ class ExpenseViewModel(
         .flatMapLatest { isGlobal ->
             if (isGlobal) allExpenses else currentMonthExpenses
         }
-        .combine(filterCriteria) { expenses, criteria ->
+        .combine(combine(filterCriteria, _blacklistedMerchants) { criteria, merchants ->
+            criteria to SpendLedger.normalizeBlacklist(merchants)
+        }) { expenses, (criteria, normalizedBlacklist) ->
             filterExpensesSync(
                 expenses = expenses,
                 filter = criteria.filter,
                 query = criteria.query,
                 categoryFilter = criteria.categoryFilter,
                 amountRange = criteria.amountRange,
-                onlyRecurring = criteria.onlyRecurring
+                onlyRecurring = criteria.onlyRecurring,
+                normalizedBlacklist = normalizedBlacklist
             )
         }
         .stateIn(
@@ -372,17 +379,26 @@ class ExpenseViewModel(
         allExpenses,
         _selectedMonthKey,
         _ignoredRecurringMerchants,
-        _currency
-    ) { allList, monthKey, ignored, currency ->
-        RecurringDetectionEngine.detectRecurringBills(allList.filter { it.hasDisplayAmount(currency) }, monthKey, ignored)
+        _currency,
+        _blacklistedMerchants
+    ) { allList, monthKey, ignored, currency, blacklisted ->
+        val blacklist = SpendLedger.normalizeBlacklist(blacklisted)
+        val eligible = allList.filter {
+            it.hasDisplayAmount(currency) && !SpendLedger.isBlacklisted(it.merchantOrRecipient, blacklist)
+        }
+        RecurringDetectionEngine.detectRecurringBills(eligible, monthKey, ignored)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
 
-    val pendingRecurringCount = combine(allExpenses, _selectedMonthKey, _currency) { rows, month, currency ->
-        rows.count { it.monthKey == month && it.isRecurring && it.isCountableSpend && !it.hasDisplayAmount(currency) }
+    val pendingRecurringCount = combine(allExpenses, _selectedMonthKey, _currency, _blacklistedMerchants) { rows, month, currency, blacklisted ->
+        val blacklist = SpendLedger.normalizeBlacklist(blacklisted)
+        rows.count {
+            it.monthKey == month && it.isRecurring && it.isCountableSpend &&
+                !it.hasDisplayAmount(currency) && !SpendLedger.isBlacklisted(it.merchantOrRecipient, blacklist)
+        }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     // Adaptive Burn Rate & Safe Daily Spend Dynamic Pacing
@@ -552,7 +568,7 @@ class ExpenseViewModel(
         if (norm.isBlank()) return
         preferences.blacklistMerchant(norm)
         _blacklistedMerchants.value = preferences.getBlacklistedMerchants()
-        _syncFeedback.value = "Merchant '$norm' blacklisted. Spends deducted."
+        _syncFeedback.value = "Merchant '$norm' blacklisted. Transactions hidden."
         LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
     }
 
