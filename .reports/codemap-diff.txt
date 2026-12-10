@@ -1,45 +1,34 @@
-Savior codemap diff | 2026-12-07
-Previous codemap commit 91a1917. Source snapshot 1d52762 (v3.1).
+Codemap refresh: 2026-12-10
+Previous scan baseline: fd31d94
 
-Codemap changes (added + removed lines / previous lines)
-docs/CODEMAPS/architecture.md: +5/-3, 21.6%
-docs/CODEMAPS/data.md: +3/-3, 22.2%
-docs/CODEMAPS/dependencies.md: +4/-3, 24.1%
-docs/CODEMAPS/ui.md: +3/-3, 26.1%
+Changed lines, counting a replacement once:
+- architecture.md: 15%
+- data.md: 17%
+- dependencies.md: 7%
+- ui.md: 13%
 
-Source changes since the previous codemap commit (A added, M modified, D removed)
-M	.github/workflows/release.yml
-M	app/build.gradle.kts
+Source changes since the previous scan (A added, M modified, D removed):
+A	app/schemas/com.example.data.AppDatabase/11.json
 M	app/src/main/java/com/example/MainActivity.kt
-M	app/src/main/java/com/example/data/ExchangeRates.kt
+M	app/src/main/java/com/example/SpendTrackerApplication.kt
+M	app/src/main/java/com/example/data/AppDatabase.kt
 M	app/src/main/java/com/example/data/ExpenseDao.kt
-M	app/src/main/java/com/example/data/ExpenseEntity.kt
 M	app/src/main/java/com/example/data/ExpenseRepository.kt
-M	app/src/main/java/com/example/engine/RecurringDetectionEngine.kt
-M	app/src/main/java/com/example/engine/SpendLedger.kt
+A	app/src/main/java/com/example/data/LedgerDeletion.kt
+A	app/src/main/java/com/example/data/MerchantRenameRule.kt
+A	app/src/main/java/com/example/receiver/IncomingSmsWorker.kt
+M	app/src/main/java/com/example/receiver/SmsReceiver.kt
 M	app/src/main/java/com/example/service/ExpenseProcessingHelper.kt
-M	app/src/main/java/com/example/service/SpendAlertManager.kt
 M	app/src/main/java/com/example/sms/SmsParser.kt
-M	app/src/main/java/com/example/sms/SmsReader.kt
 M	app/src/main/java/com/example/ui/ExpenseViewModel.kt
-M	app/src/main/java/com/example/ui/components/ManualAddExpenseDialog.kt
-A	app/src/main/java/com/example/ui/components/ManualSmsSheet.kt
-M	app/src/main/java/com/example/ui/components/PermissionsBanner.kt
-M	app/src/main/java/com/example/ui/components/RecurringCommitmentsSheet.kt
-M	app/src/main/java/com/example/ui/components/RefundSettlementDialog.kt
-M	app/src/main/java/com/example/ui/components/SavioFloatingBottomBar.kt
+M	app/src/main/java/com/example/ui/components/CalendarAnalyticsTab.kt
+M	app/src/main/java/com/example/ui/components/ManualSmsSheet.kt
+A	app/src/main/java/com/example/ui/components/SavioPicker.kt
+M	app/src/main/java/com/example/ui/components/SettingsActionSheets.kt
 M	app/src/main/java/com/example/ui/components/TransactionDetailSheet.kt
 M	app/src/main/java/com/example/ui/components/TransactionItemCard.kt
 M	app/src/main/java/com/example/util/DatabaseBackupHelper.kt
-M	app/src/main/java/com/example/util/ExcelExportHelper.kt
 
-No new dependencies in the version catalog.
-
-Architecture changes
-- Selected-month SMS rebuild stages candidates and replaces the month atomically.
-- The Add menu supports manual transactions and manual SMS review.
-- Dashboard bulk selection preserves scroll identity while refreshing the card.
-- Room schema v10 and Savior v3.1 (version code 42) are reflected in the maps.
-
-Documentation freshness (tracked Markdown, 90 days)
-No tracked Markdown crossed the 90-day threshold.
+Architecture changes: WorkManager SMS intake, Room v11 deletion history, restore preview, shared picker, and selection redraw.
+Dependencies: no additions or removals.
+Staleness: no tracked documentation exceeds 90 days.
