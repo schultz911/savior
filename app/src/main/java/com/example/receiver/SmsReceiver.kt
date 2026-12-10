@@ -7,7 +7,6 @@ import android.provider.Telephony
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class SmsReceiver : BroadcastReceiver() {
@@ -31,25 +30,21 @@ class SmsReceiver : BroadcastReceiver() {
                         timestamp = if (msg.timestampMillis > 0) msg.timestampMillis else System.currentTimeMillis()
                     )
                 }
-                val grouped = groupSmsParts(parts)
+                val grouped = groupSmsParts(parts).filter {
+                    com.example.sms.SmsParser.isCandidateFinancialSms(it.body, it.sender)
+                }
                 if (grouped.isEmpty()) return@launch
 
-                // Bound receiver work under Android's 10s goAsync() ANR limit; SmsCatchUpWorker catches up on timeout
-                kotlinx.coroutines.withTimeoutOrNull(8_500L) {
-                    // Brief delay to allow telephony provider to commit SMS rows before querying smsId
-                    delay(1_000L)
-                    for (entry in grouped) {
-                        val smsId = resolveSmsId(context, entry.sender, entry.body, entry.timestamp)
-                        Log.d(TAG, "SmsReceiver: resolved smsId=$smsId for sender=${entry.sender}")
-                        com.example.service.ExpenseProcessingHelper.processRawSms(
-                            context = context,
-                            rawText = entry.body,
-                            sender = entry.sender,
-                            timestamp = entry.timestamp,
-                            smsId = smsId
-                        )
-                    }
+                val requests = grouped.map { entry ->
+                    androidx.work.OneTimeWorkRequestBuilder<IncomingSmsWorker>()
+                        .setInputData(androidx.work.workDataOf(
+                            "sender" to entry.sender, "body" to entry.body, "timestamp" to entry.timestamp
+                        ))
+                        .build()
                 }
+                androidx.work.WorkManager.getInstance(context).enqueue(requests).result.get(
+                    5, java.util.concurrent.TimeUnit.SECONDS
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "SmsReceiver processing error", e)
             } finally {
@@ -65,7 +60,7 @@ class SmsReceiver : BroadcastReceiver() {
      * Searches within a ±10 second window of [timestamp] from [sender].
      * Returns 0L if not yet committed or permissions are missing.
      */
-    private fun resolveSmsId(context: Context, sender: String, body: String, timestamp: Long): Long {
+    internal fun resolveSmsId(context: Context, sender: String, body: String, timestamp: Long): Long {
         return try {
             val windowMs = 60_000L
             val cursor = context.contentResolver.query(

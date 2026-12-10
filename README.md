@@ -182,7 +182,7 @@ savior/
 ├── .github/workflows/release.yml          # Tag-triggered signed GitHub Release + SHA256SUMS
 ├── .githooks/pre-commit                   # Local Zero-Hex, Zero-Emoji, and link guardrails
 ├── app/
-│   ├── schemas/                           # Exported Room DB schemas (v10)
+│   ├── schemas/                           # Exported Room DB schemas (v11)
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── AndroidManifest.xml        # Permissions, services, receivers, queries
@@ -205,7 +205,7 @@ savior/
 │   │   │   └── res/                       # Fonts (Host Grotesk), drawables, mipmaps, themes
 │   │   ├── test/                          # 163 unit, Robolectric, and Roborazzi tests
 │   │   └── androidTest/                   # 26 Compose instrumented E2E tests
-│   └── build.gradle.kts                   # App module build config (v3.1 / versionCode 42)
+│   └── build.gradle.kts                   # App module build config (v3.1.2 / versionCode 44)
 ├── docs/
 │   ├── CODEMAPS/                          # Token-lean architecture, UI, data, dependency maps
 │   ├── adr/                               # Architecture Decision Records (0001-0003)

@@ -63,6 +63,7 @@ class SpendTrackerApplication : Application(), androidx.work.Configuration.Provi
         // Defer WorkManager SQLite scheduling and live notification sync off the cold-start main thread
         appScope.launch {
             refreshDisplayAmounts()
+            repository.repairUnnamedSmsTransactions()
             com.example.service.SmsCatchUpWorker.schedule(this@SpendTrackerApplication)
             com.example.service.WeeklySpendDigestWorker.schedule(this@SpendTrackerApplication)
 

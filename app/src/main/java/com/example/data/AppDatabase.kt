@@ -8,7 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [ExpenseEntity::class, MerchantRuleEntity::class, InstrumentRuleEntity::class], version = 10, exportSchema = true)
+@Database(entities = [ExpenseEntity::class, MerchantRuleEntity::class, InstrumentRuleEntity::class, LedgerDeletion::class], version = 11, exportSchema = true)
 @TypeConverters(ExpenseTypeConverter::class)
 abstract class AppDatabase : RoomDatabase() {
 
@@ -96,6 +96,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS ledger_deletions (`key` TEXT NOT NULL PRIMARY KEY, month TEXT NOT NULL, changedAt INTEGER NOT NULL, deleted INTEGER NOT NULL, smsFingerprint TEXT NOT NULL, smsTimestamp INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ledger_deletions_smsFingerprint ON ledger_deletions (smsFingerprint)")
+            }
+        }
+
         val MIGRATION_9_10 = object : Migration(9, 10) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE expenses ADD COLUMN portableId TEXT NOT NULL DEFAULT ''")
@@ -125,7 +132,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "spend_tracker_database"
                     )
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                         .build()
                     INSTANCE = instance
                     instance

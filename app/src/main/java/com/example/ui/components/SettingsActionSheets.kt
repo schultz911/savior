@@ -709,7 +709,7 @@ internal fun MerchantRulesActionSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = buildString {
-                                        append(rule.merchantPattern)
+                                        append(com.example.data.MerchantRenameRule.label(rule.merchantPattern))
                                         if (rule.normalizedAlias.isNotBlank()) {
                                             append(" → ")
                                             append(rule.normalizedAlias)

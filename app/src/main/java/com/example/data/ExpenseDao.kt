@@ -16,6 +16,15 @@ interface ExpenseDao {
     @androidx.room.Transaction
     suspend fun deleteLedgerRows(writeRows: suspend () -> List<ExpenseEntity>): List<ExpenseEntity> = writeRows()
 
+    @Query("SELECT * FROM ledger_deletions")
+    suspend fun getLedgerDeletions(): List<LedgerDeletion>
+
+    @Query("SELECT * FROM ledger_deletions WHERE `key` = :portableId OR `key` = :resetKey OR (:fingerprint != '' AND smsFingerprint = :fingerprint)")
+    suspend fun getRelevantDeletions(portableId: String, resetKey: String, fingerprint: String): List<LedgerDeletion>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveLedgerDeletions(events: List<LedgerDeletion>)
+
     @Query("SELECT * FROM expenses ORDER BY timestamp DESC")
     fun getAllExpenses(): Flow<List<ExpenseEntity>>
 
@@ -74,6 +83,12 @@ interface ExpenseDao {
 
     @Query("UPDATE expenses SET isUserEdited = 1, merchantOrRecipient = :newMerchant WHERE id = :id")
     suspend fun updateMerchantName(id: Long, newMerchant: String)
+
+    @Query("SELECT * FROM expenses WHERE isUserEdited = 0 AND rawBody != '' AND LOWER(TRIM(merchantOrRecipient)) IN ('', 'unknown', 'merchant / payee', 'transfer recipient')")
+    suspend fun getUnnamedSmsTransactions(): List<ExpenseEntity>
+
+    @Query("UPDATE expenses SET merchantOrRecipient = :name WHERE id = :id AND portableId = :portableId AND merchantOrRecipient = :previous AND isUserEdited = 0")
+    suspend fun repairSmsName(id: Long, portableId: String, previous: String, name: String)
 
     @Query("UPDATE expenses SET isUserEdited = 1, merchantOrRecipient = :newMerchant WHERE LOWER(TRIM(merchantOrRecipient)) = LOWER(TRIM(:oldMerchant))")
     suspend fun updateMerchantNameForMatching(oldMerchant: String, newMerchant: String)

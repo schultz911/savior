@@ -1,7 +1,7 @@
 <!-- Generated: 2026-12-07 | Files scanned: 98 | Token estimate: ~520 -->
 # Architecture Codemap
 
-Single-module local-first Android app (`app/`, API 24-36, Jetpack Compose, Room DB v10, v3.1 / `versionCode = 42`).
+Single-module local-first Android app (`app/`, API 24-36, Jetpack Compose, Room DB v11, v3.1.2 / `versionCode = 44`).
 
 ## Data Flow
 

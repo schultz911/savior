@@ -29,7 +29,7 @@ object ExpenseProcessingHelper {
     private const val MAX_PLAUSIBLE_AMOUNT = 10_000_000.0
     private val RAW_NUMBER_REGEX = Regex("""\d[\d,]*(?:\.\d{1,2})?""")
 
-    internal var liveCloudTimeoutMs: Long = 5_500L
+    internal var liveCloudTimeoutMs: Long = 8_500L
     internal var cloudParserOverride: (suspend (String, String, String, String) -> com.example.ai.AiParsedTransaction?)? = null
 
     /**
@@ -103,7 +103,7 @@ object ExpenseProcessingHelper {
                         model = prefs.openRouterModel
                     )
             }
-            // Cap live broadcast calls under SmsReceiver's 8.5s goAsync() ceiling so slow networks fall back locally
+            // Bound cloud calls for incoming SMS so slow networks fall back locally
             val aiParsed = if (isBatchSync) {
                 invokeCloud()
             } else {
@@ -139,7 +139,7 @@ object ExpenseProcessingHelper {
                         amount = aiParsed.amount,
                         currency = aiParsed.currency,
                         type = aiParsed.type,
-                        title = aiParsed.merchant,
+                        title = SmsParser.preferredPayee(aiParsed.merchant, localParsed?.title),
                         accountInfo = aiParsed.accountInfo,
                         category = aiParsed.category,
                         isExpense = true,
@@ -230,6 +230,9 @@ object ExpenseProcessingHelper {
         expense: ExpenseEntity,
         replacingId: Long?
     ): Long {
+        val deletionEvents = getRelevantDeletions(expense.portableId, "reset:${expense.monthKey}",
+            com.example.data.LedgerDeletion.fingerprint(expense))
+        if (com.example.data.LedgerDeletion.blocking(expense, deletionEvents)) return -1L
         if (replacingId == null) return insertExpense(expense)
         if (!isUntouchedInboxExpense(replacingId)) return -1L
         val previous = getExpenseById(replacingId) ?: return -1L
@@ -541,8 +544,9 @@ object ExpenseProcessingHelper {
         )
 
         val resolvedType = when {
-            isSelfPayment -> com.example.data.ExpenseType.SELF
-            isCreditCardPayment -> com.example.data.ExpenseType.CREDIT_CARD
+            isSelfPayment || (matchedCustomRule && finalCategory == "Self") -> com.example.data.ExpenseType.SELF
+            isCreditCardPayment || (matchedCustomRule && finalCategory == "Credit Card Bill") -> com.example.data.ExpenseType.CREDIT_CARD
+            matchedCustomRule && finalCategory == "Transfers" -> com.example.data.ExpenseType.P2P
             else -> parsed.type
         }
 
@@ -646,7 +650,7 @@ object ExpenseProcessingHelper {
         for (rule in activeRules) {
             val pattern = rule.merchantPattern.trim()
             if (pattern.isBlank()) continue
-            val matches = if (rule.isRegex && com.example.util.InputValidation.isSafeRegexPattern(pattern)) {
+            val matches = com.example.data.MerchantRenameRule.matches(pattern, currentMerchant, rawText) ?: if (rule.isRegex && com.example.util.InputValidation.isSafeRegexPattern(pattern)) {
                 try {
                     val regex = Regex(pattern, RegexOption.IGNORE_CASE)
                     regex.containsMatchIn(currentMerchant) || regex.containsMatchIn(rawText)

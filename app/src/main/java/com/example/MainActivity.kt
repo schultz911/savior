@@ -400,6 +400,33 @@ fun SpendTrackerScreen(
         }
     }
 
+    var restoreRemovalPreview by remember {
+        mutableStateOf<Pair<List<ExpenseEntity>, kotlinx.coroutines.CompletableDeferred<Boolean>>?>(null)
+    }
+    val confirmRestoreRemovals: suspend (List<ExpenseEntity>) -> Boolean = { rows ->
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
+            restoreRemovalPreview = rows to answer
+            try { answer.await() } finally { restoreRemovalPreview = null }
+        }
+    }
+    restoreRemovalPreview?.let { (rows, answer) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { answer.complete(false) },
+            title = { Text("Restore and remove ${rows.size} transactions?") },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn {
+                    items(rows.size) { index ->
+                        val row = rows[index]
+                        Text("${row.merchantOrRecipient} · ${com.example.util.Formatters.formatCurrency(row.amount, row.currency)} · ${com.example.util.Formatters.formatDate(row.timestamp, "d MMM yyyy")}")
+                    }
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { answer.complete(true) }) { Text("Restore and remove") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { answer.complete(false) }) { Text("Cancel") } }
+        )
+    }
+
     val restoreBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -417,7 +444,8 @@ fun SpendTrackerScreen(
                             dao = app.database.expenseDao(),
                             preferences = app.preferences,
                             ruleDao = app.database.merchantRuleDao(),
-                            instrumentRuleDao = app.database.instrumentRuleDao()
+                            instrumentRuleDao = app.database.instrumentRuleDao(),
+                            confirmRemovals = confirmRestoreRemovals
                         )
                         if (res.isSuccess) {
                             viewModel.refreshPreferencesFromStore()
@@ -426,7 +454,7 @@ fun SpendTrackerScreen(
                                 LiveExpenditureNotificationService.updateLiveExpenditure(app)
                             }
                             snackbarHostState.showSnackbar("Restored ${res.getOrNull()} transactions from vault.")
-                        } else {
+                        } else if (res.exceptionOrNull() !is DatabaseBackupHelper.RestoreCancelled) {
                             val message = if (res.exceptionOrNull() is DatabaseBackupHelper.VaultSaveException) {
                                 "Could not save restored data. Check device storage and try again."
                             } else if (res.exceptionOrNull() is DatabaseBackupHelper.VaultOverlapException) {
@@ -751,7 +779,7 @@ fun SpendTrackerScreen(
             onToggleExclude = { id, isEx -> viewModel.toggleExcludeExpense(id, isEx) },
             onToggleRecurring = { id, isRec -> viewModel.toggleRecurring(id, isRec) },
             onOpenMerchantSheet = { merchant -> selectedMerchantForSheet = merchant },
-            onEditMerchant = { id, oldM, newM, cat -> viewModel.updateMerchantName(id, oldM, newM, cat) },
+            onEditMerchant = { id, newName -> viewModel.updateMerchantName(id, newName) },
             onUpdateRefundSettlement = { id, amount -> viewModel.updateRefundSettlement(id, amount) },
             onIdentifyTransfer = { target -> identifyTransferTargetExpense = target },
             onAddInstrument = { target ->
@@ -1095,7 +1123,8 @@ fun SpendTrackerScreen(
                                     preferences = app.preferences,
                                     ruleDao = app.database.merchantRuleDao(),
                                     passphrase = passphrase,
-                                    instrumentRuleDao = app.database.instrumentRuleDao()
+                                    instrumentRuleDao = app.database.instrumentRuleDao(),
+                                    confirmRemovals = confirmRestoreRemovals
                                 )
                                 if (res.isSuccess) {
                                     viewModel.refreshPreferencesFromStore()
@@ -1106,7 +1135,7 @@ fun SpendTrackerScreen(
                                     val restored = res.getOrThrow()
                                     val date = com.example.util.Formatters.formatDate(restored.timestamp, "d MMM yyyy")
                                     snackbarHostState.showSnackbar("Restored ${restored.transactionCount} transactions from the snapshot dated $date.")
-                                } else {
+                                } else if (res.exceptionOrNull() !is DatabaseBackupHelper.RestoreCancelled) {
                                     snackbarHostState.showSnackbar("Could not restore local snapshot. Exported .savior vaults can still be restored.")
                                 }
                             }

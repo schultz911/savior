@@ -17,6 +17,44 @@ import java.io.ByteArrayOutputStream
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class VaultReadinessTest {
+    @Test fun vaultDeletionPreviewRollsBackUntilApprovedAndHonorsNewerReset() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val source = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val target = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val row = ExpenseEntity(amount = 30.0, rawBody = "INR 30 spent at Shop", sender = "BANK")
+            val from = source.expenseDao()
+            val to = target.expenseDao()
+            val prefs = ExpensePreferences(context)
+            from.saveLedgerDeletions(listOf(LedgerDeletion.forRow(row, true, 100)))
+            val output = ByteArrayOutputStream()
+            DatabaseBackupHelper.createEncryptedBackup(from, prefs, "portable", output).getOrThrow()
+            to.insertExpense(row)
+            suspend fun restore(approve: suspend (List<ExpenseEntity>) -> Boolean) =
+                DatabaseBackupHelper.restoreEncryptedBackup(
+                    ByteArrayInputStream(output.toByteArray()), "portable", to, prefs, confirmRemovals = approve
+                )
+
+            assertTrue(restore { rows ->
+                assertEquals(row.portableId, rows.single().portableId)
+                assertNotNull(to.getExpenseByPortableId(row.portableId))
+                false
+            }.exceptionOrNull() is DatabaseBackupHelper.RestoreCancelled)
+            assertTrue(to.getLedgerDeletions().isEmpty())
+            assertEquals(0, restore { true }.getOrThrow())
+            assertNull(to.getExpenseByPortableId(row.portableId))
+            assertEquals(1, to.getLedgerDeletions().size)
+
+            to.saveLedgerDeletions(listOf(LedgerDeletion.reset(row.monthKey, 101)))
+            to.insertExpense(row)
+            assertEquals(0, restore { error("Newer reset should prevent a removal prompt") }.getOrThrow())
+            assertNotNull(to.getExpenseByPortableId(row.portableId))
+        } finally {
+            source.close()
+            target.close()
+        }
+    }
+
     @Test fun databaseFailureRollsBackPreviouslyWrittenMerchantRules() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()

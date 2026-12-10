@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,11 +113,19 @@ internal fun TransactionDetailBottomSheet(
     onToggleRecurring: (() -> Unit)? = null,
     onOpenMerchantSheet: (() -> Unit)? = null,
     onDelete: () -> Unit,
-    onEditMerchant: ((id: Long, oldMerchant: String, newMerchant: String, category: String) -> Unit)? = null,
+    onEditMerchant: ((id: Long, newMerchant: String) -> Unit)? = null,
     isInstrumentUnregistered: Boolean = false,
     onRegisterInstrument: (() -> Unit)? = null,
     onOpenRefundSettlementDialog: () -> Unit = {}
 ) {
+    val repository = (LocalContext.current.applicationContext as? com.example.SpendTrackerApplication)?.repository
+    val renameScope = rememberCoroutineScope()
+    var renamePreview by remember(expense.id) { mutableStateOf<Pair<String, Set<Long>>?>(null) }
+    var editingRenameRule by remember(expense.id) { mutableStateOf(false) }
+    var renameCategory by remember(expense.id) { mutableStateOf(expense.category) }
+    var showRenameCategories by remember { mutableStateOf(false) }
+    var renameError by remember { mutableStateOf(false) }
+    var savingRenameRule by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboardManager = LocalClipboardManager.current
     var copiedToClipboard by remember { mutableStateOf(false) }
@@ -467,7 +481,7 @@ internal fun TransactionDetailBottomSheet(
                                             .clickable {
                                                 val targetName = originalParsedMerchant!!
                                                 editedMerchantName = targetName
-                                                onEditMerchant(expense.id, expense.merchantOrRecipient, targetName, expense.category)
+                                                onEditMerchant(expense.id, targetName)
                                             }
                                             .testTag("detail_undo_merchant")
                                     ) {
@@ -706,6 +720,12 @@ internal fun TransactionDetailBottomSheet(
         }
 
         if (showEditMerchantDialog) {
+            LaunchedEffect(expense.id) {
+                editingRenameRule = false
+                renameCategory = expense.category
+                renameError = false
+                renamePreview = repository?.previewMerchantRename(expense.id)
+            }
             AlertDialog(
                 onDismissRequest = { showEditMerchantDialog = false },
                 title = {
@@ -718,7 +738,11 @@ internal fun TransactionDetailBottomSheet(
                 text = {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Renaming this merchant will update this transaction, match past transactions, and save an automatic classification and alias rule for future SMS from '${expense.merchantOrRecipient}'.",
+                            text = if (editingRenameRule) {
+                                val preview = renamePreview
+                                if (preview == null) "This transaction has no reliable match for a rule."
+                                else "Match: ${com.example.data.MerchantRenameRule.label(preview.first)}. Apply the name and category to ${preview.second.size} existing transactions and future matches."
+                            } else "This changes the name on this transaction.",
                             style = MaterialTheme.typography.bodySmall,
                             color = SavioSlateMuted
                         )
@@ -733,17 +757,55 @@ internal fun TransactionDetailBottomSheet(
                             colors = savioOutlinedTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (editingRenameRule) {
+                            Box {
+                                TextButton(onClick = { showRenameCategories = true }) { Text(renameCategory) }
+                                DropdownMenu(expanded = showRenameCategories, onDismissRequest = { showRenameCategories = false }) {
+                                    com.example.ai.OpenRouterCategorizer.KNOWN_CATEGORIES.forEach { category ->
+                                        DropdownMenuItem(text = { Text(category) }, onClick = {
+                                            renameCategory = category
+                                            showRenameCategories = false
+                                        })
+                                    }
+                                }
+                            }
+                            if (renameError) Text("The rule could not be saved. Review the updated matches and try again.")
+                            TextButton(onClick = { editingRenameRule = false }) { Text("This transaction only") }
+                        } else if (renamePreview != null) {
+                            TextButton(onClick = { editingRenameRule = true }) { Text("Set a matching rule") }
+                        }
                     }
                 },
                 confirmButton = {
                     Button(
+                        enabled = !savingRenameRule && editedMerchantName.isNotBlank() &&
+                            (!editingRenameRule || renamePreview != null),
                         onClick = {
-                            if (editedMerchantName.isNotBlank()) {
+                            if (editingRenameRule) {
+                                val preview = renamePreview ?: return@Button
+                                val alias = editedMerchantName.trim()
+                                val category = renameCategory
+                                savingRenameRule = true
+                                renameScope.launch {
+                                    try {
+                                        if (repository?.applyMerchantRename(expense.id, alias, category, preview) == true) {
+                                            showEditMerchantDialog = false
+                                        } else {
+                                            renamePreview = repository?.previewMerchantRename(expense.id)
+                                            renameError = true
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        renameError = true
+                                    } finally {
+                                        savingRenameRule = false
+                                    }
+                                }
+                            } else if (editedMerchantName.isNotBlank()) {
                                 onEditMerchant?.invoke(
                                     expense.id,
-                                    expense.merchantOrRecipient,
-                                    editedMerchantName.trim(),
-                                    expense.category
+                                    editedMerchantName.trim()
                                 )
                                 showEditMerchantDialog = false
                             }
@@ -754,7 +816,7 @@ internal fun TransactionDetailBottomSheet(
                         ),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Save & Apply Rule")
+                        Text(if (editingRenameRule) "Save & Apply Rule" else "Save")
                     }
                 },
                 dismissButton = {

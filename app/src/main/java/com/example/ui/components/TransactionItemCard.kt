@@ -380,7 +380,7 @@ data class TransactionCardActions(
     val onToggleExclude: ((Long, Boolean) -> Unit)? = null,
     val onToggleRecurring: ((Long, Boolean) -> Unit)? = null,
     val onOpenMerchantSheet: ((String) -> Unit)? = null,
-    val onEditMerchant: ((id: Long, oldMerchant: String, newMerchant: String, category: String) -> Unit)? = null,
+    val onEditMerchant: ((id: Long, newMerchant: String) -> Unit)? = null,
     val onUpdateRefundSettlement: ((Long, Double) -> Unit)? = null,
     val onIdentifyTransfer: ((ExpenseEntity) -> Unit)? = null,
     val onAddInstrument: ((ExpenseEntity) -> Unit)? = null

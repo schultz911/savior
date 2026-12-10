@@ -204,37 +204,57 @@ class ExpenseRepository(
         inserted
     }
 
-    suspend fun updateMerchantName(
-        id: Long,
-        oldMerchant: String,
-        newMerchant: String,
-        category: String
-    ) = withContext(Dispatchers.IO) {
-        val cleanNew = newMerchant.trim()
-        val cleanOld = oldMerchant.trim()
-        if (cleanNew.isBlank()) return@withContext
-
-        // 1. Update Room records
-        expenseDao.updateMerchantName(id, cleanNew)
-        if (cleanOld.isNotBlank() && !cleanOld.equals(cleanNew, ignoreCase = true)) {
-            expenseDao.updateMerchantNameForMatching(cleanOld, cleanNew)
-
-            // 2. Autosave deterministic rule and alias in merchant_rules table
-            merchantRuleDao?.insertRule(
-                MerchantRuleEntity(
-                    merchantPattern = cleanOld,
-                    assignedCategory = category,
-                    normalizedAlias = cleanNew,
-                    isRegex = false,
-                    createdAt = System.currentTimeMillis()
-                )
-            )
-            // 3. Save to merchant preferences
-            preferences.saveMerchantCategory(cleanNew, category)
-        }
-
+    suspend fun updateMerchantName(id: Long, newMerchant: String) = withContext(Dispatchers.IO) {
+        val cleanName = newMerchant.trim()
+        if (cleanName.isBlank()) return@withContext
+        expenseDao.updateMerchantName(id, cleanName)
         if (preferences.isPersistentNotificationEnabled) {
             LiveExpenditureNotificationService.updateLiveExpenditure(context)
+        }
+    }
+
+    internal suspend fun previewMerchantRename(id: Long): Pair<String, Set<Long>>? = withContext(Dispatchers.IO) {
+        val row = expenseDao.getExpenseById(id) ?: return@withContext null
+        val pattern = MerchantRenameRule.pattern(row) ?: return@withContext null
+        pattern to expenseDao.getAllExpensesSync().filter { it.id == id || MerchantRenameRule.matches(pattern, it) }
+            .mapTo(linkedSetOf()) { it.id }
+    }
+
+    internal suspend fun applyMerchantRename(id: Long, alias: String, category: String, preview: Pair<String, Set<Long>>): Boolean =
+        withContext(Dispatchers.IO) {
+            val rules = merchantRuleDao ?: return@withContext false
+            if (alias.isBlank() || category.isBlank()) return@withContext false
+            val app = context.applicationContext as com.example.SpendTrackerApplication
+            val applied = app.database.withTransaction {
+                if (previewMerchantRename(id) != preview) return@withTransaction false
+                val type = when (category) {
+                    "Self" -> ExpenseType.SELF
+                    "Credit Card Bill" -> ExpenseType.CREDIT_CARD
+                    "Transfers" -> ExpenseType.P2P
+                    else -> ExpenseType.MERCHANT
+                }
+                rules.insertRule(MerchantRuleEntity(
+                    merchantPattern = preview.first, assignedCategory = category, normalizedAlias = alias.trim(),
+                    isRegex = false, createdAt = System.currentTimeMillis()
+                ))
+                for (rowId in preview.second) {
+                    expenseDao.updateMerchantName(rowId, alias.trim())
+                    expenseDao.updateCategoryAndType(rowId, category, type)
+                }
+                true
+            }
+            if (applied && preferences.isPersistentNotificationEnabled) {
+                LiveExpenditureNotificationService.updateLiveExpenditure(context)
+            }
+            applied
+        }
+
+    suspend fun repairUnnamedSmsTransactions() = withContext(Dispatchers.IO) {
+        for (expense in expenseDao.getUnnamedSmsTransactions()) {
+            val name = com.example.sms.SmsParser.parse(expense.rawBody, expense.sender)?.title ?: continue
+            if (com.example.sms.SmsParser.isNamedPayee(name)) {
+                expenseDao.repairSmsName(expense.id, expense.portableId, expense.merchantOrRecipient, name)
+            }
         }
     }
 
@@ -317,6 +337,8 @@ class ExpenseRepository(
                     }
                     expense.copy(refundPurchaseId = purchaseId)
                 }
+                val now = System.currentTimeMillis()
+                expenseDao.saveLedgerDeletions(expenses.map { LedgerDeletion.forRow(it, true, now) })
                 ids.chunked(500).forEach { expenseDao.deleteExpensesByIds(it) }
                 undoRows
             }
@@ -330,6 +352,9 @@ class ExpenseRepository(
         if (expenses.isEmpty()) return@withContext
         expenseDao.restoreVaultRows {
             val inserted = expenseDao.insertExpenses(expenses)
+            val now = System.currentTimeMillis()
+            expenseDao.saveLedgerDeletions(expenses.zip(inserted).filter { it.second > 0 }
+                .map { LedgerDeletion.forRow(it.first, false, now) })
             val restoredIds = expenses.zip(inserted).filter { it.second > 0 }.mapTo(mutableSetOf()) { it.first.portableId }
             for ((expense, id) in expenses.zip(inserted)) {
                 val purchaseId = expense.refundPurchaseId ?: continue
@@ -435,7 +460,13 @@ class ExpenseRepository(
     suspend fun clearAll() = withContext(Dispatchers.IO) {
         syncMutex.lock()
         try {
-            expenseDao.clearAll()
+            expenseDao.deleteLedgerRows {
+                val rows = expenseDao.getAllExpensesSync()
+                val now = System.currentTimeMillis()
+                expenseDao.saveLedgerDeletions(rows.map { LedgerDeletion.forRow(it, true, now) })
+                expenseDao.clearAll()
+                emptyList()
+            }
             preferences.lastSyncTimestamp = System.currentTimeMillis() + 60_000L
         } finally {
             syncMutex.unlock()
@@ -539,6 +570,7 @@ class ExpenseRepository(
                                 expenseDao.applyRefund(purchase.id, -(refund.sourceAmount ?: refund.amount))
                             }
                         }
+                        expenseDao.saveLedgerDeletions(listOf(LedgerDeletion.reset(resetMonth, System.currentTimeMillis())))
                         val removed = expenseDao.wipeMonth(resetMonth)
                         val added = rebuild.writes.count { it() != null }
                         if (added == 0 && removed > 0 && !allowEmpty) throw EmptyRescan()

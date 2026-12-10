@@ -338,15 +338,11 @@ class LedgerInstrumentAndBackupTest {
     val id2 = dao.insertExpense(exp2)
 
     // Edit merchant name
-    repo.updateMerchantName(id1, "SWIGGY BANGALORE", "Swiggy", "Food & Dining")
+    repo.updateMerchantName(id1, "Swiggy")
 
-    val updated1 = dao.getExpenseById(id1)
-    val updated2 = dao.getExpenseById(id2)
-    assertEquals("Swiggy", updated1?.merchantOrRecipient)
-    assertEquals("Swiggy", updated2?.merchantOrRecipient)
-
-    val rules = ruleDao.getAllRulesSync()
-    assertTrue(rules.any { it.merchantPattern.equals("SWIGGY BANGALORE", ignoreCase = true) && it.normalizedAlias == "Swiggy" && it.assignedCategory == "Food & Dining" })
+    assertEquals("Swiggy", dao.getExpenseById(id1)?.merchantOrRecipient)
+    assertEquals("SWIGGY BANGALORE", dao.getExpenseById(id2)?.merchantOrRecipient)
+    assertTrue(ruleDao.getAllRulesSync().isEmpty())
 
     db.close()
   }
@@ -488,9 +484,9 @@ class LedgerInstrumentAndBackupTest {
   }
 
   @Test
-  fun `test version name is 3_1_1`() {
-    assertEquals("3.1.1", com.example.BuildConfig.VERSION_NAME)
-    assertEquals(43, com.example.BuildConfig.VERSION_CODE)
+  fun `test version name is 3_1_2`() {
+    assertEquals("3.1.2", com.example.BuildConfig.VERSION_NAME)
+    assertEquals(44, com.example.BuildConfig.VERSION_CODE)
   }
 
   @Test

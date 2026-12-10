@@ -824,9 +824,9 @@ class ExpenseViewModel(
         }
     }
 
-    fun updateMerchantName(expenseId: Long, oldMerchant: String, newMerchant: String, category: String) {
+    fun updateMerchantName(expenseId: Long, newMerchant: String) {
         viewModelScope.launch {
-            repository.updateMerchantName(expenseId, oldMerchant, newMerchant, category)
+            repository.updateMerchantName(expenseId, newMerchant)
             _syncFeedback.value = "Merchant updated to '$newMerchant' and auto-rule saved"
         }
     }

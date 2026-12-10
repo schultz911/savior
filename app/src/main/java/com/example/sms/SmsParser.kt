@@ -517,21 +517,39 @@ object SmsParser {
         return ""
     }
 
+    private val EXPLICIT_PAYEE = Regex(
+            """(?i)(?:\b(?:to|at)\s+|\s@\s*|\bmerchant:\s*)([\p{L}][\p{L}\p{M}\p{N}&’'_-]*(?:[ \t]+[\p{L}\p{M}\p{N}&’'_-]+)*?)(?=[ \t]+(?:on|for|via|using|ref|avl|bal|dated)\b|[ \t]*(?:\(|[.,;!\r\n]|$))"""
+        )
+
     private fun extractMerchant(text: String, isTransfer: Boolean): String {
         for (pattern in MERCHANT_PATTERNS) {
             val matcher = pattern.matcher(text)
             while (matcher.find()) {
                 val match = matcher.group(1)?.trim() ?: ""
                 val clean = cleanMerchantName(match)
-                if (clean.length in 2..35 && !isBankName(clean) && clean.any { it.isLetter() } && !clean.startsWith("UPI (", ignoreCase = true)) {
+                if (isNamedPayee(clean) || ('@' in clean && clean.none(Char::isWhitespace))) {
                     return clean
                 }
             }
+        }
+        EXPLICIT_PAYEE.findAll(text).forEach { match ->
+            val candidate = cleanMerchantName(match.groupValues[1])
+            if (isNamedPayee(candidate)) return candidate
         }
 
         // Never fall back to bank name or SMS sender!
         return if (isTransfer) "Transfer Recipient" else "Merchant / Payee"
     }
+
+    fun preferredPayee(cloudName: String, localName: String?): String = when {
+        isNamedPayee(cloudName) -> cloudName
+        localName != null && isNamedPayee(localName) -> localName
+        else -> cloudName
+    }
+
+    internal fun isNamedPayee(name: String): Boolean =
+        isSpecificMerchant(name) && '@' !in name && !ACCOUNT_LIKE_MERCHANT_REGEX.matches(name) &&
+            !NORMALIZED_ACCOUNT_NAME.matches(name)
 
     /**
      * Dedicated refund merchant extractor.
@@ -902,6 +920,7 @@ object SmsParser {
     private val GENERIC_TRANSFER_RECIPIENTS = setOf(
         "", "unknown", "transfer recipient", "merchant / payee", "upi", "bank transfer", "transfer"
     )
+    private val NORMALIZED_ACCOUNT_NAME = Regex("""(?i)^(?:(?:a\s*c|acct|account)\s+)?x+\s*\d{3,16}$""")
 
     /**
      * Extracts a stable destination account phrase (with directional "to " cue) or UPI VPA token
@@ -910,7 +929,7 @@ object SmsParser {
     fun extractTransferDestinationToken(rawBody: String, merchantOrRecipient: String = ""): String? {
         if (rawBody.isNotBlank()) {
             TRANSFER_DEST_VPA_REGEX.find(rawBody)?.groupValues?.getOrNull(1)?.trim()?.let {
-                if (it.isNotBlank()) return it
+                if (it.isNotBlank()) return it.trimEnd('.', ',', ';')
             }
             TRANSFER_DEST_ACCOUNT_REGEX.find(rawBody)?.groupValues?.getOrNull(1)?.trim()?.let {
                 if (it.isNotBlank() && it.any { c -> c.isDigit() }) return "to $it"
@@ -937,7 +956,7 @@ object SmsParser {
 
         val norm = expense.merchantOrRecipient.trim().lowercase(Locale.US)
         if (norm in GENERIC_TRANSFER_RECIPIENTS) return true
-        if (ACCOUNT_LIKE_MERCHANT_REGEX.matches(expense.merchantOrRecipient.trim())) return true
+        if ('@' in norm || ACCOUNT_LIKE_MERCHANT_REGEX.matches(norm) || NORMALIZED_ACCOUNT_NAME.matches(norm)) return true
         return false
     }
 }
