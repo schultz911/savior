@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -103,6 +105,8 @@ fun CalendarAnalyticsTab(
     registeredInstrumentNames: Set<String> = emptySet(),
     onSelectMonth: (String) -> Unit,
     onNavigateToDashboard: () -> Unit = {},
+    onSetSalary: (() -> Unit)? = null,
+    onAddTransaction: (() -> Unit)? = null,
     onDeleteMonth: ((String) -> Unit)? = null,
     cardActions: TransactionCardActions = TransactionCardActions(),
     isBlacklistedMerchant: ((String) -> Boolean)? = null,
@@ -202,6 +206,7 @@ fun CalendarAnalyticsTab(
                 isBlacklistedMerchant?.invoke(it) == true
             }
     }
+    val hasSalary = monthlySalary > 0.0
     val selectedSavings = monthlySalary - selectedTotalSpend
 
     // Month-over-Month (MoM) Delta Calculations
@@ -331,7 +336,7 @@ fun CalendarAnalyticsTab(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Monthly saved vs overspent",
+                                text = if (hasSalary) "Monthly saved vs overspent" else "Monthly net spend",
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                 color = SavioSlateMuted
                             )
@@ -438,8 +443,8 @@ fun CalendarAnalyticsTab(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Minimal Legend
-                    Row(
+                    // Savings and deficit legend applies only with a salary.
+                    if (hasSalary) Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -484,7 +489,8 @@ fun CalendarAnalyticsTab(
                         onSelectMonth = onSelectMonth,
                         onBarSelect = { onSelectMonth(it) },
                         onDeleteMonth = onDeleteMonth,
-                        currency = currency
+                        currency = currency,
+                        spendOnly = !hasSalary
                     )
                 }
             }
@@ -559,26 +565,33 @@ fun CalendarAnalyticsTab(
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (selectedSavings >= 0) "Net Saved" else "Overspent",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                color = SavioSlateMuted
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = if (selectedSavings >= 0) {
-                                    "+$currency${numberFormatter.format(selectedSavings)}"
-                                } else {
-                                    "-$currency${numberFormatter.format(-selectedSavings)}"
-                                },
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.5).sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = if (selectedSavings >= 0) SavioSavingsGreen else SavioSpendRed
-                            )
+                            if (hasSalary) {
+                                Text(
+                                    text = if (selectedSavings >= 0) "Net Saved" else "Overspent",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = SavioSlateMuted
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = if (selectedSavings >= 0) {
+                                        "+$currency${numberFormatter.format(selectedSavings)}"
+                                    } else {
+                                        "-$currency${numberFormatter.format(-selectedSavings)}"
+                                    },
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontSize = 26.sp,
+                                        textDirection = TextDirection.Ltr,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.5).sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = if (selectedSavings >= 0) SavioSavingsGreen else SavioSpendRed
+                                )
+                            } else if (onSetSalary != null) {
+                                TextButton(onClick = onSetSalary) {
+                                    Text("Set monthly salary", color = com.example.ui.theme.SavioAccentText)
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.width(12.dp))
@@ -604,31 +617,33 @@ fun CalendarAnalyticsTab(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(thickness = 1.dp, color = GlassCardBorderSubtle)
-                    Spacer(modifier = Modifier.height(10.dp))
+                    if (hasSalary) {
+                        HorizontalDivider(thickness = 1.dp, color = GlassCardBorderSubtle)
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Monthly salary $currency${numberFormatter.format(monthlySalary)}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = SavioSlateMuted
-                        )
-                        Text(
-                            text = "$salaryPercent% of salary spent",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = if (selectedTotalSpend > monthlySalary) SavioSpendRed else com.example.ui.theme.SavioAccentText
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Monthly salary $currency${numberFormatter.format(monthlySalary)}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.5.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = SavioSlateMuted
+                            )
+                            Text(
+                                text = "$salaryPercent% of salary spent",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (selectedTotalSpend > monthlySalary) SavioSpendRed else com.example.ui.theme.SavioAccentText
+                            )
+                        }
                     }
                 }
             }
@@ -853,13 +868,16 @@ fun CalendarAnalyticsTab(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        val isFiltered = analyticsFilter != ExpenseFilter.ALL || selectedAccount != null
+                        val month = ExpenseEntity.formatMonthDisplay(selectedMonthKey)
                         Text(
-                            text = "No expenditures found for ${analyticsFilter.label} in ${ExpenseEntity.formatMonthDisplay(selectedMonthKey)}.",
+                            text = if (isFiltered) "No matching transactions in $month"
+                            else "No transactions in $month",
                             style = MaterialTheme.typography.bodyMedium,
                             color = SavioSlateMuted,
                             textAlign = TextAlign.Center
                         )
-                        if (analyticsFilter != ExpenseFilter.ALL || selectedAccount != null) {
+                        if (isFiltered) {
                             androidx.compose.material3.OutlinedButton(
                                 onClick = {
                                     analyticsFilter = ExpenseFilter.ALL
@@ -869,6 +887,10 @@ fun CalendarAnalyticsTab(
                                 modifier = Modifier.height(48.dp)
                             ) {
                                 Text("Reset Filters", fontWeight = FontWeight.Bold, color = com.example.ui.theme.SavioAccentText)
+                            }
+                        } else if (onAddTransaction != null) {
+                            androidx.compose.material3.Button(onClick = onAddTransaction) {
+                                Text("Add Transaction")
                             }
                         }
                     }

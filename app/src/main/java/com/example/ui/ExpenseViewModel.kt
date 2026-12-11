@@ -153,20 +153,18 @@ class ExpenseViewModel(
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
+    val hasCompletedInboxScan = preferences.hasCompletedInboxScan
+
     private val _syncFeedback = MutableStateFlow<String?>(null)
     val syncFeedback: StateFlow<String?> = _syncFeedback.asStateFlow()
 
     private val _currency = MutableStateFlow(preferences.currency)
     val currency: StateFlow<String> = _currency.asStateFlow()
 
-    private val _monthlySalary = MutableStateFlow(
-        if (preferences.monthlySalary > 0) preferences.monthlySalary else 50000.0
-    )
+    private val _monthlySalary = MutableStateFlow(preferences.monthlySalary)
     val monthlySalary: StateFlow<Double> = _monthlySalary.asStateFlow()
 
-    private val _savingsGoal = MutableStateFlow(
-        if (preferences.savingsGoal > 0) preferences.savingsGoal else 15000.0
-    )
+    private val _savingsGoal = MutableStateFlow(preferences.savingsGoal)
     val savingsGoal: StateFlow<Double> = _savingsGoal.asStateFlow()
 
     private val _monthlyBudget = MutableStateFlow(preferences.monthlyBudget)
@@ -634,6 +632,7 @@ class ExpenseViewModel(
     }
 
     fun syncSmsInbox() {
+        if (_isSyncing.value) return
         viewModelScope.launch {
             _isSyncing.value = true
             _syncFeedback.value = "Scanning & AI-validating SMS messages..."
@@ -648,8 +647,10 @@ class ExpenseViewModel(
                 } else {
                     "SMS scan complete. No new expenditures detected."
                 }
-            } catch (e: Exception) {
-                _syncFeedback.value = "Error scanning messages: ${e.localizedMessage}"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _syncFeedback.value = "Could not scan SMS. Check SMS access and try again."
             } finally {
                 _isSyncing.value = false
             }
@@ -917,9 +918,11 @@ class ExpenseViewModel(
 
     fun getExpensesByIds(ids: List<Long>, onResult: (List<ExpenseEntity>) -> Unit) {
         viewModelScope.launch {
-            onResult(repository.getExpensesByIds(ids))
+            onResult(getExpensesByIds(ids))
         }
     }
+
+    suspend fun getExpensesByIds(ids: List<Long>): List<ExpenseEntity> = repository.getExpensesByIds(ids)
 
     fun resolveUnknownTransfer(
         expenseId: Long,

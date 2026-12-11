@@ -762,7 +762,8 @@ object ExpenseProcessingHelper {
                 category = category,
                 currentCategoryTotal = totalSpentInCat,
                 categoryLimit = limit,
-                currency = prefs.currency
+                currency = prefs.currency,
+                monthKey = monthKey
             )
         }
     }

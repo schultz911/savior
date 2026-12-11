@@ -1,5 +1,9 @@
 package com.example
 
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.ui.text.style.TextDirection
+import com.example.ui.theme.SavioAccentText
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -86,6 +90,18 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.MainActivity.Companion.EXTRA_ASSIGN_CATEGORY_EXPENSE_ID
+import com.example.MainActivity.Companion.EXTRA_DUPLICATE_EXPENSE_IDS
+import com.example.MainActivity.Companion.EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID
+import com.example.MainActivity.Companion.EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID
+import com.example.MainActivity.Companion.EXTRA_LEDGER_CATEGORY
+import com.example.MainActivity.Companion.EXTRA_LEDGER_MONTH
+import com.example.MainActivity.Companion.EXTRA_NAVIGATE_TAB
+import com.example.MainActivity.Companion.EXTRA_OPEN_TRANSACTION_ID
+import com.example.MainActivity.Companion.EXTRA_SHOW_MANUAL_ADD
+import com.example.MainActivity.Companion.EXTRA_SHOW_RECURRING_COMMITMENTS
+import com.example.MainActivity.Companion.EXTRA_TRIGGER_SYNC
+import com.example.MainActivity.Companion.TAB_ANALYTICS
 import com.example.data.ExpenseEntity
 import com.example.data.InstrumentRuleEntity
 import com.example.ui.components.InstrumentEditorSheet
@@ -107,6 +123,7 @@ import com.example.ui.components.LedgerDateHeader
 import com.example.ui.components.LedgerFlatEntry
 import com.example.ui.components.LedgerGroupedRow
 import com.example.ui.components.TransactionCardActions
+import com.example.ui.components.TransactionDetailActionsSheet
 import com.example.ui.components.TransactionItemCard
 import com.example.ui.components.flattenLedgerGroups
 import com.example.ui.components.groupExpensesByDate
@@ -179,16 +196,10 @@ class MainActivity : FragmentActivity() {
                     viewModel = viewModel,
                     manualAddTrigger = manualAddTrigger,
                     syncTrigger = syncTrigger,
-                    initialAssignExpenseId = assignCategoryExpenseIdState,
-                    initialIdentifyInstrumentExpenseId = identifyInstrumentExpenseIdState,
-                    initialIdentifyTransferExpenseId = identifyTransferExpenseIdState,
-                    initialDuplicateExpenseIds = duplicateExpenseIdsState,
-                    initialNavigateTab = initialNavigateTab,
-                    onTabNavigated = { initialNavigateTab = null },
-                    onAssignHandled = { assignCategoryExpenseIdState = null },
-                    onInstrumentIdentified = { identifyInstrumentExpenseIdState = null },
-                    onTransferIdentified = { identifyTransferExpenseIdState = null },
-                    onDuplicatesHandled = { duplicateExpenseIdsState = null }
+                    notificationIntent = notificationIntent,
+                    onNotificationHandled = { handled ->
+                        if (notificationIntent === handled) notificationIntent = null
+                    }
                 )
             }
         }
@@ -228,50 +239,16 @@ class MainActivity : FragmentActivity() {
 
     private var manualAddTrigger by mutableStateOf(0L)
     private var syncTrigger by mutableStateOf(0L)
-    private var assignCategoryExpenseIdState by mutableStateOf<Long?>(null)
-    private var identifyInstrumentExpenseIdState by mutableStateOf<Long?>(null)
-    private var identifyTransferExpenseIdState by mutableStateOf<Long?>(null)
-    private var duplicateExpenseIdsState by mutableStateOf<List<Long>?>(null)
-    private var initialNavigateTab by mutableStateOf<SavioScreenTab?>(null)
+    private var notificationIntent by mutableStateOf<android.content.Intent?>(null)
 
     private fun handleIntent(intent: android.content.Intent?) {
-        if (intent != null) {
-            val isTrustedInternal = AppSecurityManager.isTrustedInternalIntent(intent)
-            if (intent.action == ACTION_ADD_SPEND ||
-                intent.action == ACTION_ADD_CASH ||
-                intent.action == LiveExpenditureNotificationService.ACTION_ADD_SPEND ||
-                (isTrustedInternal && intent.getBooleanExtra(EXTRA_SHOW_MANUAL_ADD, false))) {
-                manualAddTrigger = System.currentTimeMillis()
-            }
-            if (intent.action == ACTION_SYNC_SMS ||
-                (isTrustedInternal && intent.getBooleanExtra(EXTRA_TRIGGER_SYNC, false))) {
-                syncTrigger = System.currentTimeMillis()
-            }
-            if (isTrustedInternal && intent.hasExtra(EXTRA_ASSIGN_CATEGORY_EXPENSE_ID)) {
-                assignCategoryExpenseIdState = intent.getLongExtra(EXTRA_ASSIGN_CATEGORY_EXPENSE_ID, -1L)
-            }
-            if (isTrustedInternal && intent.hasExtra(EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID)) {
-                identifyInstrumentExpenseIdState = intent.getLongExtra(EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID, -1L)
-                initialNavigateTab = SavioScreenTab.ANALYTICS
-            }
-            if (isTrustedInternal && intent.hasExtra(EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID)) {
-                identifyTransferExpenseIdState = intent.getLongExtra(EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID, -1L)
-                initialNavigateTab = SavioScreenTab.DASHBOARD
-            }
-            if (isTrustedInternal && intent.hasExtra(EXTRA_DUPLICATE_EXPENSE_IDS)) {
-                val ids = intent.getLongArrayExtra(EXTRA_DUPLICATE_EXPENSE_IDS)?.toList().orEmpty()
-                if (ids.isNotEmpty()) {
-                    duplicateExpenseIdsState = ids
-                    initialNavigateTab = SavioScreenTab.DASHBOARD
-                }
-            }
-            if (isTrustedInternal && (intent.getIntExtra("extra_open_tab", -1) == 1 ||
-                intent.getStringExtra(EXTRA_NAVIGATE_TAB) == TAB_ANALYTICS ||
-                intent.getStringExtra("extra_open_tab") == "ANALYTICS")) {
-                initialNavigateTab = SavioScreenTab.ANALYTICS
-            } else if (isTrustedInternal && intent.getStringExtra(EXTRA_NAVIGATE_TAB) == TAB_DASHBOARD) {
-                initialNavigateTab = SavioScreenTab.DASHBOARD
-            }
+        if (intent == null) return
+        if (AppSecurityManager.isTrustedInternalIntent(intent)) {
+            notificationIntent = intent
+        } else if (intent.action == ACTION_ADD_SPEND || intent.action == ACTION_ADD_CASH) {
+            manualAddTrigger = System.currentTimeMillis()
+        } else if (intent.action == ACTION_SYNC_SMS) {
+            syncTrigger = System.currentTimeMillis()
         }
     }
 
@@ -281,6 +258,10 @@ class MainActivity : FragmentActivity() {
         const val ACTION_SYNC_SMS = "com.example.savior.ACTION_SYNC_SMS"
         const val EXTRA_TRIGGER_SYNC = "extra_trigger_sync"
         const val EXTRA_SHOW_MANUAL_ADD = "extra_show_manual_add"
+        const val EXTRA_OPEN_TRANSACTION_ID = "extra_open_transaction_id"
+        const val EXTRA_LEDGER_CATEGORY = "extra_ledger_category"
+        const val EXTRA_LEDGER_MONTH = "extra_ledger_month"
+        const val EXTRA_SHOW_RECURRING_COMMITMENTS = "extra_show_recurring_commitments"
         const val EXTRA_ASSIGN_CATEGORY_EXPENSE_ID = "extra_assign_category_expense_id"
         const val EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID = "extra_identify_instrument_expense_id"
         const val EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID = "extra_identify_transfer_expense_id"
@@ -297,16 +278,8 @@ fun SpendTrackerScreen(
     viewModel: ExpenseViewModel,
     manualAddTrigger: Long = 0L,
     syncTrigger: Long = 0L,
-    initialAssignExpenseId: Long? = null,
-    initialIdentifyInstrumentExpenseId: Long? = null,
-    initialIdentifyTransferExpenseId: Long? = null,
-    initialDuplicateExpenseIds: List<Long>? = null,
-    initialNavigateTab: SavioScreenTab? = null,
-    onTabNavigated: () -> Unit = {},
-    onAssignHandled: () -> Unit = {},
-    onInstrumentIdentified: () -> Unit = {},
-    onTransferIdentified: () -> Unit = {},
-    onDuplicatesHandled: () -> Unit = {},
+    notificationIntent: android.content.Intent? = null,
+    onNotificationHandled: (android.content.Intent) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -343,6 +316,7 @@ fun SpendTrackerScreen(
     val currency by viewModel.currency.collectAsStateWithLifecycle()
     val monthlyBudget by viewModel.monthlyBudget.collectAsStateWithLifecycle()
     val isNotificationActive by viewModel.isPersistentNotificationEnabled.collectAsStateWithLifecycle()
+    val hasCompletedInboxScan by viewModel.hasCompletedInboxScan.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val syncFeedback by viewModel.syncFeedback.collectAsStateWithLifecycle()
 
@@ -351,6 +325,15 @@ fun SpendTrackerScreen(
     val categoryLimits by viewModel.categoryLimits.collectAsStateWithLifecycle()
     val isAppLocked by AppSecurityManager.isLocked.collectAsStateWithLifecycle()
     var biometricErrorMessage by remember { mutableStateOf<String?>(null) }
+    var openIncomeTargets by rememberSaveable { mutableStateOf(false) }
+    fun openSalarySettings() {
+        openIncomeTargets = true
+        viewModel.setTab(SavioScreenTab.SETTINGS)
+    }
+    LaunchedEffect(currentTab) {
+        if (currentTab != SavioScreenTab.SETTINGS) openIncomeTargets = false
+    }
+
     var showLaunchSplash by rememberSaveable { mutableStateOf(true) }
     val isVaultLocked = isAppLocked && isBiometricLockEnabled && !AppSecurityManager.isAwaitingActivityResult
     val isBiometricOverlayVisible = isVaultLocked && !showLaunchSplash
@@ -512,6 +495,8 @@ fun SpendTrackerScreen(
     var pendingCurrency by remember { mutableStateOf<String?>(null) }
     var resetRescanMonth by remember { mutableStateOf<String?>(null) }
     var confirmEmptyReset by remember { mutableStateOf(false) }
+    var notificationDetailExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
+    var notificationRefundExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var assignCategoryTargetExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var editingInstrumentRule by remember { mutableStateOf<InstrumentRuleEntity?>(null) }
     var identifyTransferTargetExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
@@ -576,56 +561,65 @@ fun SpendTrackerScreen(
         }
     }
 
-    // Check if initialAssignExpenseId is provided from notification (cold-start safe, one-shot)
-    LaunchedEffect(initialAssignExpenseId, isVaultLocked) {
-        if (!isVaultLocked && initialAssignExpenseId != null && initialAssignExpenseId > 0) {
-            viewModel.getExpensesByIds(listOf(initialAssignExpenseId)) { found ->
-                found.firstOrNull { !isBlacklistedLookup(it.merchantOrRecipient) }?.let { assignCategoryTargetExpense = it }
-                onAssignHandled()
-            }
-        }
-    }
+    LaunchedEffect(notificationIntent, isVaultLocked) {
+        val route = notificationIntent ?: return@LaunchedEffect
+        if (isVaultLocked) return@LaunchedEffect
 
-    // Check if initialIdentifyInstrumentExpenseId is provided from notification (cold-start safe)
-    LaunchedEffect(initialIdentifyInstrumentExpenseId, isVaultLocked) {
-        if (!isVaultLocked && initialIdentifyInstrumentExpenseId != null && initialIdentifyInstrumentExpenseId > 0) {
-            viewModel.getExpensesByIds(listOf(initialIdentifyInstrumentExpenseId)) { found ->
-                val exp = found.firstOrNull { !isBlacklistedLookup(it.merchantOrRecipient) }
-                if (exp != null) {
-                    editingInstrumentRule = com.example.util.InstrumentResolver.draftRuleFromExpense(exp)
+        showManualAddDialog = false
+        parsedManualSms = null
+        assignCategoryTargetExpense = null
+        notificationDetailExpense = null
+        notificationRefundExpense = null
+        editingInstrumentRule = null
+        identifyTransferTargetExpense = null
+        duplicateResolutionExpenses = emptyList()
+        showRecurringCommitmentsSheet = false
+
+        val addSpend = route.action == MainActivity.ACTION_ADD_SPEND || route.getBooleanExtra(EXTRA_SHOW_MANUAL_ADD, false)
+        val showAnalytics = route.getStringExtra(EXTRA_NAVIGATE_TAB) == TAB_ANALYTICS ||
+            route.getIntExtra("extra_open_tab", -1) == 1 ||
+            route.getStringExtra("extra_open_tab") == "ANALYTICS"
+        viewModel.setTab(if (showAnalytics && !addSpend) SavioScreenTab.ANALYTICS else SavioScreenTab.DASHBOARD)
+        route.getStringExtra(EXTRA_LEDGER_MONTH)?.let(viewModel::selectMonth)
+
+        val expenseRoute = listOf(
+            EXTRA_OPEN_TRANSACTION_ID, EXTRA_ASSIGN_CATEGORY_EXPENSE_ID,
+            EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID, EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID
+        ).firstOrNull(route::hasExtra)
+        when {
+            addSpend -> showManualAddDialog = true
+            route.getBooleanExtra(EXTRA_TRIGGER_SYNC, false) -> viewModel.syncSmsInbox()
+            expenseRoute != null -> {
+                val id = route.getLongExtra(expenseRoute, -1L)
+                val expense = if (id > 0) viewModel.getExpensesByIds(listOf(id))
+                    .firstOrNull { !isBlacklistedLookup(it.merchantOrRecipient) } else null
+                if (expense != null) {
+                    when (expenseRoute) {
+                        EXTRA_OPEN_TRANSACTION_ID -> notificationDetailExpense = expense
+                        EXTRA_ASSIGN_CATEGORY_EXPENSE_ID -> assignCategoryTargetExpense = expense
+                        EXTRA_IDENTIFY_INSTRUMENT_EXPENSE_ID ->
+                            editingInstrumentRule = com.example.util.InstrumentResolver.draftRuleFromExpense(expense)
+                        EXTRA_IDENTIFY_TRANSFER_EXPENSE_ID -> identifyTransferTargetExpense = expense
+                    }
                 }
-                onInstrumentIdentified()
             }
-        }
-    }
-
-    LaunchedEffect(initialIdentifyTransferExpenseId, isVaultLocked) {
-        if (!isVaultLocked && initialIdentifyTransferExpenseId != null && initialIdentifyTransferExpenseId > 0) {
-            viewModel.getExpensesByIds(listOf(initialIdentifyTransferExpenseId)) { found ->
-                found.firstOrNull { !isBlacklistedLookup(it.merchantOrRecipient) }?.let { identifyTransferTargetExpense = it }
-                onTransferIdentified()
-            }
-        }
-    }
-
-    LaunchedEffect(initialDuplicateExpenseIds, isVaultLocked) {
-        val ids = initialDuplicateExpenseIds
-        if (!isVaultLocked && !ids.isNullOrEmpty()) {
-            viewModel.getExpensesByIds(ids) { found ->
-                val visibleDuplicates = found.filterNot { isBlacklistedLookup(it.merchantOrRecipient) }
-                if (visibleDuplicates.size >= 2) {
-                    duplicateResolutionExpenses = visibleDuplicates
+            route.hasExtra(EXTRA_DUPLICATE_EXPENSE_IDS) -> {
+                val ids = route.getLongArrayExtra(EXTRA_DUPLICATE_EXPENSE_IDS)?.toList().orEmpty()
+                if (ids.size >= 2) {
+                    val visible = viewModel.getExpensesByIds(ids)
+                        .filterNot { isBlacklistedLookup(it.merchantOrRecipient) }
+                    if (visible.size >= 2) duplicateResolutionExpenses = visible
                 }
-                onDuplicatesHandled()
+            }
+            route.hasExtra(EXTRA_LEDGER_CATEGORY) -> {
+                viewModel.clearAllFilters()
+                viewModel.setCategoryFilter(route.getStringExtra(EXTRA_LEDGER_CATEGORY))
+            }
+            route.getBooleanExtra(EXTRA_SHOW_RECURRING_COMMITMENTS, false) -> {
+                showRecurringCommitmentsSheet = true
             }
         }
-    }
-
-    LaunchedEffect(initialNavigateTab, isVaultLocked) {
-        if (!isVaultLocked && initialNavigateTab != null) {
-            viewModel.setTab(initialNavigateTab)
-            onTabNavigated()
-        }
+        onNotificationHandled(route)
     }
 
     // Check permissions
@@ -642,18 +636,20 @@ fun SpendTrackerScreen(
     }
 
     fun checkHasNotificationPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
+        val notifications = androidx.core.app.NotificationManagerCompat.from(context)
+        if (!notifications.areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return notifications.getNotificationChannel(LiveExpenditureNotificationService.CHANNEL_ID)
+            ?.importance != android.app.NotificationManager.IMPORTANCE_NONE
     }
 
     var hasSmsPermissions by remember { mutableStateOf(checkHasSmsPermissions()) }
     var hasNotificationPermission by remember { mutableStateOf(checkHasNotificationPermission()) }
+
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        hasSmsPermissions = checkHasSmsPermissions()
+        hasNotificationPermission = checkHasNotificationPermission()
+    }
 
     val permissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -858,6 +854,7 @@ fun SpendTrackerScreen(
                                 append("₹")
                             }
                         },
+                        style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                         modifier = Modifier.clickable {
                             if (currentTab == SavioScreenTab.SETTINGS) {
                                 viewModel.setTab(SavioScreenTab.DASHBOARD)
@@ -964,6 +961,13 @@ fun SpendTrackerScreen(
     ) { innerPadding ->
         Row(modifier = Modifier.fillMaxSize()) {
             if (isExpandedWidth) {
+                val railColors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = SavioAccentText,
+                    selectedTextColor = SavioAccentText,
+                    indicatorColor = SavioEmeraldContainer,
+                    unselectedIconColor = SavioSlateMuted,
+                    unselectedTextColor = SavioSlateMuted
+                )
                 androidx.compose.material3.NavigationRail(
                     containerColor = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.padding(top = innerPadding.calculateTopPadding()),
@@ -984,18 +988,21 @@ fun SpendTrackerScreen(
                     }
                 ) {
                     androidx.compose.material3.NavigationRailItem(
+                        colors = railColors,
                         selected = currentTab == SavioScreenTab.DASHBOARD,
                         onClick = { viewModel.setTab(SavioScreenTab.DASHBOARD) },
                         icon = { Icon(Icons.Default.Dashboard, contentDescription = "Ledger") },
                         label = { Text("Ledger") }
                     )
                     androidx.compose.material3.NavigationRailItem(
+                        colors = railColors,
                         selected = currentTab == SavioScreenTab.ANALYTICS,
                         onClick = { viewModel.setTab(SavioScreenTab.ANALYTICS) },
                         icon = { Icon(Icons.Default.Insights, contentDescription = "Analytics") },
                         label = { Text("Analytics") }
                     )
                     androidx.compose.material3.NavigationRailItem(
+                        colors = railColors,
                         selected = currentTab == SavioScreenTab.SETTINGS,
                         onClick = { viewModel.setTab(SavioScreenTab.SETTINGS) },
                         icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
@@ -1034,6 +1041,8 @@ fun SpendTrackerScreen(
                         .padding(top = innerPadding.calculateTopPadding())
                 ) {
                     SettingsScreen(
+                        openIncomeTargets = openIncomeTargets,
+                        onIncomeTargetsOpened = { openIncomeTargets = false },
                         currentCurrency = currency,
                         currentThemeMode = currentThemeMode,
                         onUpdateThemeMode = { viewModel.setThemeMode(it) },
@@ -1203,6 +1212,8 @@ fun SpendTrackerScreen(
                         },
                         registeredInstrumentNames = registeredInstrumentNames,
                         onSelectMonth = { viewModel.selectMonth(it) },
+                        onSetSalary = ::openSalarySettings,
+                        onAddTransaction = { showManualAddDialog = true },
                         onNavigateToDashboard = { viewModel.setTab(SavioScreenTab.DASHBOARD) },
                         onDeleteMonth = { viewModel.deleteMonthData(it) },
                         cardActions = sharedCardActions,
@@ -1225,13 +1236,13 @@ fun SpendTrackerScreen(
                 }
                 val queuedActionLabel = remember(firstUnknownTransfer, firstUnregisteredInstrument) {
                     when {
-                        firstUnknownTransfer != null -> "Transfer →"
+                        firstUnknownTransfer != null -> "Transfer"
                         firstUnregisteredInstrument != null -> {
                             val sfx = com.example.util.InstrumentResolver.extractSuffix(
                                 firstUnregisteredInstrument.accountInfo,
                                 firstUnregisteredInstrument.rawBody
                             )
-                            if (!sfx.isNullOrBlank()) "••$sfx →" else "Card →"
+                            if (!sfx.isNullOrBlank()) "••$sfx" else "Card"
                         }
                         else -> null
                     }
@@ -1297,6 +1308,8 @@ fun SpendTrackerScreen(
                                     monthlyBudget = monthlyBudget,
                                     isNotificationActive = isNotificationActive,
                                     onToggleNotification = { viewModel.togglePersistentNotification(it) },
+                                    notificationsAllowed = hasNotificationPermission,
+                                    onSetSalary = ::openSalarySettings,
                                     safeSpendPacing = safeSpendPacing,
                                     upcomingCommitmentsCount = predictedRecurringBills.count { !it.isPaidThisMonth },
                                     onUpcomingCommitmentsClick = { showRecurringCommitmentsSheet = true },
@@ -1477,7 +1490,13 @@ fun SpendTrackerScreen(
                                     }
                                 }
                                 Text(
-                                    text = if (isGlobalSearch) "All months" else "SMS synced",
+                                    text = when {
+                                        isGlobalSearch -> "All months"
+                                        !hasSmsPermissions -> "SMS access needed"
+                                        isSyncing -> "Syncing…"
+                                        hasCompletedInboxScan -> "SMS synced"
+                                        else -> "Not synced yet"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SavioSlateMuted
                                 )
@@ -1516,7 +1535,7 @@ fun SpendTrackerScreen(
                                         onlyRecurringFilter
                                     Text(
                                         text = if (hasActiveSearchOrFilters) "No matching transactions found"
-                                        else "No expenditures recorded for this month yet",
+                                        else "No transactions this month",
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                         color = SavioSlateDark
                                     )
@@ -1557,7 +1576,7 @@ fun SpendTrackerScreen(
                                             ),
                                             modifier = Modifier.height(48.dp)
                                         ) {
-                                            Text("Add Expense", fontWeight = FontWeight.Bold)
+                                            Text("Add Transaction", fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -1680,6 +1699,30 @@ fun SpendTrackerScreen(
         )
     }
 
+    notificationDetailExpense?.let { target ->
+        val ledger by viewModel.allExpenses.collectAsStateWithLifecycle()
+        val rules by viewModel.allInstrumentRules.collectAsStateWithLifecycle()
+        val expense = ledger.firstOrNull { it.id == target.id } ?: target
+        TransactionDetailActionsSheet(
+            expense = expense,
+            currency = currency,
+            isBlacklisted = isBlacklistedLookup(expense.merchantOrRecipient),
+            isInstrumentUnregistered = com.example.util.InstrumentResolver.isUnidentified(expense, rules),
+            actions = sharedCardActions,
+            onDismiss = { notificationDetailExpense = null },
+            onOpenRefundSettlement = { notificationRefundExpense = expense }
+        )
+    }
+
+    notificationRefundExpense?.let { expense ->
+        com.example.ui.components.RefundSettlementDialog(
+            expense = expense,
+            currency = currency,
+            onDismiss = { notificationRefundExpense = null },
+            onConfirmSettlement = { amount -> sharedCardActions.onUpdateRefundSettlement?.invoke(expense.id, amount) }
+        )
+    }
+
     // Assign Category Dialog
     assignCategoryTargetExpense?.let { targetExpense ->
         AssignCategoryDialog(
@@ -1765,39 +1808,16 @@ fun SpendTrackerScreen(
     // Bulk Delete Confirmation Dialog
     if (showBulkDeleteConfirmDialog) {
         val count = selectionIds.size
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showBulkDeleteConfirmDialog = false },
-            title = {
-                Text(
-                    text = "Delete $count Transaction${if (count == 1) "" else "s"}?",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-            },
-            text = {
-                Text(
-                    text = "This will permanently remove the $count selected transaction${if (count == 1) "" else "s"} from your local database.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SavioSlateMuted
-                )
-            },
-            confirmButton = {
-                androidx.compose.material3.Button(
-                    onClick = {
-                        val ids = selectionIds.keys.toList()
-                        showBulkDeleteConfirmDialog = false
-                        isSelectionMode = false
-                        selectionIds.clear()
-                        deleteTransactions(ids)
-                    },
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = SavioSpendRose)
-                ) {
-                    Text("Delete", color = Color.White)
-                }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { showBulkDeleteConfirmDialog = false }) {
-                    Text("Cancel", color = SavioSlateMuted)
-                }
+        com.example.ui.components.SavioDeleteConfirmation(
+            title = "Delete $count Transaction${if (count == 1) "" else "s"}?",
+            message = "Remove the selected transaction${if (count == 1) "" else "s"} from your ledger.",
+            onDismiss = { showBulkDeleteConfirmDialog = false },
+            onConfirm = {
+                val ids = selectionIds.keys.toList()
+                showBulkDeleteConfirmDialog = false
+                isSelectionMode = false
+                selectionIds.clear()
+                deleteTransactions(ids)
             }
         )
     }

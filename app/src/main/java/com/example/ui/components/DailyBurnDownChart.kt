@@ -174,7 +174,11 @@ fun DailyBurnDownChart(
                     border = BorderStroke(1.dp, statusBorder)
                 ) {
                     Text(
-                        text = if (isOverPaced) "▲ Over-Paced" else "▼ On Track",
+                        text = when {
+                            budget <= 0.0 -> "No monthly budget"
+                            isOverPaced -> "▲ Over-Paced"
+                            else -> "▼ On Track"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
@@ -253,7 +257,7 @@ fun DailyBurnDownChart(
                             val pace = if (isOverPaced) "over-paced" else "on track"
                             "Daily spend trajectory chart, day $currentDay of $daysInMonth, $pace against $currency${numberFormatter.format(budget)} budget"
                         } else {
-                            "Daily spend trajectory chart, day $currentDay of $daysInMonth"
+                            "Daily spend trajectory chart, day $currentDay of $daysInMonth, no monthly budget"
                         }
                         val chartBorderSubtle = GlassCardBorderSubtle
                         val chartBorder = GlassCardBorder

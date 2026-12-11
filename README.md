@@ -38,7 +38,7 @@ Categorization runs in three tiers: optional OpenRouter classification with your
 - Flags duplicate spends within 120 seconds and ±20% amount; tapping the alert opens a side-by-side sheet to keep one entry and delete the rest, or keep all.
 - Detects transfers to unlabeled accounts or VPAs, lets you name the recipient or mark it as `Self`, and saves a directional rule for future messages.
 - Supports bulk selection and deletion from the pinned action bar. Enter selection with a long press or **Select** in the Transactions header.
-- The **+** menu offers **Add Transaction** and **Parse SMS**. The SMS workflow opens a review form before saving.
+- The **+** menu offers **Add Transaction** and **Parse SMS**. Parse SMS offers a scrollable instrument picker with search when more than five instruments are available. Choosing an instrument updates the draft, and the review form opens before saving.
 - Hold **Scan Inbox** until the confirmation opens. **Reset & Rescan** rebuilds the selected month from eligible SMS, including previously processed messages. The rebuild replaces that month’s transactions, including manual entries. If no transactions can be imported, clearing the month requires a second confirmation.
 - `WorkManager` inbox catch-up (`SmsCatchUpWorker`) imports historical SMS messages off the main thread without triggering notification floods.
 
@@ -60,7 +60,7 @@ Categorization runs in three tiers: optional OpenRouter classification with your
 - Spend breakup donut chart with category slices, totals, percentages, and inline category budget limits.
 - Daily burndown velocity chart comparing cumulative spend against an ideal budget slope, with month-end extrapolation.
 - Month-by-month calendar ledger with integer-arithmetic month-over-month deltas.
-- 12-month diverging salary vs. spend bar graph with year switching.
+- 12-month chart with year switching. It shows spending immediately and adds the salary comparison after monthly salary is set.
 - Blacklisting a merchant hides its transactions from the Dashboard, search, and Analytics and excludes them from Net Spend. Remove the merchant from **Settings > Blacklisted Merchants** to see its transactions again.
 - Merchant detail sheet showing transaction history, frequency, recurring status, and custom category rules.
 
@@ -68,16 +68,17 @@ Categorization runs in three tiers: optional OpenRouter classification with your
 
 All notifications use an icon-free Ledger Ticker layout: no right-side large icons, no unicode emojis, concise single-line collapsed headers, and `InboxStyle` expanded rows.
 
-- Category budget alerts at 80% (pacing warning) and 100% (limit reached).
-- Velocity pacing alerts when mid-month burn rates outpace monthly budgets.
-- Anomaly spike alerts when a spend exceeds historical trailing medians.
+- Category limit alerts at 80% and 100% open the Ledger filtered to the alerted category and month.
+- Velocity alerts and the weekly digest open Analytics.
+- Anomaly spike alerts open the exact transaction. Uncategorized-spend alerts open Assign Category, and their Dining, Groceries, and Shopping actions apply the category directly.
+- Instrument and transfer alerts open Configure Instrument and Identify Unknown Transfer.
 - Recurring bill radar with upcoming reminders and reconciliation against mismatched current-month transactions, plus optional alias rules for future months.
-- Weekly spend digest delivered on Sunday evenings.
+- Bill reminders open Recurring Commitments. The weekly digest arrives on Sunday evenings.
 
 ### Live expenditure HUD
 
 - Persistent status-bar notification showing today's spend, month-to-date total, remaining daily allowance, and budget pace.
-- One-tap notification actions to classify unassigned spends directly from the shade.
+- Tapping the Live HUD or **Open Ledger** opens the Ledger. **Add Spend** opens Add Transaction. Budget pace is unavailable until a monthly budget is set.
 - App launcher shortcuts for "Log Cash" and "Sync SMS".
 
 ### Appearance and adaptive layout

@@ -45,7 +45,6 @@ import com.example.sms.SmsParser
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.Fastfood
@@ -54,9 +53,6 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,7 +60,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -108,6 +103,7 @@ import com.example.ui.theme.SavioSlateBody
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
 import com.example.ui.theme.SavioSpendRose
+import com.example.ui.theme.SavioInputShape
 import com.example.ui.theme.SavioSpendRoseBg
 import com.example.ui.theme.SavioTransferIndigo
 import com.example.ui.theme.SavioTransferIndigoBg
@@ -417,11 +413,8 @@ fun TransactionItemCard(
     val onAddInstrument = actions.onAddInstrument
     val onDelete = actions.onDelete
     val onAssignCategory = actions.onAssignCategory
-    val onToggleBlacklist = actions.onToggleBlacklist
     val onToggleExclude = actions.onToggleExclude.takeIf { expense.refundPurchaseId == null }
     val onToggleRecurring = actions.onToggleRecurring
-    val onOpenMerchantSheet = actions.onOpenMerchantSheet
-    val onEditMerchant = actions.onEditMerchant
     val onUpdateRefundSettlement = actions.onUpdateRefundSettlement
     var showDetailSheet by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
@@ -472,28 +465,9 @@ fun TransactionItemCard(
 
     val numberFormatter = sharedTransactionNumberFormatter
     val effectiveCurrency = if (currency.isNotBlank()) currency else expense.currency
-    val isCreditReversal = expense.isRefundOrReversal
-    val formattedAmount = if (expense.isConversionPending) {
-        "${expense.sourceCurrency}${numberFormatter.format(expense.sourceAmount ?: 0.0)} · Conversion pending"
-    } else if (isCreditReversal) {
-        "+${effectiveCurrency}${numberFormatter.format(expense.amount)}"
-    } else {
-        "-${effectiveCurrency}${numberFormatter.format(expense.amount)}"
-    }
-
-    val formattedDate = remember(expense.timestamp) {
-        formatCardDate(expense.timestamp)
-    }
-
-    val (typeColor, typeBg, _) = if (isCreditReversal) {
-        Triple(com.example.ui.theme.SavioAccentText, SavioEmeraldContainer, Icons.Default.CheckCircle)
-    } else when (expense.type) {
-        ExpenseType.P2P -> Triple(SavioTransferIndigo, SavioTransferIndigoBg, Icons.Default.SwapHoriz)
-        ExpenseType.SELF -> Triple(com.example.ui.theme.SavioAccentText, SavioEmeraldContainer, Icons.Default.AccountBalance)
-        ExpenseType.CREDIT_CARD -> Triple(SavioCreditViolet, SavioCreditVioletBg, Icons.Default.CreditCard)
-        ExpenseType.MERCHANT -> Triple(SavioSpendRose, SavioSpendRoseBg, Icons.Default.CreditCard)
-    }
-
+    val formattedAmount = formatTransactionAmount(expense, effectiveCurrency)
+    val formattedDate = remember(expense.timestamp) { formatCardDate(expense.timestamp) }
+    val (typeColor, typeBg) = transactionTypeColors(expense)
     val categoryIcon = getCategoryIcon(expense.category)
 
     Box(
@@ -923,131 +897,60 @@ fun TransactionItemCard(
     }
 
     if (showDeleteConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = null,
-                    tint = SavioSpendRose,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "Delete Transaction?",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = SavioSlateDark
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Permanently deletes this transaction from your local ledger.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = SavioSlateBody
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = SavioSpendRoseBg,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = expense.merchantOrRecipient,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = SavioSlateDark,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = formattedDate,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SavioSlateMuted
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = formattedAmount,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                                color = SavioSpendRose
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteConfirmDialog = false
-                        onDelete(expense.id)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = SavioSpendRose)
+        SavioDeleteConfirmation(
+            title = "Delete Transaction?",
+            message = "Remove this transaction from your ledger.",
+            onDismiss = { showDeleteConfirmDialog = false },
+            onConfirm = {
+                showDeleteConfirmDialog = false
+                onDelete(expense.id)
+            }
+        ) {
+            Surface(
+                shape = SavioInputShape,
+                color = SavioSpendRoseBg,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = expense.merchantOrRecipient,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            color = SavioSlateDark,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = formattedDate,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SavioSlateMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = formattedAmount,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                        color = SavioSpendRose
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text("Cancel", color = SavioSlateDark)
-                }
-            },
-            containerColor = GlassCardBg,
-            shape = RoundedCornerShape(20.dp)
-        )
+            }
+        }
     }
 
     if (showDetailSheet) {
-        TransactionDetailBottomSheet(
+        TransactionDetailActionsSheet(
             expense = expense,
-            formattedAmount = formattedAmount,
-            formattedDate = formattedDate,
+            currency = effectiveCurrency,
             isBlacklisted = isBlacklisted,
-            categoryIcon = categoryIcon,
-            typeColor = typeColor,
-            typeBg = typeBg,
-            onDismiss = { showDetailSheet = false },
-            onChangeCategory = {
-                showDetailSheet = false
-                onAssignCategory?.invoke(expense)
-            },
-            onToggleBlacklist = {
-                onToggleBlacklist?.invoke(expense.merchantOrRecipient)
-                showDetailSheet = false
-            },
-            onToggleExclude = onToggleExclude?.let { toggle ->
-                { toggle(expense.id, !expense.isExcluded) }
-            },
-            onToggleRecurring = {
-                onToggleRecurring?.invoke(expense.id, !expense.isRecurring)
-            },
-            onOpenMerchantSheet = {
-                showDetailSheet = false
-                onOpenMerchantSheet?.invoke(expense.merchantOrRecipient)
-            },
-            onDelete = {
-                onDelete(expense.id)
-                showDetailSheet = false
-            },
-            onEditMerchant = onEditMerchant,
             isInstrumentUnregistered = isInstrumentUnregistered,
-            onRegisterInstrument = if (isInstrumentUnregistered && onAddInstrument != null) {
-                {
-                    showDetailSheet = false
-                    onAddInstrument(expense)
-                }
-            } else null,
-            onOpenRefundSettlementDialog = {
-                showDetailSheet = false
-                showRefundSettlementDialog = true
-            }
+            actions = actions,
+            onDismiss = { showDetailSheet = false },
+            onOpenRefundSettlement = { showRefundSettlementDialog = true }
         )
     }
 
@@ -1061,6 +964,81 @@ fun TransactionItemCard(
             }
         )
     }
+}
+
+private fun formatTransactionAmount(expense: ExpenseEntity, currency: String): String {
+    val formatter = sharedTransactionNumberFormatter
+    return when {
+        expense.isConversionPending ->
+            "${expense.sourceCurrency}${formatter.format(expense.sourceAmount ?: 0.0)} · Conversion pending"
+        expense.isRefundOrReversal -> "+$currency${formatter.format(expense.amount)}"
+        else -> "-$currency${formatter.format(expense.amount)}"
+    }
+}
+
+@Composable
+private fun transactionTypeColors(expense: ExpenseEntity): Pair<Color, Color> = when {
+    expense.isRefundOrReversal || expense.type == ExpenseType.SELF ->
+        com.example.ui.theme.SavioAccentText to SavioEmeraldContainer
+    expense.type == ExpenseType.P2P -> SavioTransferIndigo to SavioTransferIndigoBg
+    expense.type == ExpenseType.CREDIT_CARD -> SavioCreditViolet to SavioCreditVioletBg
+    else -> SavioSpendRose to SavioSpendRoseBg
+}
+
+@Composable
+internal fun TransactionDetailActionsSheet(
+    expense: ExpenseEntity,
+    currency: String,
+    isBlacklisted: Boolean,
+    isInstrumentUnregistered: Boolean,
+    actions: TransactionCardActions,
+    onDismiss: () -> Unit,
+    onOpenRefundSettlement: () -> Unit
+) {
+    val effectiveCurrency = currency.ifBlank { expense.currency }
+    val (typeColor, typeBg) = transactionTypeColors(expense)
+    TransactionDetailBottomSheet(
+        expense = expense,
+        formattedAmount = formatTransactionAmount(expense, effectiveCurrency),
+        formattedDate = remember(expense.timestamp) { formatCardDate(expense.timestamp) },
+        isBlacklisted = isBlacklisted,
+        categoryIcon = getCategoryIcon(expense.category),
+        typeColor = typeColor,
+        typeBg = typeBg,
+        onDismiss = onDismiss,
+        onChangeCategory = {
+            onDismiss()
+            actions.onAssignCategory?.invoke(expense)
+        },
+        onToggleBlacklist = {
+            actions.onToggleBlacklist?.invoke(expense.merchantOrRecipient)
+            onDismiss()
+        },
+        onToggleExclude = actions.onToggleExclude?.takeIf { expense.refundPurchaseId == null }?.let { toggle ->
+            { toggle(expense.id, !expense.isExcluded) }
+        },
+        onToggleRecurring = { actions.onToggleRecurring?.invoke(expense.id, !expense.isRecurring) },
+        onOpenMerchantSheet = {
+            onDismiss()
+            actions.onOpenMerchantSheet?.invoke(expense.merchantOrRecipient)
+        },
+        onDelete = {
+            actions.onDelete(expense.id)
+            onDismiss()
+        },
+        onEditMerchant = actions.onEditMerchant,
+        isInstrumentUnregistered = isInstrumentUnregistered,
+        onRegisterInstrument = actions.onAddInstrument?.takeIf { isInstrumentUnregistered }?.let { register ->
+            {
+                onDismiss()
+                register(expense)
+            }
+        },
+        onOpenRefundSettlementDialog = {
+            onDismiss()
+            onOpenRefundSettlement()
+        }
+    )
 }
 
 internal fun getCategoryIcon(category: String): ImageVector {

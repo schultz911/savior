@@ -68,7 +68,7 @@ fun ManualSmsSheet(
             Text("Fill in the amount, merchant, instrument, date and time, or paste a bank SMS.",
                 style = MaterialTheme.typography.bodyMedium, color = SavioSlateMuted)
             if (instruments.isNotEmpty()) {
-                SavioPicker("Instrument", selectedInstrument, instruments, enabled = !working) { instrument ->
+                SavioPicker(selectedInstrument, instruments, enabled = !working) { instrument ->
                     body = body.replaceFirst(selectedInstrument ?: instrumentPlaceholder, instrument)
                     selectedInstrument = instrument
                 }

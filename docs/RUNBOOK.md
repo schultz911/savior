@@ -17,6 +17,7 @@ Download both published assets and run `shasum -a 256 -c SHA256SUMS.txt` beside 
 | Release is missing | Inspect the tagged run in GitHub Actions. The release job waits for the emulator job and requires all three signing secrets. |
 | Signed APK cannot upgrade an existing installation | Check the app version code and signer. Cross-signer upgrades require a fresh installation. Export and verify a portable vault before uninstalling. |
 | New or historical SMS cannot be read | Check Savior's SMS permissions in Android settings and any restricted setting that prevents the app from receiving the permission. Try **Scan Inbox** after access is restored. |
+| A notification opens an unexpected screen | Reproduce with a newly posted alert and note its type and whether the body or a named action was tapped. Run [NotificationRoutingTest](../app/src/androidTest/java/com/example/NotificationRoutingTest.kt) on an emulator with notifications enabled. |
 | A selected month needs rebuilding | Hold **Scan Inbox** until **Reset & Rescan** opens. Review the selected month before confirming. The rebuild replaces that month’s records, including manual entries. Export a portable vault first if any existing edits need to be kept. |
 | A shipped update needs to be rolled back | Prepare a forward release with the fix or revert and a higher version code. Preserve compatibility with any schema migrations already applied on users’ devices. |
 

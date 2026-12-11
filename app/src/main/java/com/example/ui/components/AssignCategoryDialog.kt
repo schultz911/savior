@@ -416,6 +416,7 @@ internal fun ActionSheetInlineFieldRow(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics { contentDescription = label }
                     .then(if (fieldTestTag != null) Modifier.testTag(fieldTestTag) else Modifier)
             )
         }

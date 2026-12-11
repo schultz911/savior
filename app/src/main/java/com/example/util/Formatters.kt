@@ -29,6 +29,18 @@ object Formatters {
     fun formatCurrency(amount: Double, currency: String, decimals: Int = 2): String =
         "$currency${formatNumber(amount, decimals)}"
 
+    fun formatCompactCurrency(amount: Double, currency: String): String {
+        val (divisor, suffix) = when {
+            currency == "₹" && amount >= 1e7 -> 1e7 to "Cr"
+            currency == "₹" && amount >= 1e5 -> 1e5 to "L"
+            amount >= 1e9 -> 1e9 to "B"
+            amount >= 1e6 -> 1e6 to "M"
+            else -> 1e3 to "K"
+        }
+        val scaled = String.format(Locale.US, "%.2f", amount / divisor).trimEnd('0').trimEnd('.')
+        return "$currency$scaled$suffix"
+    }
+
     fun formatDate(timestamp: Long, pattern: String): String {
         val sdf = dateFormatters.computeIfAbsent(pattern) { SimpleDateFormat(it, Locale.US) }
         return synchronized(sdf) {

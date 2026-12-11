@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -86,6 +87,7 @@ fun RefundSettlementDialog(
         )
     }
 
+    var attemptedApply by remember(expense.id, expense.refundedAmount) { mutableStateOf(false) }
     val rawParsedSettlement = com.example.util.InputValidation.parseSafeAmount(settlementInput)
     val isSettlementInputInvalid = settlementInput.isNotBlank() &&
         (rawParsedSettlement == null || rawParsedSettlement > expense.amount.coerceAtLeast(0.0))
@@ -175,9 +177,14 @@ fun RefundSettlementDialog(
                     val filtered = input.filter { it.isDigit() || it == '.' }
                     if (filtered.count { it == '.' } <= 1) {
                         settlementInput = filtered
+                        if (filtered.isBlank()) attemptedApply = false
                     }
                 },
                 placeholder = { Text("0.00", color = SavioSlateMuted) },
+                isError = attemptedApply && isSettlementInputInvalid,
+                supportingText = if (attemptedApply && isSettlementInputInvalid) {
+                    { Text("Enter an amount from ${effectiveCurrency}0 to $effectiveCurrency${numberFormatter.format(expense.amount)}.") }
+                } else null,
                 prefix = {
                     Text(
                         text = "$effectiveCurrency ",
@@ -198,6 +205,7 @@ fun RefundSettlementDialog(
                 colors = savioOutlinedTextFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics { contentDescription = "Total refund or settlement amount ($effectiveCurrency)" }
                     .testTag("refund_amount_input")
             )
 
@@ -214,7 +222,7 @@ fun RefundSettlementDialog(
                     "33%" to expense.amount / 3.0,
                     "25%" to expense.amount / 4.0
                 ).forEach { (pctLabel, amt) ->
-                    val isSelectedPreset = settlementInput.isNotBlank() && kotlin.math.abs(parsedSettlement - amt) < 0.05
+                    val isSelectedPreset = !isSettlementInputInvalid && settlementInput.isNotBlank() && kotlin.math.abs(parsedSettlement - amt) < 0.05
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (isSelectedPreset) SavioEmeraldContainer else GlassSurfaceTranslucent,
@@ -263,8 +271,8 @@ fun RefundSettlementDialog(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Hairline-Grouped Live Ledger Impact Sheet
-            Surface(
+            // The preview represents only amounts that can be applied.
+            if (!isSettlementInputInvalid) Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = GlassCardBg,
                 border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
@@ -373,11 +381,11 @@ fun RefundSettlementDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (expense.refundedAmount > 0.0 || parsedSettlement > 0.0) {
+                if (settlementInput.isNotBlank()) {
                     OutlinedButton(
                         onClick = {
-                            onConfirmSettlement(0.0)
-                            onDismiss()
+                            settlementInput = ""
+                            attemptedApply = false
                         },
                         shape = RoundedCornerShape(13.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, SavioSpendRoseBorder),
@@ -390,7 +398,7 @@ fun RefundSettlementDialog(
                             .testTag("refund_clear_button")
                     ) {
                         Text(
-                            text = "Clear",
+                            text = "Clear amount",
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
@@ -398,10 +406,13 @@ fun RefundSettlementDialog(
                 }
 
                 Button(
-                    enabled = !isSettlementInputInvalid,
                     onClick = {
-                        onConfirmSettlement(parsedSettlement)
-                        onDismiss()
+                        if (isSettlementInputInvalid) {
+                            attemptedApply = true
+                        } else {
+                            onConfirmSettlement(parsedSettlement)
+                            onDismiss()
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = SavioEmerald,

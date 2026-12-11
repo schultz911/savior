@@ -589,6 +589,7 @@ class ExpenseRepository(
                 preferences.lastSyncTimestamp = scanStartedAt
                 InboxScanResult(messages.size, added)
             }
+            preferences.markInboxScanCompleted()
             if (result.added > 0) app.refreshDisplayAmounts()
             if ((result.added > 0 || resetMonth != null) && preferences.isPersistentNotificationEnabled) {
                 LiveExpenditureNotificationService.updateLiveExpenditure(context)

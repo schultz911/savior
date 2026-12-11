@@ -78,6 +78,14 @@ _Avoid_: Funding Source, Instrument
 The user's target ceiling for **Net Spend** in a calendar month.
 _Avoid_: Spend Cap, Monthly Limit, Budget Cap
 
+**Monthly Salary**:
+The user's configured monthly income reference for comparing monthly spending and savings.
+_Avoid_: Monthly Budget, Default Salary
+
+**Savings Goal**:
+An optional user-set target for money to retain from **Monthly Salary** after **Net Spend**.
+_Avoid_: Monthly Budget, Savings Balance
+
 **Category Limit**:
 A monthly ceiling for **Net Spend** within a single **Category** that triggers pacing alerts at 80% and 100%.
 _Avoid_: Category Budget, Category Cap
@@ -87,7 +95,7 @@ The remaining **Monthly Budget** after subtracting month-to-date **Net Spend** a
 _Avoid_: Daily Allowance, Safe Pace
 
 **Burn Pace**:
-The status comparing current **Net Spend** trajectory against the **Monthly Budget** across the elapsed fraction of the month (On Track, Caution, or Over-Paced).
+The status comparing current **Net Spend** against the **Monthly Budget** across the elapsed fraction of the month. It is available once a **Monthly Budget** is set.
 _Avoid_: Velocity, Spend Rate
 
 **Recurring Commitment**:

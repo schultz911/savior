@@ -19,6 +19,7 @@ class NotificationReadinessTest {
     @Test fun rendersAnOngoingNotificationWithActionsWithoutStartingAService() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<SpendTrackerApplication>()
         app.preferences.isPersistentNotificationEnabled = true
+        app.preferences.monthlyBudget = 0.0
         LiveExpenditureNotificationService.refreshNotification(app)
         val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notification = manager.activeNotifications.single { it.id == LiveExpenditureNotificationService.NOTIFICATION_ID }.notification
@@ -27,7 +28,11 @@ class NotificationReadinessTest {
         assertNotNull(notification.contentIntent)
         assertNull(notification.getLargeIcon())
         assertEquals("Live HUD", notification.extras.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT)?.toString())
-        assertTrue((notification.extras.getCharSequenceArray(android.app.Notification.EXTRA_TEXT_LINES)?.size ?: 0) >= 3)
+        val lines = notification.extras.getCharSequenceArray(android.app.Notification.EXTRA_TEXT_LINES)
+            .orEmpty().map { it.toString() }
+        assertTrue(lines.size >= 3)
+        assertTrue("Burn pace: Unavailable" in lines)
+        assertFalse(lines.any { "On track" in it })
         app.preferences.isPersistentNotificationEnabled = false
         LiveExpenditureNotificationService.refreshNotification(app)
         assertFalse(manager.activeNotifications.any { it.id == LiveExpenditureNotificationService.NOTIFICATION_ID })

@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import com.example.ui.theme.LocalSavioColors
+import com.example.ui.theme.DarkSavioColors
+import com.example.ui.theme.SavioDarkInk
+import com.example.ui.theme.SavioDarkSurface
+import com.example.ui.theme.SavioDarkMuted
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -41,6 +46,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -163,7 +169,9 @@ fun SettingsScreen(
     currentThemeMode: com.example.ui.theme.SavioThemeMode = com.example.ui.theme.SavioThemeMode.SYSTEM,
     onUpdateThemeMode: (com.example.ui.theme.SavioThemeMode) -> Unit = {},
     bottomContentPadding: Dp = 24.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    openIncomeTargets: Boolean = false,
+    onIncomeTargetsOpened: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -193,6 +201,12 @@ fun SettingsScreen(
     val isExcelExporting by ExcelExportHelper.isExporting.collectAsStateWithLifecycle()
 
     var activeSheet by remember { mutableStateOf<SettingsSheetType?>(null) }
+    LaunchedEffect(openIncomeTargets) {
+        if (openIncomeTargets) {
+            activeSheet = SettingsSheetType.INCOME
+            onIncomeTargetsOpened()
+        }
+    }
     var confirmClearAll by remember { mutableStateOf(false) }
     val sampleExpenses = remember(allExpenses) {
         com.example.sms.SampleSmsData.findLegacySamples(allExpenses)
@@ -336,7 +350,10 @@ fun SettingsScreen(
             ) {
                 SettingsNavRow(
                     title = "Income & Savings Targets",
-                    subtitle = "Goal $currentCurrency${numberFmt.format(currentSavingsGoal)} · Cap $currentCurrency${numberFmt.format(currentBudget)}",
+                    subtitle = listOf(
+                        if (currentSavingsGoal > 0) "Goal $currentCurrency${numberFmt.format(currentSavingsGoal)}" else "No savings goal",
+                        if (currentBudget > 0) "Cap $currentCurrency${numberFmt.format(currentBudget)}" else "No spend cap"
+                    ).joinToString(" · "),
                     trailingText = if (currentSalary > 0) "$currentCurrency${numberFmt.format(currentSalary)}" else "Set",
                     onClick = { activeSheet = SettingsSheetType.INCOME },
                     modifier = Modifier.testTag("settings_row_income")
@@ -1108,15 +1125,16 @@ internal fun SettingsSwitchRow(
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
+        val isDark = LocalSavioColors.current === DarkSavioColors
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = GlassCardBg,
-                checkedTrackColor = SavioEmerald,
-                uncheckedThumbColor = GlassCardBg,
-                uncheckedTrackColor = GlassCardBorder,
-                uncheckedBorderColor = GlassCardBorder
+                checkedThumbColor = if (isDark) SavioDarkSurface else GlassCardBg,
+                checkedTrackColor = if (isDark) SavioPistachio else SavioEmerald,
+                uncheckedThumbColor = if (isDark) SavioDarkInk else GlassCardBg,
+                uncheckedTrackColor = if (isDark) SavioDarkSurface else GlassCardBorder,
+                uncheckedBorderColor = if (isDark) SavioDarkMuted else GlassCardBorder
             ),
             modifier = Modifier
                 .semantics { contentDescription = title }

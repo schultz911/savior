@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -65,6 +67,8 @@ fun ExpenditureHeroCard(
     monthlyBudget: Double = 0.0,
     isNotificationActive: Boolean,
     onToggleNotification: (Boolean) -> Unit,
+    notificationsAllowed: Boolean = true,
+    onSetSalary: (() -> Unit)? = null,
     safeSpendPacing: com.example.ui.SafeSpendPacing? = null,
     upcomingCommitmentsCount: Int = 0,
     onUpcomingCommitmentsClick: (() -> Unit)? = null,
@@ -116,7 +120,7 @@ fun ExpenditureHeroCard(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isNotificationActive) {
+                    if (isNotificationActive && notificationsAllowed) {
                         LivePulseDot()
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -127,13 +131,13 @@ fun ExpenditureHeroCard(
                     } else {
                         Icon(
                             imageVector = Icons.Default.NotificationsOff,
-                            contentDescription = "Live status bar off",
+                            contentDescription = null,
                             tint = com.example.ui.theme.SavioForestDanger,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Bar off",
+                            text = if (isNotificationActive && !notificationsAllowed) "Notifications off" else "Bar off",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = com.example.ui.theme.SavioForestDanger
                         )
@@ -212,6 +216,14 @@ fun ExpenditureHeroCard(
                     valueColor = if (monthlySavings >= 0) SavioPistachio else com.example.ui.theme.SavioForestDanger,
                     modifier = Modifier.weight(1f)
                 )
+            } else if (onSetSalary != null) {
+                ForestStatTile(
+                    label = "Salary",
+                    value = "Set monthly salary",
+                    valueColor = SavioPistachio,
+                    onClick = onSetSalary,
+                    modifier = Modifier.weight(1f)
+                )
             } else {
                 ForestStatTile(
                     label = "Spends",
@@ -254,13 +266,28 @@ fun ExpenditureHeroCard(
                             color = com.example.ui.theme.SavioForestAmberInk
                         )
                         Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = queuedActionLabel,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = com.example.ui.theme.SavioForestAmberValue,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = queuedActionLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    textDirection = TextDirection.Ltr
+                                ),
+                                color = com.example.ui.theme.SavioForestAmberValue,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = com.example.ui.theme.SavioForestAmberValue,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                     }
                 }
             } else if (upcomingCommitmentsCount > 0 || (safeSpendPacing?.upcomingRecurringTotal ?: 0.0) > 0.0) {
@@ -375,10 +402,11 @@ private fun ForestStatTile(
                 text = value,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum"
+                    fontFeatureSettings = "tnum",
+                    textDirection = TextDirection.Ltr
                 ),
                 color = valueColor,
-                maxLines = 1,
+                maxLines = if (onClick != null) 2 else 1,
                 overflow = TextOverflow.Ellipsis
             )
         }

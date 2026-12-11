@@ -2,6 +2,8 @@ package com.example.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class ExpensePreferences(context: Context) {
 
@@ -69,6 +71,14 @@ class ExpensePreferences(context: Context) {
     var lastSyncTimestamp: Long
         get() = prefs.getLong(KEY_LAST_SYNC, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SYNC, value).apply()
+
+    private val _hasCompletedInboxScan = MutableStateFlow(prefs.getBoolean(KEY_COMPLETED_INBOX_SCAN, false))
+    val hasCompletedInboxScan = _hasCompletedInboxScan.asStateFlow()
+
+    internal fun markInboxScanCompleted() {
+        prefs.edit().putBoolean(KEY_COMPLETED_INBOX_SCAN, true).apply()
+        _hasCompletedInboxScan.value = true
+    }
 
     var openRouterApiKey: String
         get() {
@@ -320,6 +330,7 @@ class ExpensePreferences(context: Context) {
         private const val KEY_SAVINGS_GOAL = "key_savings_goal"
         private const val KEY_MONTHLY_BUDGET = "key_monthly_budget"
         private const val KEY_NOTIFICATION_ENABLED = "key_notification_enabled"
+        private const val KEY_COMPLETED_INBOX_SCAN = "key_completed_inbox_scan"
         private const val KEY_LAST_SYNC = "key_last_sync"
         private const val KEY_OPENROUTER_API_KEY = "key_openrouter_api_key"
         private const val KEY_OPENROUTER_API_KEY_ENC = "key_openrouter_api_key_enc"

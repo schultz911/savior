@@ -229,6 +229,7 @@ private fun SettingsNumericInlineRow(
                         textAlign = TextAlign.End
                     ),
                     modifier = Modifier.width(110.dp)
+                        .semantics { contentDescription = label }
                 )
             }
         }

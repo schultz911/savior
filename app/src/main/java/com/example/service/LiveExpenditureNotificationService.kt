@@ -116,14 +116,14 @@ class LiveExpenditureNotificationService : Service() {
                 val contentText = if (budgetFormatted != null) {
                     "$progress% of $budgetFormatted cap · $safeDailyFormatted/day safe"
                 } else {
-                    "$burnRateStatus · No budget cap set"
+                    "No monthly budget"
                 }
 
                 val notification = buildNotification(
                     monthTitle = title,
                     contentText = contentText,
                     budgetLine = if (budgetFormatted != null) "Budget used: $progress% of $budgetFormatted" else "Budget cap: Not set",
-                    paceLine = "Burn pace: $burnRateStatus",
+                    paceLine = if (budgetFormatted == null) "Burn pace: Unavailable" else "Burn pace: $burnRateStatus",
                     dailyLine = if (budget > 0) "Safe daily pace: $safeDailyFormatted / day" else "Set a monthly cap in Settings",
                     pacingStatus = pacingStatus,
                     progress = progress,
@@ -154,6 +154,7 @@ class LiveExpenditureNotificationService : Service() {
     ): Notification {
         val openAppIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
         }
         val pendingOpenIntent = PendingIntent.getActivity(
             context,

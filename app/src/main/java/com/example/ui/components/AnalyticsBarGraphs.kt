@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.text.style.TextDirection
+import com.example.util.Formatters
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -65,16 +67,14 @@ import com.example.ui.theme.SavioSlateBody
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
 import com.example.ui.theme.SavioSpendRose
+import com.example.ui.theme.SavioInputShape
 import com.example.ui.theme.SavioSpendRoseBg
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.filled.DeleteOutline
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -94,7 +94,8 @@ fun TwelveMonthStackedBarGraph(
     currency: String,
     onBarSelect: (String) -> Unit = {},
     onDeleteMonth: ((String) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    spendOnly: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     var monthPendingDeletion by remember { mutableStateOf<MonthAnalytics?>(null) }
@@ -145,7 +146,9 @@ fun TwelveMonthStackedBarGraph(
                 }
             }
         } else {
-            val diffs = remember(months) { months.map { it.salary - it.totalSpent } }
+            val diffs = remember(months, spendOnly) {
+                months.map { if (spendOnly) it.totalSpent else it.salary - it.totalSpent }
+            }
             val hasPos = remember(diffs) { diffs.any { it > 0.0 } }
             val hasNeg = remember(diffs) { diffs.any { it < 0.0 } }
             val maxPos = remember(diffs) {
@@ -403,7 +406,7 @@ fun TwelveMonthStackedBarGraph(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "$surplusCount/${months.size} surplus months",
+                    text = if (spendOnly) "${months.size} months with transactions" else "$surplusCount/${months.size} surplus months",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.5.sp,
@@ -412,7 +415,9 @@ fun TwelveMonthStackedBarGraph(
                     color = SavioSlateMuted
                 )
                 Text(
-                    text = if (ytdNet >= 0.0) {
+                    text = if (spendOnly) {
+                        "YTD spend $currency${numberFormat.format(ytdNet)}"
+                    } else if (ytdNet >= 0.0) {
                         "YTD net +${currency}${numberFormat.format(ytdNet)}"
                     } else {
                         "YTD net -${currency}${numberFormat.format(-ytdNet)}"
@@ -422,80 +427,32 @@ fun TwelveMonthStackedBarGraph(
                         fontSize = 11.5.sp,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = if (ytdNet >= 0.0) SavioSavingsGreen else SavioSpendRose
+                    color = if (spendOnly) SavioSlateDark else if (ytdNet >= 0.0) SavioSavingsGreen else SavioSpendRose
                 )
             }
         }
 
         if (monthPendingDeletion != null) {
             val targetMonth = monthPendingDeletion!!
-            AlertDialog(
-                onDismissRequest = { monthPendingDeletion = null },
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = null,
-                        tint = SavioSpendRose,
-                        modifier = Modifier.size(28.dp)
-                    )
-                },
-                title = {
+            SavioDeleteConfirmation(
+                title = "Delete Data for ${targetMonth.monthLabel}?",
+                message = "Permanently delete all transactions for ${targetMonth.monthLabel}.",
+                confirmLabel = "Delete Month",
+                onDismiss = { monthPendingDeletion = null },
+                onConfirm = {
+                    monthPendingDeletion = null
+                    onDeleteMonth?.invoke(targetMonth.monthKey)
+                }
+            ) {
+                Surface(shape = SavioInputShape, color = SavioSpendRoseBg) {
                     Text(
-                        text = "Delete Data for ${targetMonth.monthLabel}?",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = SavioSlateDark
+                        text = "Total spend: $currency${numberFormat.format(targetMonth.totalSpent)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SavioSpendRose,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp)
                     )
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Permanently deletes all recorded expenses for ${targetMonth.monthLabel}.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = SavioSlateBody
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = SavioSpendRoseBg,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = "Total Spend: $currency${numberFormat.format(targetMonth.totalSpent)}",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = SavioSpendRose
-                                )
-                                Text(
-                                    text = "This action cannot be undone.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SavioSpendRose
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            val keyToDelete = targetMonth.monthKey
-                            monthPendingDeletion = null
-                            onDeleteMonth?.invoke(keyToDelete)
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
-                        )
-                    ) {
-                        Text("Delete Month", fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { monthPendingDeletion = null }) {
-                        Text("Cancel", color = SavioSlateDark)
-                    }
-                },
-                containerColor = GlassCardBg,
-                shape = RoundedCornerShape(20.dp)
-            )
+                }
+            }
         }
     }
 }
@@ -522,6 +479,26 @@ fun CategoryWiseBarGraph(
             maximumFractionDigits = 0
             minimumFractionDigits = 0
         }
+    }
+
+    var expandedDelta by remember(monthKey, currency, prevMonthShortLabel) {
+        mutableStateOf<Pair<String, Double>?>(null)
+    }
+    expandedDelta?.let { (category, delta) ->
+        val sign = if (delta < 0) "-" else "+"
+        AlertDialog(
+            onDismissRequest = { expandedDelta = null },
+            title = { Text(category) },
+            text = {
+                Text(
+                    text = "Change from $prevMonthShortLabel: $sign${Formatters.formatCurrency(kotlin.math.abs(delta), currency)}",
+                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.ContentOrLtr)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { expandedDelta = null }) { Text("Done") }
+            }
+        )
     }
 
     val prevCategoryTotals = remember(prevMonthExpenses, isBlacklistedMerchant) {
@@ -732,34 +709,48 @@ fun CategoryWiseBarGraph(
                         ) {
                             if (hasPrevMonth) {
                                 val prevCatSpend = prevCategoryTotals[item.category] ?: 0.0
+                                val delta = item.amount - prevCatSpend
+                                val amount = kotlin.math.abs(delta)
+                                val sign = if (delta < 0) "-" else "+"
+                                val compact = prevCatSpend > 0.0 && amount >= 10_000.0
+                                val formatted = if (compact) {
+                                    Formatters.formatCompactCurrency(amount, currency)
+                                } else {
+                                    "$currency${numberFormatter.format(amount)}"
+                                }
                                 val (pillText, pillBg, pillFg) = when {
                                     prevCatSpend <= 0.0 -> Triple("New", SavioTransferIndigoBg, SavioTransferIndigo)
-                                    kotlin.math.abs(item.amount - prevCatSpend) < 1.0 -> Triple("Same", GlassBackgroundMesh, SavioSlateMuted)
-                                    item.amount < prevCatSpend -> Triple(
-                                        "▼ -$currency${numberFormatter.format(prevCatSpend - item.amount)}",
+                                    amount < 1.0 -> Triple("Same", GlassBackgroundMesh, SavioSlateMuted)
+                                    delta < 0.0 -> Triple(
+                                        if (compact) "$sign$formatted" else "▼ $sign$formatted",
                                         SavioSavingsGreenBg,
                                         SavioSavingsGreen
                                     )
                                     else -> Triple(
-                                        "▲ +$currency${numberFormatter.format(item.amount - prevCatSpend)}",
+                                        if (compact) "$sign$formatted" else "▲ $sign$formatted",
                                         SavioSpendRoseBg,
                                         SavioSpendRose
                                     )
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = pillBg
+                                    color = pillBg,
+                                    modifier = if (compact) {
+                                        Modifier.clickable(
+                                            onClickLabel = "Show exact change for ${item.category}"
+                                        ) { expandedDelta = item.category to delta }
+                                    } else Modifier
                                 ) {
                                     Text(
                                         text = pillText,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            fontFeatureSettings = "tnum"
+                                            fontFeatureSettings = "tnum",
+                                            textDirection = TextDirection.Ltr
                                         ),
                                         color = pillFg,
-                                        maxLines = 1,
-                                        softWrap = false,
+                                        maxLines = 2,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
                                 }

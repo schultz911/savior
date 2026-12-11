@@ -42,6 +42,8 @@ import com.example.ui.components.DuplicateSpendResolutionSheet
 import com.example.ui.components.InstrumentEditorSheet
 import com.example.ui.components.InstrumentLiquidityCard
 import com.example.ui.components.ManualAddExpenseDialog
+import com.example.ui.components.ManualSmsSheet
+import com.example.ui.components.SavioDeleteConfirmation
 import com.example.ui.components.MerchantDetailSheet
 import com.example.ui.components.RecurringCommitmentsSheet
 import com.example.ui.components.RefundSettlementDialog
@@ -73,6 +75,59 @@ class SaviorE2eTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun parseSmsPicker_searchesLongListAndPreservesDraftOnCancelAndSelection() {
+        val options = (1..20).map { "Debit card $it" } + "Travel card 4821"
+        val draft = "[Instrument] spent ₹125 at Blue Cafe."
+        composeRule.setContent {
+            MyApplicationTheme {
+                ManualSmsSheet(
+                    currency = "₹",
+                    instruments = options,
+                    parse = { null },
+                    onDismiss = {},
+                    onReview = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("SMS message").performTextReplacement(draft)
+        composeRule.onNodeWithText("Choose instrument").performClick()
+        composeRule.onNodeWithText("Search instruments").performTextInput("missing")
+        composeRule.onNodeWithText("No matching instruments").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText(draft).assertExists()
+
+        composeRule.onNodeWithText("Choose instrument").performClick()
+        composeRule.onNodeWithText("Search instruments").performTextInput("4821")
+        composeRule.onNodeWithText("Travel card 4821").performClick()
+        composeRule.onNodeWithText("Instrument: Travel card 4821").assertExists()
+        composeRule.onNodeWithText("Travel card 4821 spent ₹125 at Blue Cafe.").assertExists()
+    }
+
+    @Test
+    fun savioDeleteConfirmation_keepsCancelAndConfirmSeparate() {
+        var cancelled = 0
+        var confirmed = 0
+        composeRule.setContent {
+            MyApplicationTheme(darkTheme = true) {
+                SavioDeleteConfirmation(
+                    title = "Delete 2 Transactions?",
+                    message = "Remove the selected transactions from your ledger.",
+                    onDismiss = { cancelled++ },
+                    onConfirm = { confirmed++ }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Delete 2 Transactions?").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertEquals(1, cancelled)
+        assertEquals(0, confirmed)
+        composeRule.onNodeWithText("Delete").performClick()
+        assertEquals(1, confirmed)
+    }
 
     @Test
     fun transactionSelectionRedrawsWithoutScrollingInBothThemes() {
@@ -561,10 +616,12 @@ class SaviorE2eTest {
     fun categoryWiseDeltaTable_rendersColumnsAndMomPills() {
         val current = listOf(
             ExpenseEntity(id = 601L, amount = 7450.0, merchantOrRecipient = "Zara", category = "Shopping"),
-            ExpenseEntity(id = 602L, amount = 2820.0, merchantOrRecipient = "IndiGo", category = "Travel")
+            ExpenseEntity(id = 602L, amount = 2820.0, merchantOrRecipient = "IndiGo", category = "Travel"),
+            ExpenseEntity(id = 604L, amount = 1_234_853.64, category = "Food & Dining")
         )
         val previous = listOf(
-            ExpenseEntity(id = 603L, amount = 5200.0, merchantOrRecipient = "Zara", category = "Shopping")
+            ExpenseEntity(id = 603L, amount = 5200.0, merchantOrRecipient = "Zara", category = "Shopping"),
+            ExpenseEntity(id = 605L, amount = 3333.33, category = "Food & Dining")
         )
 
         composeRule.setContent {
@@ -584,6 +641,8 @@ class SaviorE2eTest {
         composeRule.onNodeWithText("VS NOV").assertIsDisplayed()
         composeRule.onNodeWithText("▲ +₹2,250").assertIsDisplayed()
         composeRule.onNodeWithText("New").assertIsDisplayed()
+        composeRule.onNodeWithText("+₹12.32L").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Change from Nov: +₹1,231,520.31").assertIsDisplayed()
     }
 
     @Test
@@ -784,7 +843,16 @@ class SaviorE2eTest {
         }
 
         composeRule.onNodeWithTag("refund_settlement_bottom_sheet").assertIsDisplayed()
-        composeRule.onNodeWithTag("refund_preset_50%").performClick()
+        composeRule.onNodeWithTag("refund_amount_input").performTextReplacement("9999")
+        composeRule.onNodeWithText("Net Spend Counted").assertDoesNotExist()
+        composeRule.onNodeWithTag("refund_apply_button").performScrollTo().performClick()
+        composeRule.onNodeWithText("Enter an amount from ₹0 to ₹1,480.00.").assertIsDisplayed()
+        assertEquals(-1.0, confirmedAmount, 0.01)
+        composeRule.onNodeWithTag("refund_clear_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("refund_settlement_bottom_sheet").assertIsDisplayed()
+        assertEquals(-1.0, confirmedAmount, 0.01)
+
+        composeRule.onNodeWithTag("refund_preset_50%").performScrollTo().performClick()
         composeRule.onNodeWithTag("refund_apply_button").performScrollTo().performClick()
 
         assertEquals(740.0, confirmedAmount, 0.01)

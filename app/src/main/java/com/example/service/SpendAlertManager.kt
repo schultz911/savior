@@ -151,7 +151,8 @@ object SpendAlertManager {
         category: String,
         currentCategoryTotal: Double,
         categoryLimit: Double,
-        currency: String
+        currency: String,
+        monthKey: String = com.example.data.ExpenseEntity.formatMonthKey(System.currentTimeMillis())
     ) {
         if (categoryLimit <= 0.0) return
 
@@ -163,6 +164,8 @@ object SpendAlertManager {
         val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
+            putExtra(MainActivity.EXTRA_LEDGER_CATEGORY, category)
+            putExtra(MainActivity.EXTRA_LEDGER_MONTH, monthKey)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
@@ -268,6 +271,8 @@ object SpendAlertManager {
                 val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
+                    putExtra(MainActivity.EXTRA_SHOW_RECURRING_COMMITMENTS, true)
+                    putExtra(MainActivity.EXTRA_LEDGER_MONTH, currentMonthKey)
                 }
                 val pendingIntent = PendingIntent.getActivity(
                     context,
@@ -596,7 +601,7 @@ object SpendAlertManager {
 
         val openIntent = Intent(context, com.example.InternalNotificationRouterActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(MainActivity.EXTRA_ASSIGN_CATEGORY_EXPENSE_ID, expense.id)
+            putExtra(MainActivity.EXTRA_OPEN_TRANSACTION_ID, expense.id)
             putExtra(MainActivity.EXTRA_NAVIGATE_TAB, MainActivity.TAB_DASHBOARD)
         }
         val pendingIntent = PendingIntent.getActivity(

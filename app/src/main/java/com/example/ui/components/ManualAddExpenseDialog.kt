@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -273,6 +275,7 @@ fun ManualAddExpenseDialog(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .semantics { contentDescription = "Amount ($currency)" }
                                     .testTag("manual_amount_input")
                             )
                         }

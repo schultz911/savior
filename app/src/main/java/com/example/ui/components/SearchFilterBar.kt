@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -108,7 +110,7 @@ fun SearchFilterBar(
             ) {
                 Icon(
                     imageVector = Icons.Default.Search,
-                    contentDescription = "Search",
+                    contentDescription = null,
                     tint = if (searchQuery.isNotBlank()) com.example.ui.theme.SavioAccentText else SavioSlateMuted,
                     modifier = Modifier.size(20.dp)
                 )
@@ -138,6 +140,10 @@ fun SearchFilterBar(
                         keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .semantics {
+                                contentDescription = if (isGlobalSearch) "Search all transactions"
+                                else "Search merchant, amount, category"
+                            }
                             .testTag("search_query_input")
                     )
                 }
