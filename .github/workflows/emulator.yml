@@ -37,8 +37,6 @@ jobs:
           target: google_apis
           arch: x86_64
           script: |
-            adb shell wm size 1080x2400
-            adb shell wm density 420
             bash .github/check-emulator.sh
             ./gradlew connectedDebugAndroidTest ${{ matrix.api != 36 && '-Pandroid.testInstrumentationRunnerArguments.class=com.example.MainActivityLaunchE2eTest,com.example.SaviorE2eTest#biometricLockOverlay_rendersSplitCanvasUnlockAndHandlesRetry,com.example.NotificationRoutingTest#digestAndLiveBarOpenAnalyticsLedgerAndAddSpend' || '' }}
             if [ "${{ matrix.api }}" = 36 ]; then ./gradlew -PoptimizedSmoke=true connectedReleaseAndroidTest; fi
