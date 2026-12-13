@@ -15,7 +15,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -239,10 +243,18 @@ fun InstrumentLiquidityCard(
             if (choicesScroll.canScrollForward) {
                 Text("Swipe to see more", style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
             }
-Row(
+            val badgeHeight = with(LocalDensity.current) {
+                MaterialTheme.typography.labelSmall.lineHeight.toDp() + 4.dp
+            }
+            // Give the subcomposed AdaptiveAmount a known slot during intrinsic measurement.
+            val amountHeight = with(LocalDensity.current) {
+                maxOf(48.dp, MaterialTheme.typography.titleLarge.lineHeight.toDp())
+            }
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(choicesScroll),
+                    .horizontalScroll(choicesScroll)
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 instruments.forEach { item ->
@@ -281,6 +293,7 @@ Row(
                         border = cardBorder,
                         modifier = Modifier
                             .width(204.dp)
+                            .fillMaxHeight()
                             .clip(RoundedCornerShape(16.dp))
                             .combinedClickable(
                                 onClickLabel = "Filter by instrument",
@@ -300,7 +313,7 @@ Row(
                         Column(modifier = Modifier.padding(14.dp)) {
                             // Top row: Instrument kind + share % pill
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = badgeHeight),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -343,24 +356,22 @@ Row(
                                 color = primaryInk
                             )
 
-                            Spacer(modifier = Modifier.height(2.dp))
-
-                            AdaptiveAmount(
-                                label = "Total for ${item.accountInfo}",
-                                amount = item.totalSpent,
-                                currency = currency,
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.4).sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                ink = primaryInk,
-                                chipBackground = if (isDarkCard) SavioForestSurface else GlassCardBg,
-                                chipModifier = Modifier.heightIn(min = 48.dp)
-                            )
-
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Box(Modifier.height(amountHeight), contentAlignment = Alignment.CenterStart) {
+                                AdaptiveAmount(
+                                    label = "Total for ${item.accountInfo}",
+                                    amount = item.totalSpent,
+                                    currency = currency,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.4).sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    ink = primaryInk,
+                                    chipBackground = if (isDarkCard) SavioForestSurface else GlassCardBg,
+                                    chipModifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
                             HorizontalDivider(thickness = 1.dp, color = dividerColor)
                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -379,9 +390,10 @@ Row(
                                 )
                             }
 
-                            // Bottom strip: txn count + Register action or Saved rule label
+                            // Keep the transaction counts on the same baseline even without edit controls.
+                            Spacer(Modifier.weight(1f))
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = badgeHeight),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {

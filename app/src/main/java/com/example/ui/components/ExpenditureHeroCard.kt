@@ -15,8 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,7 +53,6 @@ import com.example.ui.theme.SavioForestMuted
 import com.example.ui.theme.SavioForestSurface
 import com.example.ui.theme.SavioPistachio
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExpenditureHeroCard(
     monthDisplay: String,
@@ -349,33 +349,42 @@ fun ExpenditureHeroCard(
 
         BillRadarRow(upcomingCommitmentsCount, onUpcomingCommitmentsClick)
 
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            val subtotals = buildList {
-                add(Subtotal.MERCHANT to spendsTotal)
-                add(Subtotal.TRANSFER to transfersTotal)
-                add(Subtotal.CARD to creditCardsTotal)
-                add(Subtotal.SELF to selfTotal)
-                if (excessRefunds >= 0.005) add(null to -excessRefunds)
-            }
-            for ((group, amount) in subtotals) {
-                val label = group?.caption() ?: "Excess refunds"
-                if (group != null && group.visibleAmount(amount) == null) {
-                    Text("$label —", style = MaterialTheme.typography.labelSmall, color = SavioForestMuted)
-                    continue
+        @Composable
+        fun RowScope.SubtotalCell(group: Subtotal, value: Double) {
+            val label = group.caption()
+            val amount = group.visibleAmount(value)
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = SavioForestMuted)
+                if (amount == null) {
+                    Text("—", style = MaterialTheme.typography.titleMedium, color = SavioForestInk)
+                } else {
+                    AdaptiveAmount(
+                        label = label, amount = amount, currency = currency,
+                        style = MaterialTheme.typography.titleMedium,
+                        ink = SavioForestInk, chipBackground = SavioForestSurface
+                    )
                 }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Bottom) {
+                SubtotalCell(Subtotal.MERCHANT, spendsTotal)
+                SubtotalCell(Subtotal.TRANSFER, transfersTotal)
+            }
+            if (excessRefunds >= 0.005) {
                 AdaptiveAmount(
-                    label = label,
-                    amount = amount,
-                    currency = currency,
-                    style = MaterialTheme.typography.labelSmall,
-                    ink = SavioForestMuted,
-                    chipBackground = SavioForestSurface,
-                    displayPrefix = "$label "
+                    label = "Excess refunds", amount = -excessRefunds, currency = currency,
+                    style = MaterialTheme.typography.labelSmall, ink = SavioForestMuted,
+                    chipBackground = SavioForestSurface, displayPrefix = "Excess refunds "
                 )
+            }
+            HorizontalDivider(color = SavioForestInk.copy(alpha = 0.16f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Bottom) {
+                SubtotalCell(Subtotal.CARD, creditCardsTotal)
+                SubtotalCell(Subtotal.SELF, selfTotal)
             }
         }
     }

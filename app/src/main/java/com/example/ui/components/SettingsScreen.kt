@@ -35,7 +35,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchColors
@@ -519,7 +518,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(SelectorGap),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -538,7 +537,6 @@ fun SettingsScreen(
                                 color = if (selected) SavioEmerald else GlassSurfaceTranslucent,
                                 border = BorderStroke(1.dp, if (selected) SavioEmerald else GlassCardBorder),
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(99.dp))
                                     .clickable { onUpdateLockTimeout(sec) }
                             ) {
@@ -578,7 +576,7 @@ fun SettingsScreen(
                         ),
                         color = SavioSlateDark
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(SelectorGap)) {
                         com.example.ui.theme.SavioThemeMode.entries.forEach { mode ->
                             val selected = currentThemeMode == mode
                             Surface(
@@ -586,7 +584,6 @@ fun SettingsScreen(
                                 color = if (selected) SavioEmerald else GlassSurfaceTranslucent,
                                 border = BorderStroke(1.dp, if (selected) SavioEmerald else GlassCardBorder),
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(99.dp))
                                     .clickable { onUpdateThemeMode(mode) }
                             ) {

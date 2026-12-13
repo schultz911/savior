@@ -60,7 +60,7 @@ fun MonthSelector(
                 .weight(1f)
                 .horizontalScroll(scrollState)
                 .padding(horizontal = 2.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(SelectorGap),
             verticalAlignment = Alignment.CenterVertically
         ) {
             for (monthKey in availableMonthKeys) {

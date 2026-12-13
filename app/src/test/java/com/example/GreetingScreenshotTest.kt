@@ -29,9 +29,15 @@ class GreetingScreenshotTest {
           monthDisplay = "September 2026",
           totalExpenditure = 1425.80,
           transfersTotal = 250.00,
-          spendsTotal = 325.80,
-          currency = "$",
+          spendsTotal = 1175.80,
+          creditCardsTotal = 8500.00,
+          selfTotal = 4000.00,
+          currency = "₹",
           monthlyBudget = 2500.00,
+          monthlySalary = 7500.00,
+          monthlySavings = 6074.20,
+          safeSpendPacing = com.example.ui.SafeSpendPacing(safeDailySpend = 107.42),
+          onUpcomingCommitmentsClick = {},
           isNotificationActive = true,
           onToggleNotification = {}
         )

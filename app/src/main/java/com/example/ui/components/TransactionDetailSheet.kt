@@ -22,8 +22,6 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -168,10 +166,7 @@ internal fun TransactionDetailBottomSheet(
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,
-        modifier = Modifier
-            .navigationBarsPadding()
-            .imePadding()
-            .testTag("transaction_details_bottom_drawer")
+        modifier = Modifier.testTag("transaction_details_bottom_drawer")
     ) {
         val detailsScroll = rememberScrollState()
         Column(

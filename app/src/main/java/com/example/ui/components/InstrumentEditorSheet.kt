@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -174,10 +172,7 @@ internal fun InstrumentEditorSheet(
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,
-        modifier = Modifier
-            .navigationBarsPadding()
-            .imePadding()
-            .testTag("instrument_editor_sheet")
+        modifier = Modifier.testTag("instrument_editor_sheet")
     ) {
         Column(
             modifier = Modifier
@@ -337,8 +332,8 @@ internal fun InstrumentEditorSheet(
                 } else {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(SelectorGap),
+                        verticalArrangement = Arrangement.spacedBy(SelectorGap)
                     ) {
                         markerList.forEachIndexed { index, marker ->
                             Surface(

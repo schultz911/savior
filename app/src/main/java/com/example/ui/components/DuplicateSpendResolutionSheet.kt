@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -110,9 +109,7 @@ fun DuplicateSpendResolutionSheet(
         shape = com.example.ui.theme.SavioSheetShape,
         containerColor = com.example.ui.theme.GlassCardBg,
         tonalElevation = 0.dp,
-        modifier = Modifier
-            .navigationBarsPadding()
-            .testTag("duplicate_spend_resolution_sheet")
+        modifier = Modifier.testTag("duplicate_spend_resolution_sheet")
     ) {
         Column(
             modifier = Modifier

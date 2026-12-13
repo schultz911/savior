@@ -3,6 +3,10 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
@@ -25,7 +29,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -51,7 +54,6 @@ internal fun SavioModalBottomSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val screenHeight = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
-    val statusBars = WindowInsets.statusBars
     val dismissDistance = rememberUpdatedState(screenHeight / 3f)
     val sheetHeight = remember { mutableIntStateOf(0) }
     val positionalThreshold = remember {
@@ -74,20 +76,13 @@ internal fun SavioModalBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = Modifier
-            .layout { measurable, constraints ->
-                // Keep the dialog surface below the status bar without changing short sheets.
-                val inset = statusBars.getTop(this)
-                val maxHeight = if (constraints.hasBoundedHeight) {
-                    (constraints.maxHeight - inset).coerceAtLeast(constraints.minHeight)
-                } else constraints.maxHeight
-                val sheet = measurable.measure(constraints.copy(maxHeight = maxHeight))
-                val top = if (sheet.height == maxHeight) {
-                    inset.coerceAtMost(constraints.maxHeight - sheet.height)
-                } else 0
-                layout(sheet.width, sheet.height + top) { sheet.placeRelative(0, top) }
-            }
+            // Material calculates its bottom anchor from the remaining height.
+            // Offset short and tall sheets by the same top inset we reserve.
+            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
             .then(modifier)
             .onSizeChanged { sheetHeight.intValue = it.height },
+        // Keep system bar space inside the painted surface. Material handles the keyboard.
+        contentWindowInsets = { WindowInsets.safeDrawing },
         sheetState = sheetState,
         shape = shape,
         containerColor = containerColor,

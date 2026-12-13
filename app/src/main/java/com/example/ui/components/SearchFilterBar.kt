@@ -309,7 +309,7 @@ fun SearchFilterBar(
                         .bringIntoViewRequester(scopeRowRequester)
                         .onSizeChanged { scopeRowSize = it }
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(SelectorGap),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilterChip(
@@ -341,8 +341,8 @@ fun SearchFilterBar(
                 Spacer(modifier = Modifier.height(4.dp))
                 androidx.compose.foundation.layout.FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(SelectorGap),
+                    verticalArrangement = Arrangement.spacedBy(SelectorGap)
                 ) {
                     FilterChip(
                         label = "All amounts",
@@ -390,7 +390,7 @@ Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(choicesScroll),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(SelectorGap),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilterChip(

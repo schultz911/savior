@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -123,10 +121,7 @@ fun TestSmsBottomSheet(
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,
-        modifier = modifier
-            .navigationBarsPadding()
-            .imePadding()
-            .testTag("test_sms_bottom_sheet")
+        modifier = modifier.testTag("test_sms_bottom_sheet")
     ) {
         val scroll = rememberScrollState()
         var logAttempt by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -212,7 +207,7 @@ fun TestSmsBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(choicesScroll),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(SelectorGap)
                 ) {
                     SampleSmsData.SAMPLE_LIST.forEachIndexed { idx, sample ->
                         val isSelected = selectedSample == sample

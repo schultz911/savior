@@ -1,23 +1,17 @@
 package com.example.ui.components
 
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -41,7 +35,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +48,6 @@ import com.example.data.ExpenseEntity
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
 import com.example.ui.theme.GlassCardBorderSubtle
-import com.example.ui.theme.GlassSurfaceTranslucent
 import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
@@ -101,10 +93,7 @@ fun AssignCategoryDialog(
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,
-        modifier = Modifier
-            .navigationBarsPadding()
-            .imePadding()
-            .testTag("assign_category_bottom_drawer")
+        modifier = Modifier.testTag("assign_category_bottom_drawer")
     ) {
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -309,45 +298,6 @@ fun AssignCategoryDialog(
             }
 
             Spacer(modifier = Modifier.height(24.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun CategoryPills(
-    categories: List<String>,
-    selected: String?,
-    enabled: Boolean = true,
-    onSelect: (String) -> Unit
-) {
-    val shape = RoundedCornerShape(99.dp)
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        categories.forEach { category ->
-            val isChosen = category.equals(selected, ignoreCase = true)
-            Surface(
-                shape = shape,
-                color = if (isChosen) SavioEmerald else GlassSurfaceTranslucent,
-                border = BorderStroke(1.dp, if (isChosen) SavioEmerald else GlassCardBorder),
-                modifier = Modifier
-                    .clip(shape)
-                    .selectable(selected = isChosen, enabled = enabled, onClick = { onSelect(category) }).minimumInteractiveComponentSize()
-                    .testTag("choose_cat_$category")
-            ) {
-                Text(
-                    text = category,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.SemiBold,
-                        fontSize = 12.sp
-                    ),
-                    color = if (isChosen) SavioOnAccent else SavioSlateDark,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                )
-            }
         }
     }
 }

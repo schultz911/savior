@@ -21,6 +21,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -93,6 +94,17 @@ class SaviorE2eTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    private fun assertSheetAnchored(tag: String) {
+        composeRule.onNodeWithTag(tag).assertIsDisplayed()
+        // Material applies its slide offset inside the caller's modifier. Inspect the
+        // painted dialog instead of the unshifted bounds of that modifier.
+        val dialog = composeRule.onNode(isDialog()).captureToImage().toPixelMap()
+        val inset = with(composeRule.density) { 10.dp.roundToPx() }
+        val surface = dialog[inset, dialog.height - 10 * inset]
+        val gap = (dialog.height - 1 downTo 0).takeWhile { dialog[inset, it] != surface }.count()
+        assertEquals("$tag bottom gap in pixels", 0, gap)
+    }
 
     @Test
     fun parseSmsPicker_searchesLongListAndPreservesDraftOnCancelAndSelection() {
@@ -245,9 +257,12 @@ class SaviorE2eTest {
         ))
         repeat(2) {
             checkbox.assertDoesNotExist()
+            val footer = composeRule.onNodeWithTag("expense_footer_98765", useUnmergedTree = true)
+            val normalHeight = footer.fetchSemanticsNode().size.height
             val initial = card.captureToImage().toPixelMap()
             card.performTouchInput { longClick() }
             checkbox.assertIsOn().assert(hasContentDescription("Blinkit", substring = true))
+            assertEquals(normalHeight, footer.fetchSemanticsNode().size.height)
             val active = card.captureToImage().toPixelMap()
             assertTrue(initial[initial.width / 2, 5] != active[active.width / 2, 5])
 
@@ -767,7 +782,11 @@ class SaviorE2eTest {
 
         composeRule.onNodeWithTag("spend_breakup_pie_card").assertIsDisplayed()
         composeRule.onNodeWithTag("pie_chart_canvas").assertIsDisplayed()
-        composeRule.onNodeWithTag("category_slice_Food & Dining").performClick()
+        val shopping = composeRule.onNodeWithTag("category_slice_Shopping").fetchSemanticsNode()
+        val dining = composeRule.onNodeWithTag("category_slice_Food & Dining")
+        val pitch = dining.fetchSemanticsNode().positionInRoot.y - shopping.positionInRoot.y
+        with(composeRule.density) { assertTrue(pitch.toDp() in 48.dp..58.dp) }
+        dining.performClick()
         composeRule.onNodeWithTag("spend_breakup_filter_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("spend_breakup_clear_filter").performClick()
         composeRule.onNodeWithTag("category_slice_Shopping").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
@@ -1029,6 +1048,10 @@ class SaviorE2eTest {
 
         composeRule.onNodeWithTag("instrument_liquidity_card").assertIsDisplayed()
         composeRule.onNodeWithTag("instrument_filter_banner").assertIsDisplayed()
+        val heights = instruments.map {
+            composeRule.onNodeWithTag("instrument_chip_${it.accountInfo}").fetchSemanticsNode().size.height
+        }
+        assertEquals("Instrument heights $heights", 1, heights.distinct().size)
         composeRule.onNode(SemanticsMatcher("Exact instrument total action") {
             it.config.getOrNull(SemanticsActions.OnClick)?.label == "Show exact total for hdfc millennia ••4821"
         }).performClick()
@@ -1134,7 +1157,7 @@ class SaviorE2eTest {
             composeRule.onAllNodesWithTag("transaction_details_bottom_drawer")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("transaction_details_bottom_drawer").assertIsDisplayed()
+        assertSheetAnchored("transaction_details_bottom_drawer")
         composeRule.onNodeWithTag("detail_action_grid").assertIsDisplayed()
         composeRule.onNodeWithTag("detail_register_instrument").assertIsDisplayed()
 
@@ -1179,7 +1202,7 @@ class SaviorE2eTest {
             }
         }
 
-        composeRule.onNodeWithTag("assign_category_bottom_drawer").assertIsDisplayed()
+        assertSheetAnchored("assign_category_bottom_drawer")
         composeRule.onNode(hasText(expense.merchantOrRecipient) and !hasSetTextAction()).assertIsDisplayed()
         composeRule.onNodeWithText("₹450.00").assertIsDisplayed()
         composeRule.onNodeWithTag("choose_cat_Groceries").performClick()
@@ -1233,7 +1256,7 @@ class SaviorE2eTest {
             }
         }
 
-        composeRule.onNodeWithTag("refund_settlement_bottom_sheet").assertIsDisplayed()
+        assertSheetAnchored("refund_settlement_bottom_sheet")
         composeRule.onNodeWithTag("refund_apply_button").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("Enter a refund amount above zero.").assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(-1.0, confirmedAmount, 0.0) }

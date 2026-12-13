@@ -822,7 +822,7 @@ fun CalendarAnalyticsTab(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 TransactionTypeFilters(
-                    analyticsFilter, { analyticsFilter = it }, tagPrefix = "analytics_", rowSpacing = 6.dp
+                    analyticsFilter, { analyticsFilter = it }, tagPrefix = "analytics_"
                 )
             }
         }

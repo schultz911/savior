@@ -184,10 +184,19 @@ class LedgerInteractionsTest {
         val selected = mutableStateOf("Family")
         composeRule.setContent {
             MyApplicationTheme {
-                CategoryPills(listOf("Family", "Groceries"), selected.value) { selected.value = it }
+                Box(Modifier.width(190.dp)) {
+                    CategoryPills(listOf("Family", "Groceries", "Entertainment"), selected.value) {
+                        selected.value = it
+                    }
+                }
             }
         }
-        composeRule.onNodeWithTag("choose_cat_Family").assertIsSelected()
+        val first = composeRule.onNodeWithTag("choose_cat_Family").assertIsSelected().fetchSemanticsNode().boundsInRoot
+        val next = composeRule.onNodeWithTag("choose_cat_Groceries").fetchSemanticsNode().boundsInRoot
+        val wrapped = composeRule.onNodeWithTag("choose_cat_Entertainment").fetchSemanticsNode().boundsInRoot
+        val gap = with(composeRule.density) { 4.dp.toPx() }
+        assertEquals(gap, next.left - first.right, 1f)
+        assertEquals(gap, wrapped.top - first.bottom, 1f)
         composeRule.onNodeWithTag("choose_cat_Groceries").performClick().assertIsSelected()
     }
 

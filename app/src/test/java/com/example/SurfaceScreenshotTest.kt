@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onRoot
 import com.example.data.ExpenseEntity
 import com.example.engine.SpendLedger.ConversionCoverage
 import com.example.ui.components.*
+import com.example.ui.models.InstrumentSpendSummary
+import com.example.ui.models.InstrumentType
 import com.example.ui.theme.MyApplicationTheme
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -73,6 +75,28 @@ class SurfaceScreenshotTest {
 
     private fun refund(dark: Boolean) = capture("refund", dark, "refund_settlement_bottom_sheet") {
         RefundSettlementDialog(purchase, "₹", {}, { 100.0 }) { _, _ -> }
+    }
+
+    @Test fun categoryPicker() = capture("categories", false, "assign_category_bottom_drawer") {
+        AssignCategoryDialog(purchase, "₹", { _, _, _, _, _ -> }, {})
+    }
+
+    @Test fun spendBreakup() = capture("breakup", false) {
+        SpendBreakupPieChartCard(
+            listOf(purchase, purchase.copy(id = 3, category = "Shopping", amount = 420.0, refundedAmount = 0.0)),
+            "₹", categoryLimits = mapOf("Groceries" to 800.0), onSetCategoryLimit = { _, _ -> }
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w500dp-h844dp-normal-port-xhdpi")
+    fun instruments() = capture("instruments", false) {
+        InstrumentLiquidityCard(
+            listOf(
+                InstrumentSpendSummary("Travel rewards ••4823", InstrumentType.CARD, 650.0, 1, 100.0),
+                InstrumentSpendSummary("Credit Card Bills", InstrumentType.CARD, 7500.0, 2, 0.0)
+            ), null, {}, "₹", onEditInstrument = {}
+        )
     }
 
     @Test fun ledgerLight() = ledger(false)

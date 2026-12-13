@@ -7,8 +7,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -16,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.example.data.InstrumentRuleEntity
 import com.example.ui.ExpenseFilter
 import com.example.ui.theme.GlassCardBg
@@ -31,48 +32,50 @@ internal fun TransactionTypeFilters(
     selectedFilter: ExpenseFilter,
     onSelect: (ExpenseFilter) -> Unit,
     modifier: Modifier = Modifier,
-    tagPrefix: String = "",
-    rowSpacing: Dp = 0.dp
+    tagPrefix: String = ""
 ) {
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(rowSpacing),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        ExpenseFilter.entries.forEach { filter ->
-            val isSelected = selectedFilter == filter
-            val filterColor = when (filter) {
-                ExpenseFilter.ALL -> SavioEmerald
-                ExpenseFilter.SPENDS -> SavioSpendRose
-                ExpenseFilter.TRANSFERS -> SavioTransferIndigo
-                ExpenseFilter.CREDIT_CARDS -> com.example.ui.theme.SavioCreditViolet
-                ExpenseFilter.SELF -> com.example.ui.theme.SavioAccentText
-            }
+    // Measure the gap between visible chips, without Material’s 48 dp layout slots.
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        FlowRow(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SelectorGap),
+            horizontalArrangement = Arrangement.spacedBy(SelectorGap)
+        ) {
+            ExpenseFilter.entries.forEach { filter ->
+                val isSelected = selectedFilter == filter
+                val filterColor = when (filter) {
+                    ExpenseFilter.ALL -> SavioEmerald
+                    ExpenseFilter.SPENDS -> SavioSpendRose
+                    ExpenseFilter.TRANSFERS -> SavioTransferIndigo
+                    ExpenseFilter.CREDIT_CARDS -> com.example.ui.theme.SavioCreditViolet
+                    ExpenseFilter.SELF -> com.example.ui.theme.SavioAccentText
+                }
 
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(filter) },
-                label = {
-                    Text(
-                        text = filter.label,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                    )
-                },
-                shape = com.example.ui.theme.SavioPillShape,
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = GlassCardBg,
-                    labelColor = SavioSlateBody,
-                    selectedContainerColor = if (filter == ExpenseFilter.ALL) SavioEmerald else filterColor.copy(alpha = 0.12f),
-                    selectedLabelColor = if (filter == ExpenseFilter.ALL) com.example.ui.theme.SavioOnAccent else filterColor
-                ),
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
+                FilterChip(
                     selected = isSelected,
-                    borderColor = GlassCardBorder,
-                    selectedBorderColor = if (filter == ExpenseFilter.ALL) SavioEmerald else filterColor.copy(alpha = 0.35f)
-                ),
-                modifier = Modifier.testTag("${tagPrefix}filter_${filter.name}")
-            )
+                    onClick = { onSelect(filter) },
+                    label = {
+                        Text(
+                            text = filter.label,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    },
+                    shape = com.example.ui.theme.SavioPillShape,
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = GlassCardBg,
+                        labelColor = SavioSlateBody,
+                        selectedContainerColor = if (filter == ExpenseFilter.ALL) SavioEmerald else filterColor.copy(alpha = 0.12f),
+                        selectedLabelColor = if (filter == ExpenseFilter.ALL) com.example.ui.theme.SavioOnAccent else filterColor
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        borderColor = GlassCardBorder,
+                        selectedBorderColor = if (filter == ExpenseFilter.ALL) SavioEmerald else filterColor.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.testTag("${tagPrefix}filter_${filter.name}")
+                )
+            }
         }
     }
 }

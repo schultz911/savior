@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.engine.SpendLedger
 import com.example.engine.SpendLedger.ConversionCoverage
 
@@ -797,6 +796,7 @@ fun TransactionItemCard(
                     FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .testTag("expense_footer_${expense.id}")
                             .background(if (isSelected) SavioEmeraldContainer.copy(alpha = 0.7f) else GlassSurfaceTranslucent)
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -884,7 +884,7 @@ fun TransactionItemCard(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .then(
-                                        if (isSelectionMode) Modifier else Modifier.clickable { onAssignCategory?.invoke(expense) }.minimumInteractiveComponentSize()
+                                        if (isSelectionMode) Modifier else Modifier.clickable { onAssignCategory?.invoke(expense) }
                                     )
                                     .padding(horizontal = 3.dp, vertical = 1.dp)
                             )

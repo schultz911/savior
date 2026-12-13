@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -118,10 +116,7 @@ internal fun SettingsActionSheetScaffold(
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,
-        modifier = Modifier
-            .navigationBarsPadding()
-            .imePadding()
-            .testTag(sheetTestTag)
+        modifier = Modifier.testTag(sheetTestTag)
     ) {
         val scroll = rememberScrollState()
         Column(
@@ -317,8 +312,8 @@ internal fun IncomeTargetsActionSheet(
         sheetTestTag = "settings_sheet_income"
     ) {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(SelectorGap),
+            verticalArrangement = Arrangement.spacedBy(SelectorGap)
         ) {
             currencies.forEach { curr ->
                 val isSelected = selectedCurrency == curr
@@ -328,7 +323,7 @@ internal fun IncomeTargetsActionSheet(
                     border = BorderStroke(1.dp, if (isSelected) SavioEmerald else GlassCardBorder),
                     modifier = Modifier
                         .clip(RoundedCornerShape(99.dp))
-                        .clickable { selectedCurrency = curr }.minimumInteractiveComponentSize()
+                        .clickable { selectedCurrency = curr }
                 ) {
                     Text(
                         text = curr,
@@ -807,33 +802,9 @@ internal fun MerchantRulesActionSheet(
             }
         }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            OpenRouterCategorizer.KNOWN_CATEGORIES.forEach { cat ->
-                val active = selectedCategory == cat
-                Surface(
-                    shape = RoundedCornerShape(99.dp),
-                    color = if (active) SavioEmerald else GlassSurfaceTranslucent,
-                    border = BorderStroke(1.dp, if (active) SavioEmerald else GlassCardBorder),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .clickable { selectedCategory = cat }.minimumInteractiveComponentSize()
-                ) {
-                    Text(
-                        text = cat,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.5.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
-                        ),
-                        color = if (active) SavioOnAccent else SavioSlateDark,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
-            }
+        CategoryPills(OpenRouterCategorizer.KNOWN_CATEGORIES, selectedCategory) {
+            selectedCategory = it
         }
-
 
         if (merchantRules.isNotEmpty()) {
             val effectiveIds = merchantRules.distinctBy { it.matchKey() }.mapTo(mutableSetOf()) { it.id }

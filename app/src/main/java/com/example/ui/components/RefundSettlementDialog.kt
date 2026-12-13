@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -121,10 +119,7 @@ fun RefundSettlementDialog(
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,
-        modifier = Modifier
-            .navigationBarsPadding()
-            .imePadding()
-            .testTag("refund_settlement_bottom_sheet")
+        modifier = Modifier.testTag("refund_settlement_bottom_sheet")
     ) {
         Column(
             modifier = Modifier
@@ -246,7 +241,7 @@ fun RefundSettlementDialog(
                     fontFeatureSettings = "tnum",
                     textDirection = TextDirection.Ltr
                 )
-                val presetGap = 8.dp
+                val presetGap = SelectorGap
                 val presetPadding = 4.dp
                 val textMeasurer = rememberTextMeasurer()
                 BoxWithConstraints(Modifier.fillMaxWidth()) {

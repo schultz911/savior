@@ -20,13 +20,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -136,10 +133,7 @@ internal fun ManualAddExpenseDialog(
         shape = SavioSheetShape,
         containerColor = GlassCardBg,
         tonalElevation = 0.dp,
-        modifier = Modifier
-            .navigationBarsPadding()
-            .imePadding()
-            .testTag("manual_add_expense_bottom_sheet")
+        modifier = Modifier.testTag("manual_add_expense_bottom_sheet")
     ) {
         Column(
             modifier = Modifier
@@ -187,7 +181,7 @@ internal fun ManualAddExpenseDialog(
                 // 4-Up Transaction Type Strip (Action Grid twin)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(SelectorGap)
                 ) {
                     typeOptions.forEach { (type, shortLabel) ->
                         val isSel = selectedType == type
@@ -360,42 +354,13 @@ internal fun ManualAddExpenseDialog(
                     color = SavioSlateMuted
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    categories.forEach { cat ->
-                        val isChosen = selectedCategory == cat
-                        Surface(
-                            shape = RoundedCornerShape(99.dp),
-                            color = if (isChosen) SavioEmerald else GlassSurfaceTranslucent,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isChosen) SavioEmerald else GlassCardBorder
-                            ),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .clickable {
-                                    selectedCategory = cat
-                                    selectedType = when (cat) {
-                                        "Transfers" -> ExpenseType.P2P
-                                        "Credit Card Bill" -> ExpenseType.CREDIT_CARD
-                                        "Self" -> ExpenseType.SELF
-                                        else -> ExpenseType.MERCHANT
-                                    }
-                                }.minimumInteractiveComponentSize()
-                        ) {
-                            Text(
-                                text = cat,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = if (isChosen) FontWeight.Bold else FontWeight.SemiBold,
-                                    fontSize = 12.sp
-                                ),
-                                color = if (isChosen) SavioOnAccent else SavioSlateDark,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
+                CategoryPills(categories, selectedCategory) { category ->
+                    selectedCategory = category
+                    selectedType = when (category) {
+                        "Transfers" -> ExpenseType.P2P
+                        "Credit Card Bill" -> ExpenseType.CREDIT_CARD
+                        "Self" -> ExpenseType.SELF
+                        else -> ExpenseType.MERCHANT
                     }
                 }
 
@@ -412,37 +377,9 @@ internal fun ManualAddExpenseDialog(
                     color = SavioSlateMuted
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    paymentMethods.forEach { method ->
-                        val isChosen = accountInfoInput == method
-                        Surface(
-                            shape = RoundedCornerShape(99.dp),
-                            color = if (isChosen) SavioEmerald else GlassSurfaceTranslucent,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isChosen) SavioEmerald else GlassCardBorder
-                            ),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .clickable { accountInfoInput = method }.minimumInteractiveComponentSize()
-                        ) {
-                            Text(
-                                text = method,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = if (isChosen) FontWeight.Bold else FontWeight.SemiBold,
-                                    fontSize = 12.sp
-                                ),
-                                color = if (isChosen) SavioOnAccent else SavioSlateDark,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
+                CategoryPills(paymentMethods, accountInfoInput, tagPrefix = "payment_method_") {
+                    accountInfoInput = it
                 }
-
             }
             Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
                 if (formScroll.canScrollForward) {
