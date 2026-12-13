@@ -9,15 +9,20 @@ import java.util.Locale
 object InstrumentResolver {
 
     private val PREFIX_STRIP_REGEX = Regex("""(?i)^(?:a/c|acct|account|card|credit\s+card|upi)[\s:/\-•*]*""")
-    private val DIGITS_SUFFIX_REGEX = Regex("""\b\d{3,6}\b|(?<=[^0-9]|^)\d{3,6}$""")
+    private val DIGITS_SUFFIX_REGEX = Regex("""\d{3,6}""")
+    private val LABELED_SUFFIX_REGEX = Regex(
+        """(?i)\b(?:card|visa|mastercard|rupay|a/c|acct|account|upi)\s*(?:no\.?\s*)?[:#-]?\s*(\d{3,6})\b"""
+    )
+    private val CARD_NETWORK_REGEX = Regex("""(?i)\b(?:visa|mastercard|rupay)\s*[:#-]?\s*(?:xx|\*{2,}|•{2,})?\d{3,6}\b""")
+    private val EXPLICIT_MASKED_SUFFIX_REGEX = Regex("""(?i)(?<![a-z0-9])(?:xx|[*]{2,}|•{2,})(\d{3,6})(?![a-z0-9])""")
+    private val EXPLICIT_ENDING_SUFFIX_REGEX = Regex("""(?i)\bending\s+(?:in\s+)?(\d{3,6})\b""")
     private val ALPHANUM_SUFFIX_REGEX = Regex("""(?i)(?:[x*•]{2,4}[0-9]{1,4}|x{3,4})$""")
-    private val RAW_BODY_ENDING_IN_REGEX = Regex("""(?i)(?:ending\s+in\s+)([0-9A-Za-z]{4})""")
+    private val RAW_BODY_ENDING_REGEX = Regex("""(?i)\bending\s+(?:in\s+)?(\d{3,6}|x{4})\b""")
     private val RAW_BODY_MASKED_REGEX = Regex("""(?i)(?:xx|[*]{2,}|••)([0-9A-Za-z]{3,6})""")
-    private val RAW_BODY_CARD_AC_REGEX = Regex("""(?i)(?:card|a/c|account|acct)(?:\s*(?:no\.?|ending\s+in|ending|xx|\*+|••|-))*\s*([0-9A-Za-z]{3,6})""")
     private val RAW_BODY_PATTERNS = listOf(
-        RAW_BODY_ENDING_IN_REGEX,
+        RAW_BODY_ENDING_REGEX,
         RAW_BODY_MASKED_REGEX,
-        RAW_BODY_CARD_AC_REGEX
+        LABELED_SUFFIX_REGEX
     )
 
     private val ACE_CARD_REGEX = Regex("""\baxis\s+ace\b|\bace\s+(?:credit\s+)?card\b""", RegexOption.IGNORE_CASE)
@@ -34,20 +39,39 @@ object InstrumentResolver {
         rules: List<InstrumentRuleEntity>
     ): InstrumentRuleEntity? {
         if (rules.isEmpty()) return null
+        // A manual choice takes precedence over incidental markers in the message.
+        if (sender.equals("Manual", ignoreCase = true) || rawBody.startsWith("Manual Entry:")) {
+            val named = rules.filter { it.canonicalName.equals(accountInfo.trim(), ignoreCase = true) }
+            if (named.isNotEmpty()) return named.singleOrNull()
+            // A generated summary is not evidence of the account used.
+            if (extractSuffix(accountInfo) == null) return null
+            return findMatchingRule(accountInfo, "", "", rules)
+        }
+        rules.singleOrNull { it.isMarkerOnly && it.canonicalName == accountInfo }?.let { return it }
         val suffix = extractSuffix(accountInfo, rawBody)?.uppercase(Locale.US)
 
-        // Pass 1: exact card/account suffix match across all rules (highest precision)
-        if (suffix != null) {
-            for (rule in rules) {
-                val ruleLast4 = rule.last4.trim().uppercase(Locale.US)
-                if (ruleLast4.isNotBlank() && suffix == ruleLast4) {
-                    return rule
-                }
-            }
+        val issuer = detectBankOrIssuer(sender, rawBody) ?: detectBankOrIssuer("", accountInfo)
+        val type = determineType(accountInfo, rawBody)
+        val candidates = rules.filter { rule ->
+            val bankName = rule.bankName.trim()
+            val ruleIssuer = detectBankOrIssuer("", bankName) ?: bankName
+            val ending = rule.last4.trim()
+            val ruleType = ruleType(rule)
+            (type == InstrumentType.OTHER || ruleType == InstrumentType.OTHER || type == ruleType) &&
+                (issuer == null || ruleIssuer.isBlank() || issuer.equals(ruleIssuer, ignoreCase = true)) &&
+                (suffix == null || ending.isEmpty() || suffix.equals(ending, ignoreCase = true))
         }
 
-        // Pass 2: explicit user markers (regex or text) across all rules
-        for (rule in rules) {
+        if (suffix != null) {
+            val matchingEndings = candidates.filter { suffix.equals(it.last4.trim(), ignoreCase = true) }
+            val issuerMatches = matchingEndings.filter { it.bankName.isNotBlank() }
+            val exact = if (issuer != null && issuerMatches.isNotEmpty()) issuerMatches else matchingEndings
+            exact.singleOrNull()?.let { return it }
+        }
+
+        // Explicit markers can distinguish rules when issuer or ending alone cannot.
+        val markerMatches = mutableListOf<InstrumentRuleEntity>()
+        for (rule in candidates) {
             val markers = rule.getMarkerList()
             for (marker in markers) {
                 val hasMetacharacters = marker.any { it in REGEX_METACHARACTERS }
@@ -56,43 +80,57 @@ object InstrumentResolver {
                         accountInfo.contains(marker, ignoreCase = true) ||
                         sender.contains(marker, ignoreCase = true)
                     ) {
-                        return rule
+                        markerMatches.add(rule)
+                        break
                     }
                 } else {
                     val cached = MARKER_REGEX_CACHE[marker]
-                    val regex = cached ?: if (MARKER_REGEX_CACHE.size < 256 && InputValidation.isSafeRegexPattern(marker)) {
+                    val regex = cached ?: if (InputValidation.isSafeRegexPattern(marker)) {
                         try {
-                            Regex(marker, RegexOption.IGNORE_CASE).also { MARKER_REGEX_CACHE[marker] = it }
+                            Regex(marker, RegexOption.IGNORE_CASE).also { if (MARKER_REGEX_CACHE.size < 256) MARKER_REGEX_CACHE[marker] = it }
                         } catch (_: Exception) {
                             null
                         }
                     } else null
                     if (regex != null) {
                         if (regex.containsMatchIn(rawBody) || regex.containsMatchIn(accountInfo) || regex.containsMatchIn(sender)) {
-                            return rule
+                            markerMatches.add(rule)
+                            break
                         }
                     } else {
                         if (rawBody.contains(marker, ignoreCase = true) ||
                             accountInfo.contains(marker, ignoreCase = true) ||
                             sender.contains(marker, ignoreCase = true)
                         ) {
-                            return rule
+                            markerMatches.add(rule)
+                            break
                         }
                     }
                 }
             }
         }
 
-        // Pass 3: loose substring fallback on last4 only if no exact suffix or marker matched
-        for (rule in rules) {
-            val ruleLast4 = rule.last4.trim().uppercase(Locale.US)
-            if (ruleLast4.isNotBlank() &&
-                (accountInfo.contains(ruleLast4, ignoreCase = true) || rawBody.contains(ruleLast4, ignoreCase = true))
-            ) {
-                return rule
-            }
+        return markerMatches.singleOrNull()
+    }
+
+    internal fun ruleType(rule: InstrumentRuleEntity): InstrumentType {
+        val name = rule.cardOrAccountName
+        return if (detectCardProduct(name) != null) InstrumentType.CARD else determineType(name)
+    }
+
+    fun sameInstrumentRuleIdentity(first: InstrumentRuleEntity, second: InstrumentRuleEntity): Boolean {
+        if (first.isMarkerOnly || second.isMarkerOnly) {
+            return first.isMarkerOnly && second.isMarkerOnly &&
+                first.getMarkerList().toSet() == second.getMarkerList().toSet()
         }
-        return null
+        if (first.canonicalName.equals(second.canonicalName, ignoreCase = true)) return true
+        val ending = first.last4.trim()
+        if (ending.isEmpty() || !ending.equals(second.last4.trim(), ignoreCase = true)) return false
+        val firstBank = detectBankOrIssuer("", first.bankName) ?: first.bankName.trim()
+        val secondBank = detectBankOrIssuer("", second.bankName) ?: second.bankName.trim()
+        val type = ruleType(first)
+        return firstBank.isNotEmpty() && firstBank.equals(secondBank, ignoreCase = true) &&
+            type != InstrumentType.OTHER && type == ruleType(second)
     }
 
     /**
@@ -103,7 +141,7 @@ object InstrumentResolver {
         expense: ExpenseEntity,
         rules: List<InstrumentRuleEntity>
     ): Boolean {
-        if (expense.isRefundOrReversal || expense.type == ExpenseType.CREDIT_CARD || expense.type == ExpenseType.SELF) {
+        if (expense.isRefundOrReversal || expense.isCreditCardBill || expense.isSelfTransfer) {
             return false
         }
         val raw = expense.accountInfo.trim()
@@ -126,11 +164,12 @@ object InstrumentResolver {
             val stripped = PREFIX_STRIP_REGEX.replace(trimmed, "").trim()
             val target = if (stripped.isNotBlank()) stripped else trimmed
 
-            // 1. If target contains 3 to 6 digits (e.g. "XX1234", "••4821", "4821"), extract those digits
-            val digitsMatch = DIGITS_SUFFIX_REGEX.find(target)
-            if (digitsMatch != null) {
-                return digitsMatch.value
-            }
+            // Prefer account markers over unrelated numbers in descriptions.
+            EXPLICIT_MASKED_SUFFIX_REGEX.find(target)?.let { return it.groupValues[1] }
+            EXPLICIT_ENDING_SUFFIX_REGEX.find(target)?.let { return it.groupValues[1] }
+
+            LABELED_SUFFIX_REGEX.find(trimmed)?.let { return it.groupValues[1] }
+            if (DIGITS_SUFFIX_REGEX.matches(target)) return target
 
             // 2. If target is a masked alphanumeric suffix (e.g. "XXXX", "XX48"), extract it
             val alphaNumMatch = ALPHANUM_SUFFIX_REGEX.find(target)
@@ -157,14 +196,26 @@ object InstrumentResolver {
         return null
     }
 
-    /**
-     * Determines whether the instrument is a Card, Bank Account, UPI, or Other.
-     */
+    fun registrationLabel(accountInfo: String, suffix: String?): String {
+        val kind = when (determineType(accountInfo)) {
+            InstrumentType.CARD -> "card"
+            InstrumentType.BANK_ACCOUNT -> "account"
+            InstrumentType.UPI -> "UPI"
+            InstrumentType.OTHER -> "instrument"
+        }
+        return "Register $kind" + (suffix?.takeIf { it.isNotBlank() }?.let { " ••$it" } ?: "")
+    }
+
     fun determineType(accountInfo: String, rawBody: String = "", expenseType: ExpenseType = ExpenseType.MERCHANT): InstrumentType {
         if (expenseType == ExpenseType.CREDIT_CARD) return InstrumentType.CARD
+        if (rawBody.isNotBlank() && accountInfo.isNotBlank()) {
+            val explicit = determineType(accountInfo)
+            if (explicit == InstrumentType.CARD || explicit == InstrumentType.BANK_ACCOUNT) return explicit
+        }
         val combined = "$accountInfo $rawBody".lowercase(Locale.US)
         return when {
-            combined.contains("card") || combined.contains("credit") -> InstrumentType.CARD
+            combined.contains("card") ||
+                CARD_NETWORK_REGEX.containsMatchIn(combined) -> InstrumentType.CARD
             combined.contains("upi") -> InstrumentType.UPI
             combined.contains("a/c") || combined.contains("acct") || combined.contains("account") || combined.contains("bank") -> InstrumentType.BANK_ACCOUNT
             else -> InstrumentType.fromAccountInfo(accountInfo)
@@ -255,27 +306,28 @@ object InstrumentResolver {
 
     /**
      * Constructs a cross-linking map across all transactions.
-     * Maps instrument keys (e.g. "CARD_4821", "BANK_ACCOUNT_XXXX") to the richest
+     * Maps issuer, instrument type and ending to the richest
      * unified canonical display name (e.g. "HDFC Millennia Card ••4821", "A/c ••XXXX").
      */
     fun buildCrossLinkMap(expenses: List<ExpenseEntity>): Map<String, String> {
         data class Meta(
             val type: InstrumentType,
             val suffix: String,
-            val banks: MutableSet<String> = mutableSetOf(),
+            val bank: String,
             val products: MutableSet<String> = mutableSetOf()
         )
 
         val metaMap = mutableMapOf<String, Meta>()
 
         for (exp in expenses) {
+            if (exp.rawBody.startsWith("Manual Entry:")) continue
             val suffix = extractSuffix(exp.accountInfo, exp.rawBody) ?: continue
             val type = determineType(exp.accountInfo, exp.rawBody, exp.type)
-            val key = "${type.name}_$suffix"
+            val bank = detectBankOrIssuer(exp.sender, exp.rawBody) ?: detectBankOrIssuer("", exp.accountInfo) ?: continue
+            if (type == InstrumentType.OTHER) continue
+            val key = "${type.name}_${bank}_$suffix"
 
-            val entry = metaMap.getOrPut(key) { Meta(type, suffix) }
-            val bank = detectBankOrIssuer(exp.sender, exp.rawBody)
-            if (bank != null) entry.banks.add(bank)
+            val entry = metaMap.getOrPut(key) { Meta(type, suffix, bank) }
 
             val product = detectCardProduct(exp.rawBody)
             if (product != null) entry.products.add(product)
@@ -283,34 +335,19 @@ object InstrumentResolver {
 
         val resultMap = mutableMapOf<String, String>()
         for ((key, meta) in metaMap) {
-            val bank = meta.banks.firstOrNull()
+            val bank = meta.bank
             val product = meta.products.firstOrNull()
             val suffix = meta.suffix
 
             val canonicalName = when (meta.type) {
-                InstrumentType.CARD -> {
-                    when {
-                        bank != null && product != null -> {
-                            if (product.startsWith(bank, ignoreCase = true)) {
-                                "$product Card ••$suffix"
-                            } else {
-                                "$bank $product Card ••$suffix"
-                            }
-                        }
-                        bank != null -> "$bank Card ••$suffix"
-                        product != null -> "$product Card ••$suffix"
-                        else -> "Card ••$suffix"
-                    }
+                InstrumentType.CARD -> when {
+                    product == null -> "$bank Card ••$suffix"
+                    product.startsWith(bank, ignoreCase = true) -> "$product Card ••$suffix"
+                    else -> "$bank $product Card ••$suffix"
                 }
-                InstrumentType.BANK_ACCOUNT -> {
-                    if (bank != null) "$bank A/c ••$suffix" else "A/c ••$suffix"
-                }
-                InstrumentType.UPI -> {
-                    if (bank != null) "$bank UPI ••$suffix" else "UPI ••$suffix"
-                }
-                InstrumentType.OTHER -> {
-                    if (bank != null) "$bank ••$suffix" else "A/c ••$suffix"
-                }
+                InstrumentType.BANK_ACCOUNT -> "$bank A/c ••$suffix"
+                InstrumentType.UPI -> "$bank UPI ••$suffix"
+                InstrumentType.OTHER -> continue
             }
             resultMap[key] = canonicalName
         }
@@ -322,12 +359,32 @@ object InstrumentResolver {
      * Resolves an individual transaction to its canonical instrument name.
      * Evaluates user-defined instrument rules first before falling back to crossLinkMap or standard extraction.
      */
+    fun walletKey(
+        expense: ExpenseEntity,
+        crossLinkMap: Map<String, String>,
+        rules: List<InstrumentRuleEntity>
+    ): String {
+        if (!expense.isCreditCardBill) {
+            val rule = findMatchingRule(expense.accountInfo, expense.rawBody, expense.sender, rules)
+            if (rule != null) return ruleKey(rule)
+        }
+        return resolveInstrument(expense, crossLinkMap)
+    }
+
+    internal fun walletGroups(
+        rows: List<ExpenseEntity>, crossLinkMap: Map<String, String>, rules: List<InstrumentRuleEntity>
+    ): Map<String, List<ExpenseEntity>> = rows.groupByTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER)) {
+        walletKey(it, crossLinkMap, rules)
+    }
+
+    fun ruleKey(rule: InstrumentRuleEntity) = "rule:" + rule.id
+
     fun resolveInstrument(
         expense: ExpenseEntity,
         crossLinkMap: Map<String, String> = emptyMap(),
         rules: List<InstrumentRuleEntity> = emptyList()
     ): String {
-        if (expense.type == ExpenseType.CREDIT_CARD || expense.category.equals("Credit Card Bill", ignoreCase = true)) {
+        if (expense.isCreditCardBill) {
             return "Credit Card Bills"
         }
 
@@ -338,25 +395,23 @@ object InstrumentResolver {
         }
 
         val raw = expense.accountInfo.trim()
-        if (raw.isBlank() || raw.equals("null", ignoreCase = true) || raw.equals("Other / Cash", ignoreCase = true) || raw.equals("Cash / Manual", ignoreCase = true)) {
+        if (raw.isBlank() || raw.equals("null", ignoreCase = true)) return "Unknown instrument"
+        if (raw.equals("Other / Cash", ignoreCase = true) || raw.equals("Cash / Manual", ignoreCase = true)) {
             return "Other / Cash"
         }
 
+        if (expense.rawBody.startsWith("Manual Entry:")) return cleanRawAccountInfo(raw)
         val suffix = extractSuffix(raw, expense.rawBody)
         val type = determineType(raw, expense.rawBody, expense.type)
+        val bank = detectBankOrIssuer(expense.sender, expense.rawBody) ?: detectBankOrIssuer("", raw)
 
-        if (suffix != null) {
-            val key = "${type.name}_$suffix"
-            val mapped = crossLinkMap[key]
-            if (mapped != null) return mapped
-
-            // Fallback canonical formatting if not in crossLinkMap
-            val bank = detectBankOrIssuer(expense.sender, expense.rawBody)
+        if (suffix != null && bank != null) {
+            crossLinkMap["${type.name}_${bank}_$suffix"]?.let { return it }
             return when (type) {
-                InstrumentType.CARD -> if (bank != null) "$bank Card ••$suffix" else "Card ••$suffix"
-                InstrumentType.BANK_ACCOUNT -> if (bank != null) "$bank A/c ••$suffix" else "A/c ••$suffix"
-                InstrumentType.UPI -> if (bank != null) "$bank UPI ••$suffix" else "UPI ••$suffix"
-                InstrumentType.OTHER -> if (bank != null) "$bank ••$suffix" else "A/c ••$suffix"
+                InstrumentType.CARD -> "$bank Card ••$suffix"
+                InstrumentType.BANK_ACCOUNT -> "$bank A/c ••$suffix"
+                InstrumentType.UPI -> "$bank UPI ••$suffix"
+                InstrumentType.OTHER -> raw
             }
         }
 
@@ -399,29 +454,7 @@ object InstrumentResolver {
             return expense.isCreditCardBill
         }
 
-        if (selectedAccount.equals("Other / Cash", ignoreCase = true)) {
-            val raw = expense.accountInfo.trim()
-            return raw.isBlank() ||
-                    raw.equals("null", ignoreCase = true) ||
-                    raw.equals("Other / Cash", ignoreCase = true) ||
-                    raw.equals("Cash / Manual", ignoreCase = true) ||
-                    resolveInstrument(expense, crossLinkMap, rules).equals("Other / Cash", ignoreCase = true)
-        }
-
-        val resolved = resolveInstrument(expense, crossLinkMap, rules)
-        if (resolved.equals(selectedAccount, ignoreCase = true)) return true
-
-        // Deep matching by suffix & type (e.g. matching A/CXXXX with A/c ••XXXX or HDFC Card ••4821 with Card ••4821)
-        val selectedSuffix = extractSuffix(selectedAccount)
-        val expenseSuffix = extractSuffix(expense.accountInfo, expense.rawBody)
-        if (selectedSuffix != null && expenseSuffix != null && selectedSuffix.equals(expenseSuffix, ignoreCase = true)) {
-            val selectedType = InstrumentType.fromAccountInfo(selectedAccount)
-            val expenseType = determineType(expense.accountInfo, expense.rawBody, expense.type)
-            if (selectedType == expenseType) return true
-        }
-
-        return expense.accountInfo.contains(selectedAccount, ignoreCase = true) ||
-                (expense.accountInfo.isNotBlank() && selectedAccount.contains(expense.accountInfo, ignoreCase = true))
+        return walletKey(expense, crossLinkMap, rules).equals(selectedAccount, ignoreCase = true)
     }
 
     /**
@@ -430,7 +463,7 @@ object InstrumentResolver {
      */
     fun draftRuleFromExpense(expense: ExpenseEntity): InstrumentRuleEntity {
         val suffix = extractSuffix(expense.accountInfo, expense.rawBody) ?: ""
-        val bank = detectBankOrIssuer(expense.sender, expense.rawBody) ?: ""
+        val bank = detectBankOrIssuer(expense.sender, expense.rawBody) ?: detectBankOrIssuer("", expense.accountInfo).orEmpty()
         val cardProduct = detectCardProduct(expense.rawBody) ?: ""
         val markers = mutableListOf<String>()
         if (suffix.isNotBlank()) {

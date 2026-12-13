@@ -43,19 +43,10 @@ class AuditHardeningTest {
         assertTrue(DatabaseBackupHelper.ITERATIONS_V2 >= 100_000)
     }
 
-    // Finding #8: Room migrations 1->7 all exist and chain contiguously
     @Test
-    fun `AppDatabase defines contiguous migrations from version 1 to 8`() {
-        val migrations = listOf(
-            AppDatabase.MIGRATION_1_2,
-            AppDatabase.MIGRATION_2_3,
-            AppDatabase.MIGRATION_3_4,
-            AppDatabase.MIGRATION_4_5,
-            AppDatabase.MIGRATION_5_6,
-            AppDatabase.MIGRATION_6_7,
-                AppDatabase.MIGRATION_7_8
-        )
-        assertEquals(7, migrations.size)
+    fun `production migrations reach the current schema without gaps`() {
+        val migrations = AppDatabase.MIGRATIONS
+        assertEquals(AppDatabase.VERSION - 1, migrations.size)
         for (i in migrations.indices) {
             assertEquals(i + 1, migrations[i].startVersion)
             assertEquals(i + 2, migrations[i].endVersion)

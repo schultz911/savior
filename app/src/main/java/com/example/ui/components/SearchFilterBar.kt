@@ -1,8 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +25,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,16 +47,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.AmountRange
@@ -61,7 +79,8 @@ import com.example.ui.theme.SavioEmeraldContainer
 import com.example.ui.theme.SavioSlateBody
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
-import com.example.ui.theme.SavioSpendRose
+import com.example.ui.theme.SavioAccentText
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun SearchFilterBar(
@@ -80,7 +99,8 @@ fun SearchFilterBar(
     onToggleGlobalSearch: (Boolean) -> Unit = {},
     onClearAllFilters: () -> Unit,
     currency: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bottomObstruction: Dp = 0.dp
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -95,12 +115,22 @@ fun SearchFilterBar(
             .fillMaxWidth()
             .testTag("search_filter_bar")
     ) {
+        val searchPosition = remember { BringIntoViewRequester() }
+        var focused by remember { mutableStateOf(false) }
+        val imeHeight = WindowInsets.ime.getBottom(LocalDensity.current)
+        LaunchedEffect(focused, imeHeight) {
+            if (focused && imeHeight > 0) {
+                // Wait for the list to measure its new viewport before revealing the whole row.
+                androidx.compose.runtime.withFrameNanos { }
+                searchPosition.bringIntoView()
+            }
+        }
         // Search Input Bar
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = GlassCardBg,
             border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().bringIntoViewRequester(searchPosition)
         ) {
             Row(
                 modifier = Modifier
@@ -120,8 +150,8 @@ fun SearchFilterBar(
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = if (isGlobalSearch) "Search all-time spends…" else "Search merchant, amount, category…",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = if (isGlobalSearch) "Search all transactions…" else "Search merchant, amount, category…",
+                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
                             color = SavioSlateMuted
                         )
                     }
@@ -144,6 +174,7 @@ fun SearchFilterBar(
                                 contentDescription = if (isGlobalSearch) "Search all transactions"
                                 else "Search merchant, amount, category"
                             }
+                            .onFocusChanged { focused = it.isFocused }
                             .testTag("search_query_input")
                     )
                 }
@@ -155,7 +186,7 @@ fun SearchFilterBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Clear Search",
+                            contentDescription = "Clear search",
                             tint = SavioSlateMuted,
                             modifier = Modifier.size(16.dp)
                         )
@@ -201,6 +232,20 @@ fun SearchFilterBar(
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
+            val scopeRowRequester = remember { BringIntoViewRequester() }
+            var scopeRowSize by remember { mutableStateOf(IntSize.Zero) }
+            val bottomObstructionPx = with(LocalDensity.current) { bottomObstruction.toPx() }
+            LaunchedEffect(isSearchExpanded) {
+                if (isSearchExpanded) {
+                    val size = snapshotFlow {
+                        scopeRowSize.takeIf { transition.currentState == EnterExitState.Visible }
+                    }.first { it != null && it != IntSize.Zero } ?: return@LaunchedEffect
+                    // Include the space behind the floating navigation in the requested bounds.
+                    scopeRowRequester.bringIntoView(
+                        Rect(0f, 0f, size.width.toFloat(), size.height + bottomObstructionPx)
+                    )
+                }
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -232,14 +277,14 @@ fun SearchFilterBar(
                             Icon(
                                 imageVector = Icons.Default.FilterListOff,
                                 contentDescription = null,
-                                tint = SavioSpendRose,
+                                tint = SavioAccentText,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Reset Filters",
+                                text = "Reset filters",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = SavioSpendRose
+                                color = SavioAccentText
                             )
                         }
                     }
@@ -261,6 +306,8 @@ fun SearchFilterBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewRequester(scopeRowRequester)
+                        .onSizeChanged { scopeRowSize = it }
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -272,7 +319,7 @@ fun SearchFilterBar(
                         icon = Icons.Default.Public
                     )
                     FilterChip(
-                        label = "Recurring Only",
+                        label = "Recurring only",
                         isSelected = onlyRecurring,
                         onClick = { onToggleOnlyRecurring(!onlyRecurring) },
                         icon = Icons.Default.EventRepeat
@@ -292,30 +339,31 @@ fun SearchFilterBar(
                     color = SavioSlateMuted
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     FilterChip(
-                        label = "All Amounts",
+                        label = "All amounts",
                         isSelected = selectedAmountRange == AmountRange.ALL,
                         onClick = { onSelectAmountRange(AmountRange.ALL) }
                     )
                     FilterChip(
-                        label = "< $currency" + "500",
+                        label = "< ${currency}500",
+                        textDirection = TextDirection.Ltr,
                         isSelected = selectedAmountRange == AmountRange.UNDER_500,
                         onClick = { onSelectAmountRange(AmountRange.UNDER_500) }
                     )
                     FilterChip(
-                        label = "$currency" + "500–$currency" + "2K",
+                        label = "${currency}500–${currency}2K",
+                        textDirection = TextDirection.Ltr,
                         isSelected = selectedAmountRange == AmountRange.MID_500_2000,
                         onClick = { onSelectAmountRange(AmountRange.MID_500_2000) }
                     )
                     FilterChip(
-                        label = "> $currency" + "2K",
+                        label = "> ${currency}2K",
+                        textDirection = TextDirection.Ltr,
                         isSelected = selectedAmountRange == AmountRange.OVER_2000,
                         onClick = { onSelectAmountRange(AmountRange.OVER_2000) }
                     )
@@ -334,15 +382,19 @@ fun SearchFilterBar(
                     color = SavioSlateMuted
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Row(
+                val choicesScroll = rememberScrollState()
+                if (choicesScroll.canScrollForward) {
+                    Text("Swipe to see more", style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+                }
+Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(choicesScroll),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilterChip(
-                        label = "All Categories",
+                        label = "All categories",
                         isSelected = selectedCategory == null,
                         onClick = { onSelectCategory(null) }
                     )
@@ -372,7 +424,8 @@ private fun FilterChip(
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    textDirection: TextDirection = TextDirection.Unspecified
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -400,7 +453,8 @@ private fun FilterChip(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 11.5.sp
+                    fontSize = 11.5.sp,
+                    textDirection = textDirection
                 ),
                 color = if (isSelected) com.example.ui.theme.SavioOnAccent else SavioSlateBody
             )

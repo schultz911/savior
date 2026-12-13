@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,7 +45,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.models.InstrumentSpendSummary
@@ -63,8 +66,6 @@ import com.example.ui.theme.SavioGoldNotesBorder
 import com.example.ui.theme.SavioPistachio
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
-import java.text.NumberFormat
-import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -74,23 +75,22 @@ fun InstrumentLiquidityCard(
     onSelectAccount: (String?) -> Unit,
     currency: String,
     onEditInstrument: ((String) -> Unit)? = null,
-    registeredInstrumentNames: Set<String> = emptySet(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    matchingCount: Int? = null,
+    includedCount: Int? = null,
+    filterMonth: String? = null,
+    gross: com.example.engine.SpendLedger.GrossSpend? = null,
+    pendingByInstrument: Map<String, Int> = emptyMap(),
+    matchesByInstrument: Map<String, Int> = emptyMap()
 ) {
-    if (instruments.isEmpty()) return
+    val pendingCount = pendingByInstrument.values.sum()
+    if (instruments.isEmpty() && pendingCount == 0 && selectedAccount == null) return
 
     val haptic = LocalHapticFeedback.current
 
-    val numberFormatter = remember {
-        NumberFormat.getNumberInstance(Locale.US).apply {
-            minimumFractionDigits = 0
-            maximumFractionDigits = 0
-        }
-    }
-
     val selectedSummary = remember(instruments, selectedAccount) {
         if (selectedAccount == null) null
-        else instruments.firstOrNull { it.accountInfo == selectedAccount }
+        else instruments.firstOrNull { it.selectionKey.equals(selectedAccount, ignoreCase = true) }
     }
 
     Card(
@@ -111,6 +111,7 @@ fun InstrumentLiquidityCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Payment Instruments",
+                        modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
@@ -119,7 +120,11 @@ fun InstrumentLiquidityCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Tap to filter · hold to edit rules",
+                        text = when {
+                            instruments.isNotEmpty() -> "Tap to filter"
+                            pendingCount > 0 -> "Waiting for conversion"
+                            else -> "No spending included"
+                        },
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = SavioSlateMuted
                     )
@@ -142,7 +147,7 @@ fun InstrumentLiquidityCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "Add Rule",
+                                contentDescription = "Add rule",
                                 tint = com.example.ui.theme.SavioAccentText,
                                 modifier = Modifier.size(13.dp)
                             )
@@ -159,6 +164,8 @@ fun InstrumentLiquidityCard(
                     }
                 }
             }
+            ConversionNote(pendingCount, wallet = true)
+            if (instruments.isNotEmpty()) gross?.let { RefundBreakdown(it, currency, showShares = instruments.any { item -> item.percentageOfTotal > 0 }) }
 
             // Active Account Filter Banner with explicit Clear pill
             AnimatedVisibility(
@@ -166,10 +173,13 @@ fun InstrumentLiquidityCard(
                 enter = fadeIn(tween(180)) + expandVertically(tween(200)),
                 exit = fadeOut(tween(150)) + shrinkVertically(tween(160))
             ) {
-                selectedAccount?.let { activeName ->
-                    val countSuffix = selectedSummary?.let {
-                        " (${it.transactionCount} ${if (it.transactionCount == 1) "txn" else "txns"})"
-                    } ?: ""
+                selectedAccount?.let {
+                    val activeName = selectedSummary?.accountInfo ?: "Selected instrument"
+                    val counts = matchingCount?.let { filterCountLabel(it, includedCount) }
+                    val countSuffix = buildString {
+                        if (filterMonth != null) append(" · $filterMonth")
+                        if (counts != null) append("\n$counts")
+                    }
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -191,11 +201,10 @@ fun InstrumentLiquidityCard(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum"
+                                    fontFeatureSettings = "tnum",
+                                    textDirection = TextDirection.ContentOrLtr
                                 ),
                                 color = com.example.ui.theme.SavioAccentText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -222,31 +231,36 @@ fun InstrumentLiquidityCard(
                 }
             }
 
+            if (instruments.isEmpty()) return@Column
             Spacer(modifier = Modifier.height(14.dp))
 
             // Horizontal Tactile Wallet Deck
-            Row(
+            val choicesScroll = rememberScrollState()
+            if (choicesScroll.canScrollForward) {
+                Text("Swipe to see more", style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+            }
+Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(choicesScroll),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 instruments.forEach { item ->
-                    val isSelected = selectedAccount == item.accountInfo
+                    val isSelected = item.selectionKey.equals(selectedAccount, ignoreCase = true)
                     val isDarkCard = item.instrumentType == InstrumentType.CARD
+                    val isCashBucket = item.accountInfo.equals("Cash", ignoreCase = true) ||
+                        item.accountInfo.equals("Cash / Manual", ignoreCase = true) ||
+                        item.accountInfo.equals("Other / Cash", ignoreCase = true)
                     val kindLabel = when (item.instrumentType) {
                         InstrumentType.CARD -> "CARD"
                         InstrumentType.UPI -> "UPI"
                         InstrumentType.BANK_ACCOUNT -> "BANK"
-                        InstrumentType.OTHER -> "CASH"
+                        InstrumentType.OTHER -> if (isCashBucket) "CASH" else "OTHER"
                     }
-                    val isRegistered = registeredInstrumentNames.any {
-                        it.equals(item.accountInfo, ignoreCase = true)
-                    }
-                    val isCashBucket = item.accountInfo.equals("Cash", ignoreCase = true) ||
-                        item.accountInfo.equals("Cash / Manual", ignoreCase = true) ||
-                        item.accountInfo.equals("Other / Cash", ignoreCase = true)
-                    val showRegisterAction = !isRegistered && onEditInstrument != null && !isCashBucket
+                    val isBillsBucket = item.selectionKey == "Credit Card Bills"
+                    val isRegistered = item.selectionKey != item.accountInfo
+                    val editInstrument = onEditInstrument?.takeUnless { isCashBucket || isBillsBucket }
+                    val showRegisterAction = !isRegistered && editInstrument != null
 
                     val cardBg = if (isDarkCard) SavioForestBg else GlassSurfaceTranslucent
                     val cardBorder = when {
@@ -270,13 +284,15 @@ fun InstrumentLiquidityCard(
                             .clip(RoundedCornerShape(16.dp))
                             .combinedClickable(
                                 onClickLabel = "Filter by instrument",
-                                onLongClickLabel = "Edit instrument",
+                                onLongClickLabel = editInstrument?.let { "Edit instrument" },
                                 onClick = {
-                                    onSelectAccount(if (isSelected) null else item.accountInfo)
+                                    onSelectAccount(if (isSelected) null else item.selectionKey)
                                 },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onEditInstrument?.invoke(item.accountInfo)
+                                onLongClick = editInstrument?.let { edit ->
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        edit(item.selectionKey)
+                                    }
                                 }
                             )
                             .testTag("instrument_chip_${item.accountInfo}")
@@ -298,12 +314,12 @@ fun InstrumentLiquidityCard(
                                     color = secondaryInk
                                 )
 
-                                Surface(
+                                if (!isBillsBucket) Surface(
                                     shape = CircleShape,
                                     color = pctBg
                                 ) {
                                     Text(
-                                        text = "${item.percentageOfTotal.toInt()}%",
+                                        text = if (item.totalSpent < 0) "Refund" else com.example.util.Formatters.percentLabel(item.percentageOfTotal),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.ExtraBold,
@@ -324,28 +340,44 @@ fun InstrumentLiquidityCard(
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = primaryInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = primaryInk
                             )
 
                             Spacer(modifier = Modifier.height(2.dp))
 
-                            Text(
-                                text = "$currency${numberFormatter.format(item.totalSpent)}",
+                            AdaptiveAmount(
+                                label = "Total for ${item.accountInfo}",
+                                amount = item.totalSpent,
+                                currency = currency,
                                 style = MaterialTheme.typography.titleLarge.copy(
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = (-0.4).sp,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = primaryInk,
-                                maxLines = 1
+                                ink = primaryInk,
+                                chipBackground = if (isDarkCard) SavioForestSurface else GlassCardBg,
+                                chipModifier = Modifier.heightIn(min = 48.dp)
                             )
 
                             Spacer(modifier = Modifier.height(12.dp))
                             HorizontalDivider(thickness = 1.dp, color = dividerColor)
                             Spacer(modifier = Modifier.height(8.dp))
+
+                            val pending = pendingByInstrument[item.selectionKey] ?: 0
+                            val matches = matchesByInstrument[item.selectionKey] ?: item.transactionCount
+                            if (pending > 0) {
+                                Text("${item.transactionCount} converted · $pending pending",
+                                    style = MaterialTheme.typography.labelSmall, color = secondaryInk)
+                            }
+                            if (editInstrument != null) {
+                                Text(
+                                    "Hold to edit rules",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = secondaryInk,
+                                    modifier = Modifier.padding(bottom = 6.dp)
+                                )
+                            }
 
                             // Bottom strip: txn count + Register action or Saved rule label
                             Row(
@@ -354,8 +386,11 @@ fun InstrumentLiquidityCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${item.transactionCount} ${if (item.transactionCount == 1) "txn" else "txns"}",
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    text = if (matches > item.transactionCount + pending) "${item.transactionCount} included of $matches"
+                                        else androidx.compose.ui.res.pluralStringResource(com.example.R.plurals.txn_count, matches, matches),
                                     style = MaterialTheme.typography.labelSmall.copy(
+                                        textDirection = TextDirection.Ltr,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum"
@@ -385,7 +420,7 @@ fun InstrumentLiquidityCard(
                                     }
                                 } else {
                                     Text(
-                                        text = if (isCashBucket) "Manual" else "Saved rule",
+                                        text = if (isCashBucket) "Manual" else if (isBillsBucket) "Bills" else "Saved rule",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium

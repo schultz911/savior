@@ -6,7 +6,7 @@ enum class ExpenseType(val displayName: String) {
     MERCHANT("Merchants"),
     P2P("P2P"),
     SELF("Self"),
-    CREDIT_CARD("Credit Cards");
+    CREDIT_CARD("Card bills");
 
     companion object {
         fun fromString(value: String): ExpenseType {

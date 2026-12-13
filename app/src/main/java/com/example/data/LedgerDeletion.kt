@@ -15,10 +15,14 @@ data class LedgerDeletion(
     val smsFingerprint: String,
     val smsTimestamp: Long
 ) {
+    // A negative timestamp marks a live broadcast deleted before its inbox ID arrived.
+    // This local hint never travels in a Vault.
+    val recordedTime: Long get() = kotlin.math.abs(smsTimestamp)
+
     fun matches(row: ExpenseEntity): Boolean =
         key == row.portableId || (smsFingerprint.isNotEmpty() &&
             smsFingerprint == fingerprint(row) &&
-            kotlin.math.abs(smsTimestamp.toDouble() - row.timestamp) <= 60_000)
+            recordedTime == row.timestamp)
 
     companion object {
         fun fingerprint(row: ExpenseEntity): String {
@@ -29,8 +33,23 @@ data class LedgerDeletion(
                 .joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 255) }
         }
 
-        fun forRow(row: ExpenseEntity, deleted: Boolean, now: Long) =
-            LedgerDeletion(row.portableId, row.monthKey, now, deleted, fingerprint(row), row.timestamp)
+        fun forRow(row: ExpenseEntity, deleted: Boolean, now: Long): LedgerDeletion {
+            val hash = fingerprint(row)
+            val provisional = deleted && row.smsId == 0L && hash.isNotEmpty() && row.timestamp > 0
+            return LedgerDeletion(row.portableId, row.monthKey, now, deleted, hash,
+                if (provisional) -row.timestamp else row.timestamp)
+        }
+
+        fun provisionalMatch(row: ExpenseEntity, events: List<LedgerDeletion>): LedgerDeletion? {
+            if (row.smsId <= 0) return null
+            val hash = fingerprint(row)
+            return events.singleOrNull { event ->
+                event.deleted && event.smsTimestamp < 0 && event.smsFingerprint == hash &&
+                    event.recordedTime in (row.timestamp - 60_000)..(row.timestamp + 60_000) &&
+                    events.none { it.changedAt >= event.changedAt &&
+                        (it.key == "reset:${event.month}" || it.key == "reset:${row.monthKey}") }
+            }
+        }
 
         fun reset(month: String, now: Long) =
             LedgerDeletion("reset:$month", month, now, false, "", 0)

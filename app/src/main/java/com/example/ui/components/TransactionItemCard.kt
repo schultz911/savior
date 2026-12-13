@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.engine.SpendLedger
+import com.example.engine.SpendLedger.ConversionCoverage
+
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
@@ -19,40 +24,35 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Block
 import com.example.sms.SmsParser
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.EventRepeat
-import androidx.compose.material.icons.filled.Fastfood
-import androidx.compose.material.icons.filled.Flight
-import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,7 +96,6 @@ import com.example.ui.theme.SavioBlacklistMuted
 import com.example.ui.theme.SavioBlacklistRed
 import com.example.ui.theme.SavioCreditViolet
 import com.example.ui.theme.SavioCreditVioletBg
-import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
 import com.example.ui.theme.SavioSlateBody
@@ -108,10 +107,7 @@ import com.example.ui.theme.SavioSpendRoseBg
 import com.example.ui.theme.SavioTransferIndigo
 import com.example.ui.theme.SavioTransferIndigoBg
 import com.example.ui.theme.SavioTransferIndigoBorder
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 internal val MERCHANT_PLACEHOLDER_NAMES = setOf(
@@ -122,24 +118,18 @@ internal val MERCHANT_PLACEHOLDER_NAMES = setOf(
     "upi"
 )
 
-internal val sharedTransactionNumberFormatter = NumberFormat.getNumberInstance(Locale.US).apply {
-    minimumFractionDigits = 2
-    maximumFractionDigits = 2
+internal object sharedTransactionNumberFormatter {
+    fun format(amount: Double) = com.example.util.Formatters.formatNumber(amount)
 }
-
-internal val sharedCardDateWithoutYear = SimpleDateFormat("MMM dd, hh:mm a", Locale.US)
-internal val sharedCardDateWithYear = SimpleDateFormat("MMM dd, yyyy · hh:mm a", Locale.US)
-private val sharedGroupDateWithoutYear = SimpleDateFormat("MMM dd", Locale.US)
-private val sharedGroupDateWithYear = SimpleDateFormat("MMM dd, yyyy", Locale.US)
-internal val sharedCardCalendar = Calendar.getInstance()
-internal val sharedReusableDate = Date()
 
 @androidx.compose.runtime.Immutable
 data class LedgerDateGroup(
     val dateKey: Int,
     val label: String,
     val netSpend: Double,
-    val expenses: List<ExpenseEntity>
+    val expenses: List<ExpenseEntity>,
+    val coverage: ConversionCoverage = ConversionCoverage.COMPLETE,
+    val hasActuals: Boolean = true
 )
 
 @androidx.compose.runtime.Immutable
@@ -150,7 +140,8 @@ sealed interface LedgerFlatEntry {
     data class Header(
         val dateKey: Int,
         val label: String,
-        val netSpend: Double
+        val netSpend: Double?,
+        val coverage: ConversionCoverage = ConversionCoverage.COMPLETE
     ) : LedgerFlatEntry {
         override val stableKey: String = "date_hdr_$dateKey"
     }
@@ -170,7 +161,7 @@ fun flattenLedgerGroups(groups: List<LedgerDateGroup>): List<LedgerFlatEntry> {
     if (groups.isEmpty()) return emptyList()
     val result = ArrayList<LedgerFlatEntry>(groups.sumOf { it.expenses.size + 1 })
     for (group in groups) {
-        result.add(LedgerFlatEntry.Header(group.dateKey, group.label, group.netSpend))
+        result.add(LedgerFlatEntry.Header(group.dateKey, group.label, group.netSpend.takeIf { group.hasActuals }, group.coverage))
         val lastIdx = group.expenses.lastIndex
         group.expenses.forEachIndexed { idx, expense ->
             result.add(
@@ -189,16 +180,20 @@ fun flattenLedgerGroups(groups: List<LedgerDateGroup>): List<LedgerFlatEntry> {
 @Composable
 fun LedgerDateHeader(
     label: String,
-    netSpend: Double,
+    netSpend: Double?,
     currency: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    coverage: ConversionCoverage = ConversionCoverage.COMPLETE
 ) {
     val totalLabel = remember(netSpend, currency) {
         val sym = if (currency.isNotBlank()) currency else "₹"
-        if (netSpend > 0.0) {
+        if (netSpend == null) return@remember null
+        if (netSpend < 0.0) {
+            "Excess refunds −$sym${sharedTransactionNumberFormatter.format(-netSpend)}"
+        } else if (netSpend > 0.0) {
             "-${sym}${sharedTransactionNumberFormatter.format(netSpend)}"
         } else {
-            "${sym}0.00 net"
+            "${com.example.util.Formatters.formatCurrency(0.0, sym)} net"
         }
     }
     Row(
@@ -217,9 +212,14 @@ fun LedgerDateHeader(
             ),
             color = SavioSlateMuted
         )
-        Text(
-            text = totalLabel,
+        if (totalLabel != null) Text(
+            text = when (coverage) {
+                ConversionCoverage.COMPLETE -> totalLabel
+                ConversionCoverage.PARTIAL -> "Provisional · $totalLabel"
+                ConversionCoverage.UNAVAILABLE -> "Net unavailable until conversion"
+            },
             style = MaterialTheme.typography.labelSmall.copy(
+                textDirection = TextDirection.Ltr,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
                 fontFeatureSettings = "tnum"
@@ -307,43 +307,45 @@ fun LedgerGroupedRow(
 
 fun groupExpensesByDate(
     expenses: List<ExpenseEntity>,
+    currency: String = expenses.firstOrNull()?.currency.orEmpty(),
     isBlacklisted: (String) -> Boolean
-): List<LedgerDateGroup> = synchronized(sharedCardCalendar) {
+): List<LedgerDateGroup> {
     if (expenses.isEmpty()) return emptyList()
 
-    sharedCardCalendar.timeInMillis = System.currentTimeMillis()
-    val todayYear = sharedCardCalendar.get(Calendar.YEAR)
-    val todayDay = sharedCardCalendar.get(Calendar.DAY_OF_YEAR)
-    sharedCardCalendar.add(Calendar.DAY_OF_YEAR, -1)
-    val yesterdayYear = sharedCardCalendar.get(Calendar.YEAR)
-    val yesterdayDay = sharedCardCalendar.get(Calendar.DAY_OF_YEAR)
+    val calendar = Calendar.getInstance()
+    val todayYear = calendar.get(Calendar.YEAR)
+    val todayDay = calendar.get(Calendar.DAY_OF_YEAR)
+    calendar.add(Calendar.DAY_OF_YEAR, -1)
+    val yesterdayYear = calendar.get(Calendar.YEAR)
+    val yesterdayDay = calendar.get(Calendar.DAY_OF_YEAR)
 
     val buckets = LinkedHashMap<Int, MutableList<ExpenseEntity>>()
     val labels = HashMap<Int, String>()
 
     for (exp in expenses) {
-        sharedCardCalendar.timeInMillis = exp.timestamp
-        val year = sharedCardCalendar.get(Calendar.YEAR)
-        val day = sharedCardCalendar.get(Calendar.DAY_OF_YEAR)
+        calendar.timeInMillis = exp.timestamp
+        val year = calendar.get(Calendar.YEAR)
+        val day = calendar.get(Calendar.DAY_OF_YEAR)
         val key = year * 1000 + day
 
         val list = buckets.getOrPut(key) {
-            sharedReusableDate.time = exp.timestamp
             labels[key] = when {
                 year == todayYear && day == todayDay -> "TODAY"
                 year == yesterdayYear && day == yesterdayDay -> "YESTERDAY"
-                year == todayYear -> sharedGroupDateWithoutYear.format(sharedReusableDate).uppercase(Locale.US)
-                else -> sharedGroupDateWithYear.format(sharedReusableDate).uppercase(Locale.US)
+                year == todayYear -> com.example.util.Formatters.formatDate(exp.timestamp, "MMMd").uppercase(Locale.getDefault())
+                else -> com.example.util.Formatters.formatDate(exp.timestamp, "yMMMd").uppercase(Locale.getDefault())
             }
             ArrayList()
         }
         list.add(exp)
     }
 
-    buckets.entries.map { (key, list) ->
+    val now = System.currentTimeMillis()
+    return buckets.entries.map { (key, list) ->
         var rawNet = 0.0
-        for (exp in list) {
-            if (!exp.isExcluded &&
+        val actuals = list.filter { it.timestamp <= now }
+        for (exp in actuals) {
+            if (exp.hasDisplayAmount(currency) && exp.refundPurchaseId == null && !exp.isExcluded &&
                 !isBlacklisted(exp.merchantOrRecipient) &&
                 !exp.isSelfTransfer &&
                 !exp.isCreditCardBill
@@ -354,22 +356,23 @@ fun groupExpensesByDate(
         LedgerDateGroup(
             dateKey = key,
             label = labels[key] ?: "",
-            netSpend = rawNet.coerceAtLeast(0.0),
-            expenses = list
+            netSpend = com.example.util.Formatters.currencyDifference(rawNet, 0.0),
+            coverage = SpendLedger.conversionCoverage(actuals, currency, isBlacklisted),
+            expenses = list,
+            hasActuals = actuals.isNotEmpty()
         )
     }
 }
 
-internal fun formatCardDate(timestamp: Long): String = synchronized(sharedCardCalendar) {
-    sharedCardCalendar.timeInMillis = System.currentTimeMillis()
-    val currentYear = sharedCardCalendar.get(Calendar.YEAR)
-    sharedCardCalendar.timeInMillis = timestamp
-    val expenseYear = sharedCardCalendar.get(Calendar.YEAR)
-    sharedReusableDate.time = timestamp
-    if (expenseYear != currentYear) {
-        sharedCardDateWithYear.format(sharedReusableDate)
+internal fun formatCardDate(timestamp: Long): String {
+    val calendar = Calendar.getInstance()
+    val currentYear = calendar.get(Calendar.YEAR)
+    calendar.timeInMillis = timestamp
+    val expenseYear = calendar.get(Calendar.YEAR)
+    return if (expenseYear != currentYear) {
+        com.example.util.Formatters.formatDate(timestamp, "yMMMdjm")
     } else {
-        sharedCardDateWithoutYear.format(sharedReusableDate)
+        com.example.util.Formatters.formatDate(timestamp, "MMMdjm")
     }
 }
 
@@ -389,12 +392,15 @@ data class TransactionCardActions(
     val onToggleRecurring: ((Long, Boolean) -> Unit)? = null,
     val onOpenMerchantSheet: ((String) -> Unit)? = null,
     val onEditMerchant: ((id: Long, newMerchant: String) -> Unit)? = null,
-    val onUpdateRefundSettlement: ((Long, Double) -> Unit)? = null,
+    val onUpdateRefundSettlement: ((ExpenseEntity, Double, Double) -> Unit)? = null,
     val onIdentifyTransfer: ((ExpenseEntity) -> Unit)? = null,
-    val onAddInstrument: ((ExpenseEntity) -> Unit)? = null
+    val linkedRefundMinimum: suspend (ExpenseEntity) -> Double = { 0.0 },
+    val onAddInstrument: ((ExpenseEntity) -> Unit)? = null,
+    val onOpenDetail: ((ExpenseEntity) -> Unit)? = null,
+    val onOpenRefund: ((ExpenseEntity) -> Unit)? = null
 )
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionItemCard(
     expense: ExpenseEntity,
@@ -413,17 +419,20 @@ fun TransactionItemCard(
     val onAddInstrument = actions.onAddInstrument
     val onDelete = actions.onDelete
     val onAssignCategory = actions.onAssignCategory
-    val onToggleExclude = actions.onToggleExclude.takeIf { expense.refundPurchaseId == null }
+    val onToggleExclude = actions.onToggleExclude.takeIf { expense.canEditSpendExclusion }
     val onToggleRecurring = actions.onToggleRecurring
     val onUpdateRefundSettlement = actions.onUpdateRefundSettlement
     var showDetailSheet by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showRefundSettlementDialog by remember { mutableStateOf(false) }
+    fun openRefund() {
+        actions.onOpenRefund?.invoke(expense) ?: run { showRefundSettlementDialog = true }
+    }
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
 
     val density = LocalDensity.current
-    var actionRowWidthPx by remember { mutableStateOf(0f) }
+    var actionRowWidthPx by remember { mutableFloatStateOf(0f) }
     val horizontalPaddingPx = with(density) { 20.dp.toPx() }
     val extraSlackPx = with(density) { 20.dp.toPx() }
     val defaultMaxSlidePx = with(density) { 165.dp.toPx() }
@@ -445,7 +454,8 @@ fun TransactionItemCard(
     var swipeOffset by remember(expense.id) { mutableFloatStateOf(0f) }
     var rowWidth by remember(expense.id) { mutableIntStateOf(0) }
     var settleJob by remember(expense.id) { mutableStateOf<Job?>(null) }
-    val canMarkRecurring = !isSelectionMode && onToggleRecurring != null
+    val canMarkRecurring = !isSelectionMode && onToggleRecurring != null &&
+        (isRecurringUi || expense.canStartRecurring(currency))
     val canExclude = !isSelectionMode && onToggleExclude != null
     val dragState = rememberDraggableState { delta ->
         swipeOffset = (swipeOffset + delta).coerceIn(
@@ -466,9 +476,16 @@ fun TransactionItemCard(
     val numberFormatter = sharedTransactionNumberFormatter
     val effectiveCurrency = if (currency.isNotBlank()) currency else expense.currency
     val formattedAmount = formatTransactionAmount(expense, effectiveCurrency)
-    val formattedDate = remember(expense.timestamp) { formatCardDate(expense.timestamp) }
+    val future by androidx.compose.runtime.produceState(expense.timestamp > System.currentTimeMillis(), expense.timestamp) {
+        val wait = expense.timestamp - System.currentTimeMillis()
+        value = wait > 0
+        if (wait > 0) {
+            kotlinx.coroutines.delay(wait)
+            value = false
+        }
+    }
+    val formattedDate = remember(expense.timestamp, java.util.TimeZone.getDefault()) { formatCardDate(expense.timestamp) }
     val (typeColor, typeBg) = transactionTypeColors(expense)
-    val categoryIcon = getCategoryIcon(expense.category)
 
     Box(
         modifier = modifier.fillMaxWidth().drawWithContent { clipRect { this@drawWithContent.drawContent() } }
@@ -507,17 +524,18 @@ fun TransactionItemCard(
             val alignment = if (direction > 0) Alignment.CenterStart else Alignment.CenterEnd
             val style = when {
                 direction > 0 && isRecurringUi -> SwipeActionStyle(
-                    SavioSpendRoseBg, Icons.Default.EventBusy, "Unmark Recurring", SavioSpendRose
+                    SavioSpendRoseBg, Icons.Default.EventBusy, "Unmark recurring", SavioSpendRose
                 )
                 direction > 0 -> SwipeActionStyle(
-                    SavioTransferIndigoBg, Icons.Default.EventRepeat, "Mark Recurring", SavioTransferIndigo
+                    SavioTransferIndigoBg, Icons.Default.EventRepeat, "Mark recurring", SavioTransferIndigo
                 )
                 isExcludedUi -> SwipeActionStyle(
-                    SavioEmeraldContainer, Icons.Default.CheckCircle, "Include in Spend",
+                    SavioEmeraldContainer, Icons.Default.CheckCircle,
+                    if (expense.isSelfTransfer || expense.isCreditCardBill) "Clear manual exclusion" else "Include in spend",
                     com.example.ui.theme.SavioAccentText
                 )
                 else -> SwipeActionStyle(
-                    SavioBlacklistBg, Icons.Default.Block, "Exclude from Spend", SavioBlacklistRed
+                    SavioBlacklistBg, Icons.Default.Block, "Exclude from spend", SavioBlacklistRed
                 )
             }
             val backgroundShape = RoundedCornerShape(if (inGroupedSheet) 0.dp else 18.dp)
@@ -564,27 +582,29 @@ fun TransactionItemCard(
                     .testTag("expense_card_${expense.id}")
                     .then(slide)
                     .clip(itemShape)
-                    .combinedClickable(
-                        onClick = {
-                            if (isSelectionMode) {
-                                onToggleSelect?.invoke()
-                            } else {
-                                showDetailSheet = true
-                            }
-                        },
-                        onDoubleClick = {
-                            if (!isSelectionMode) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onAssignCategory?.invoke(expense)
-                            }
-                        },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (onEnterSelectionMode != null) {
-                                onEnterSelectionMode()
-                            } else {
-                                showDeleteConfirmDialog = true
-                            }
+                    .then(
+                        if (isSelectionMode) {
+                            Modifier
+                                .toggleable(value = isSelected, role = Role.Checkbox) { onToggleSelect?.invoke() }
+                                .semantics {
+                                    contentDescription = "${expense.merchantOrRecipient}, $formattedAmount, $formattedDate"
+                                }
+                        } else {
+                            Modifier.combinedClickable(
+                                onClick = { actions.onOpenDetail?.invoke(expense) ?: run { showDetailSheet = true } },
+                                onDoubleClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onAssignCategory?.invoke(expense)
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (onEnterSelectionMode != null) {
+                                        onEnterSelectionMode()
+                                    } else {
+                                        showDeleteConfirmDialog = true
+                                    }
+                                }
+                            )
                         }
                     ),
                 shape = itemShape,
@@ -603,16 +623,71 @@ fun TransactionItemCard(
             ) {
                 // Split Ticket Item Design: Upper wide merchant/amount zone + Lower tinted metadata footer
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
+                    val displayable = expense.hasDisplayAmount(effectiveCurrency)
+                    val partialRefund = displayable && expense.isPartiallyRefunded
+                    val primary = if (partialRefund)
+                        "-$effectiveCurrency${numberFormatter.format(expense.netAmount)}" else formattedAmount
+                    val note = if (displayable && expense.refundedAmount > 0)
+                        "($effectiveCurrency${numberFormatter.format(expense.refundedAmount)} refunded)" else ""
+                    val amountColumn: @Composable () -> Unit = {
+                        // Right: Prominent Tabular Amount & Refund Settlement Note
+                        Column(horizontalAlignment = Alignment.End) {
+                            if (expense.isFullyRefunded && displayable) {
+                                Text(
+                                    text = formattedAmount,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        textDirection = TextDirection.Ltr,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.5.sp,
+                                        fontFeatureSettings = "tnum",
+                                        textDecoration = TextDecoration.LineThrough
+                                    ),
+                                    color = SavioSlateMuted
+                                )
+                                Text(
+                                    text = "+${effectiveCurrency}${numberFormatter.format(expense.refundedAmount)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        textDirection = TextDirection.Ltr,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = com.example.ui.theme.SavioAccentText,
+                                    modifier = if (isSelectionMode) Modifier else Modifier.clickable { openRefund() }
+                                )
+                            } else {
+                                Text(
+                                    text = primary,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        textDirection = TextDirection.Ltr,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.sp,
+                                        letterSpacing = (-0.3).sp,
+                                        fontFeatureSettings = "tnum",
+                                        textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
+                                    ),
+                                    color = if (isIgnored) SavioBlacklistMuted else typeColor
+                                )
+                                if (partialRefund) {
+                                    Text(
+                                        text = note,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 10.5.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = com.example.ui.theme.SavioAccentText,
+                                        modifier = if (isSelectionMode) Modifier else Modifier.clickable { openRefund() }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    TransactionHeader(primary, note, isSelectionMode) { stackAmount ->
                         if (isSelectionMode) {
                             androidx.compose.material3.Checkbox(
                                 checked = isSelected,
-                                onCheckedChange = { onToggleSelect?.invoke() },
+                                onCheckedChange = null,
                                 modifier = Modifier
                                     .padding(top = 2.dp)
                                     .size(24.dp)
@@ -634,38 +709,20 @@ fun TransactionItemCard(
                                         lineHeight = 19.sp,
                                         textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
                                     ),
-                                    maxLines = 2,
+                                    maxLines = if (isSelectionMode) Int.MAX_VALUE else 2,
                                     overflow = TextOverflow.Ellipsis,
                                     color = if (isIgnored) SavioBlacklistMuted else SavioSlateDark,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
 
-                                if (isExcludedUi) {
+                                if (isIgnored) {
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
                                         color = SavioBlacklistBg,
                                         border = androidx.compose.foundation.BorderStroke(1.dp, SavioBlacklistRed.copy(alpha = 0.4f))
                                     ) {
                                         Text(
-                                            text = "Excluded",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 9.5.sp
-                                            ),
-                                            color = SavioBlacklistRed,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                } else if (isBlacklisted) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = SavioBlacklistBg,
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, SavioBlacklistRed.copy(alpha = 0.4f))
-                                    ) {
-                                        Text(
-                                            text = "Blacklisted",
+                                            text = if (isExcludedUi) "Excluded" else "Blacklisted",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 9.5.sp
@@ -683,7 +740,7 @@ fun TransactionItemCard(
                                         border = androidx.compose.foundation.BorderStroke(1.dp, SavioEmeraldBorder)
                                     ) {
                                         Text(
-                                            text = "Reversed",
+                                            text = if (expense.isReversal) "Reversed" else "Fully refunded",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 10.sp
@@ -694,13 +751,13 @@ fun TransactionItemCard(
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
-                                } else if (expense.type == ExpenseType.SELF || expense.type == ExpenseType.CREDIT_CARD) {
+                                } else if (expense.isSelfTransfer || expense.isCreditCardBill) {
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
                                         color = typeBg
                                     ) {
                                         Text(
-                                            text = if (expense.type == ExpenseType.SELF) "Self" else "CC Bill",
+                                            text = if (expense.isSelfTransfer) "Self" else "Card bill",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 10.sp
@@ -723,68 +780,11 @@ fun TransactionItemCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (stackAmount) amountColumn()
                         }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        // Right: Prominent Tabular Amount & Refund Settlement Note
-                        Column(horizontalAlignment = Alignment.End) {
-                            if (expense.isFullyRefunded) {
-                                Text(
-                                    text = formattedAmount,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.5.sp,
-                                        fontFeatureSettings = "tnum",
-                                        textDecoration = TextDecoration.LineThrough
-                                    ),
-                                    color = SavioSlateMuted
-                                )
-                                Text(
-                                    text = "+${effectiveCurrency}${numberFormatter.format(expense.refundedAmount)} Refunded",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.5.sp,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = com.example.ui.theme.SavioAccentText,
-                                    modifier = Modifier.clickable { showRefundSettlementDialog = true }
-                                )
-                            } else if (expense.isPartiallyRefunded) {
-                                Text(
-                                    text = "-${effectiveCurrency}${numberFormatter.format(expense.netAmount)}",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 16.sp,
-                                        letterSpacing = (-0.3).sp,
-                                        fontFeatureSettings = "tnum",
-                                        textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
-                                    ),
-                                    color = if (isIgnored) SavioBlacklistMuted else typeColor
-                                )
-                                Text(
-                                    text = "(${effectiveCurrency}${numberFormatter.format(expense.refundedAmount)} refunded)",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 10.5.sp,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = com.example.ui.theme.SavioAccentText,
-                                    modifier = Modifier.clickable { showRefundSettlementDialog = true }
-                                )
-                            } else {
-                                Text(
-                                    text = formattedAmount,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 16.sp,
-                                        letterSpacing = (-0.3).sp,
-                                        fontFeatureSettings = "tnum",
-                                        textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
-                                    ),
-                                    color = if (isIgnored) SavioBlacklistMuted else typeColor
-                                )
-                            }
+                        if (!stackAmount) {
+                            Spacer(modifier = Modifier.width(12.dp))
+                            amountColumn()
                         }
                     }
 
@@ -794,12 +794,12 @@ fun TransactionItemCard(
                         color = GlassCardBorderSubtle
                     )
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(if (isSelected) SavioEmeraldContainer.copy(alpha = 0.7f) else GlassSurfaceTranslucent)
                             .padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
@@ -809,17 +809,21 @@ fun TransactionItemCard(
                                 fontSize = 11.sp
                             ),
                             color = SavioSlateBody,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp)
                         )
 
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        FlowRow(
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (future) {
+                                Surface(shape = RoundedCornerShape(6.dp), color = SavioTransferIndigoBg) {
+                                    Text("Future dated", style = MaterialTheme.typography.labelSmall,
+                                        color = SavioTransferIndigo, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                }
+                            }
                             if (showTransferChip) {
                                 Surface(
                                     shape = RoundedCornerShape(7.dp),
@@ -844,12 +848,7 @@ fun TransactionItemCard(
                             if (isRecurringUi) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = SavioTransferIndigoBg,
-                                    modifier = Modifier.clickable {
-                                        val nextRecurring = !isRecurringUi
-                                        isRecurringUi = nextRecurring
-                                        onToggleRecurring?.invoke(expense.id, nextRecurring)
-                                    }
+                                    color = SavioTransferIndigoBg
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -857,7 +856,7 @@ fun TransactionItemCard(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.EventRepeat,
-                                            contentDescription = "Bill",
+                                            contentDescription = null,
                                             tint = SavioTransferIndigo,
                                             modifier = Modifier.size(11.dp)
                                         )
@@ -882,11 +881,11 @@ fun TransactionItemCard(
                                     fontSize = 11.5.sp
                                 ),
                                 color = if (isUncategorized) SavioSpendRose else SavioSlateMuted,
-                                maxLines = 1,
-                                softWrap = false,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onAssignCategory?.invoke(expense) }
+                                    .then(
+                                        if (isSelectionMode) Modifier else Modifier.clickable { onAssignCategory?.invoke(expense) }.minimumInteractiveComponentSize()
+                                    )
                                     .padding(horizontal = 3.dp, vertical = 1.dp)
                             )
                         }
@@ -898,7 +897,9 @@ fun TransactionItemCard(
 
     if (showDeleteConfirmDialog) {
         SavioDeleteConfirmation(
-            title = "Delete Transaction?",
+            title = "Delete transaction?",
+            confirmLabel = "Delete transaction",
+            deletingIds = setOf(expense.id),
             message = "Remove this transaction from your ledger.",
             onDismiss = { showDeleteConfirmDialog = false },
             onConfirm = {
@@ -906,39 +907,7 @@ fun TransactionItemCard(
                 onDelete(expense.id)
             }
         ) {
-            Surface(
-                shape = SavioInputShape,
-                color = SavioSpendRoseBg,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = expense.merchantOrRecipient,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            color = SavioSlateDark,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            text = formattedDate,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SavioSlateMuted
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = formattedAmount,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                        color = SavioSpendRose
-                    )
-                }
-            }
+            DeletePurchasePreview(expense, formattedDate, formattedAmount)
         }
     }
 
@@ -950,7 +919,7 @@ fun TransactionItemCard(
             isInstrumentUnregistered = isInstrumentUnregistered,
             actions = actions,
             onDismiss = { showDetailSheet = false },
-            onOpenRefundSettlement = { showRefundSettlementDialog = true }
+            onOpenRefundSettlement = { openRefund() }
         )
     }
 
@@ -958,19 +927,82 @@ fun TransactionItemCard(
         RefundSettlementDialog(
             expense = expense,
             currency = effectiveCurrency,
+            linkedRefundMinimum = actions.linkedRefundMinimum,
             onDismiss = { showRefundSettlementDialog = false },
-            onConfirmSettlement = { amount ->
-                onUpdateRefundSettlement?.invoke(expense.id, amount)
+            onConfirmSettlement = { amount, minimum ->
+                onUpdateRefundSettlement?.invoke(expense, amount, minimum)
             }
         )
     }
 }
 
-private fun formatTransactionAmount(expense: ExpenseEntity, currency: String): String {
+@Composable
+private fun TransactionHeader(
+    amount: String, note: String, selecting: Boolean,
+    content: @Composable androidx.compose.foundation.layout.RowScope.(Boolean) -> Unit
+) {
+    val modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+    val width = measurer.measure(amount, style).size.width
+    val noteWidth = if (note.isEmpty()) 0 else measurer.measure(note,
+        MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.5.sp)).size.width
+    val amountWidth = with(LocalDensity.current) { maxOf(width, noteWidth).toDp() }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        // Preserve space for the merchant, date and selection checkbox.
+        val stack = maxWidth - amountWidth < (if (selecting) 234.dp else 200.dp)
+        Row(Modifier.fillMaxWidth()) { content(stack) }
+    }
+}
+
+internal fun deletionAccount(row: ExpenseEntity, candidates: List<ExpenseEntity>): String {
+    val name = row.accountInfo.trim()
+    val ending = com.example.util.InstrumentResolver.extractSuffix(name, row.rawBody)
+    val account = when {
+        ending != null && !name.contains(ending, ignoreCase = true) -> "$name ••$ending".trim()
+        else -> name.ifBlank { "Unknown account" }
+    }
+    val collision = candidates.any {
+        it.id != row.id && it.amount == row.amount && it.timestamp / 60_000 == row.timestamp / 60_000 &&
+            it.merchantOrRecipient.trim().equals(row.merchantOrRecipient.trim(), true) &&
+            it.accountInfo.trim().equals(row.accountInfo.trim(), true)
+    }
+    return if (collision) "$account · #${row.id}" else account
+}
+
+@Composable
+internal fun DeletePurchasePreview(expense: ExpenseEntity, formattedDate: String, formattedAmount: String) {
+    val account = deletionAccount(expense, LocalDeletionLedger.current.value)
+    val style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr, fontWeight = FontWeight.Black)
+    val amountWidth = androidx.compose.ui.text.rememberTextMeasurer().measure(formattedAmount, style).size.width
+    val width = with(LocalDensity.current) { amountWidth.toDp() }
+    Surface(shape = SavioInputShape, color = SavioSpendRoseBg, modifier = Modifier.fillMaxWidth()) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
+            val stack = maxWidth - width < 148.dp
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(expense.merchantOrRecipient, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = SavioSlateDark)
+                    Text(formattedDate, style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+                    Text(account, style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+                    if (stack) Text(formattedAmount, style = style, color = SavioSpendRose)
+                }
+                if (!stack) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(formattedAmount, style = style, color = SavioSpendRose)
+                }
+            }
+        }
+    }
+}
+
+internal fun formatTransactionAmount(expense: ExpenseEntity, currency: String): String {
     val formatter = sharedTransactionNumberFormatter
     return when {
-        expense.isConversionPending ->
-            "${expense.sourceCurrency}${formatter.format(expense.sourceAmount ?: 0.0)} · Conversion pending"
+        !expense.hasDisplayAmount(currency) -> {
+            val original = expense.sourceCurrency ?: expense.currency
+            val code = com.example.data.ExchangeRates.code(original).ifBlank { original }
+            "$code ${formatter.format(expense.sourceAmount ?: expense.amount)} · Conversion pending"
+        }
         expense.isRefundOrReversal -> "+$currency${formatter.format(expense.amount)}"
         else -> "-$currency${formatter.format(expense.amount)}"
     }
@@ -978,10 +1010,10 @@ private fun formatTransactionAmount(expense: ExpenseEntity, currency: String): S
 
 @Composable
 private fun transactionTypeColors(expense: ExpenseEntity): Pair<Color, Color> = when {
-    expense.isRefundOrReversal || expense.type == ExpenseType.SELF ->
+    expense.isRefundOrReversal || expense.isSelfTransfer ->
         com.example.ui.theme.SavioAccentText to SavioEmeraldContainer
+    expense.isCreditCardBill -> SavioCreditViolet to SavioCreditVioletBg
     expense.type == ExpenseType.P2P -> SavioTransferIndigo to SavioTransferIndigoBg
-    expense.type == ExpenseType.CREDIT_CARD -> SavioCreditViolet to SavioCreditVioletBg
     else -> SavioSpendRose to SavioSpendRoseBg
 }
 
@@ -996,15 +1028,14 @@ internal fun TransactionDetailActionsSheet(
     onOpenRefundSettlement: () -> Unit
 ) {
     val effectiveCurrency = currency.ifBlank { expense.currency }
-    val (typeColor, typeBg) = transactionTypeColors(expense)
+    val typeColor = transactionTypeColors(expense).first
     TransactionDetailBottomSheet(
         expense = expense,
-        formattedAmount = formatTransactionAmount(expense, effectiveCurrency),
-        formattedDate = remember(expense.timestamp) { formatCardDate(expense.timestamp) },
+        conversionPending = !expense.hasDisplayAmount(effectiveCurrency),
+        displayCurrency = effectiveCurrency,
+        formattedDate = remember(expense.timestamp, java.util.TimeZone.getDefault()) { formatCardDate(expense.timestamp) },
         isBlacklisted = isBlacklisted,
-        categoryIcon = getCategoryIcon(expense.category),
         typeColor = typeColor,
-        typeBg = typeBg,
         onDismiss = onDismiss,
         onChangeCategory = {
             onDismiss()
@@ -1014,10 +1045,12 @@ internal fun TransactionDetailActionsSheet(
             actions.onToggleBlacklist?.invoke(expense.merchantOrRecipient)
             onDismiss()
         },
-        onToggleExclude = actions.onToggleExclude?.takeIf { expense.refundPurchaseId == null }?.let { toggle ->
+        onToggleExclude = actions.onToggleExclude?.takeIf { expense.canEditSpendExclusion }?.let { toggle ->
             { toggle(expense.id, !expense.isExcluded) }
         },
-        onToggleRecurring = { actions.onToggleRecurring?.invoke(expense.id, !expense.isRecurring) },
+        onToggleRecurring = actions.onToggleRecurring
+            ?.takeIf { expense.isRecurring || expense.canStartRecurring(effectiveCurrency) }
+            ?.let { toggle -> { toggle(expense.id, !expense.isRecurring) } },
         onOpenMerchantSheet = {
             onDismiss()
             actions.onOpenMerchantSheet?.invoke(expense.merchantOrRecipient)
@@ -1040,18 +1073,3 @@ internal fun TransactionDetailActionsSheet(
         }
     )
 }
-
-internal fun getCategoryIcon(category: String): ImageVector {
-    return when (category) {
-        "Transfers" -> Icons.Default.SwapHoriz
-        "Credit Card Bill" -> Icons.Default.CreditCard
-        "Self" -> Icons.Default.AccountBalance
-        "Groceries" -> Icons.Default.ShoppingCart
-        "Shopping" -> Icons.Default.ShoppingBag
-        "Food & Dining" -> Icons.Default.Fastfood
-        "Bills & Utilities" -> Icons.Default.Receipt
-        "Travel & Commute" -> Icons.Default.Flight
-        else -> Icons.Default.CreditCard
-    }
-}
-

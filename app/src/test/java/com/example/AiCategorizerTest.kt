@@ -21,6 +21,46 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AiCategorizerTest {
+  @Test fun invalidLabelsAllowLocalFallback() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val body = "Rs 349.00 debited from A/c **9876 on 06-Sep at Zepto Quick Commerce."
+    try {
+      AiCoreCategorizer.testAvailabilityOverride = true
+      for (json in listOf("""{"amount":349}""", """{"classification":"UNSURE","amount":349}""")) {
+        AiCoreCategorizer.testInferenceProvider = { _, _ -> json }
+        assertNull(AiCoreCategorizer.parseSmsTransaction(context, body, "VM-HDFCBK"))
+      }
+    } finally {
+      AiCoreCategorizer.testInferenceProvider = null
+      AiCoreCategorizer.testAvailabilityOverride = null
+    }
+  }
+
+  class UnusableService {
+    fun generateText(input: String) = input
+    fun infer(input: String) = input.length
+    fun generate() = "no argument"
+  }
+
+  class TextService {
+    fun infer(input: String) = "response $input"
+  }
+
+  @Test fun systemInferenceRequiresAnExactTextContract() {
+    assertNull(AiCoreCategorizer.inferenceAdapter(UnusableService()))
+    assertEquals("response test", AiCoreCategorizer.inferenceAdapter(TextService())?.invoke("test"))
+  }
+
+
+  @Test fun bothAiEnginesUseTheSameMoneyGrammar() {
+    for (raw in listOf(1250.5, "₹1,250.50", "Rs. 1,250.50", "USD 1250.50")) {
+      assertEquals(1250.5, com.example.ai.parsedAiAmount(raw), 0.0)
+    }
+    for (raw in listOf(null, "12,34", "12₹34", Double.NaN, Double.POSITIVE_INFINITY)) {
+      assertEquals(0.0, com.example.ai.parsedAiAmount(raw), 0.0)
+    }
+  }
+
 
   @Test
   fun `test upi sms parsing and categorization`() {

@@ -23,33 +23,40 @@ class SmsCatchUpWorker(
 
     override suspend fun doWork(): Result {
         Log.d(TAG, "SmsCatchUpWorker running background sync check...")
-        try {
-            val app = applicationContext as? SpendTrackerApplication ?: return Result.success()
-            if (SmsReader.hasReadSmsPermission(applicationContext)) {
-                val insertedCount = app.repository.syncInbox()
-                Log.d(TAG, "SmsCatchUpWorker completed. Ingested $insertedCount missed messages.")
-            } else {
-                Log.d(TAG, "SmsCatchUpWorker: SMS permissions not granted, skipping inbox sync.")
-            }
-            try {
-                app.exchangeRates.refresh(app.database.expenseDao(), app.preferences)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "SmsCatchUpWorker exchange rate refresh skipped: ${e.message}")
-            }
-            return Result.success()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "SmsCatchUpWorker failed with error: ${e.message}", e)
-            return if (runAttemptCount < 3) Result.retry() else Result.failure()
-        }
+        val app = applicationContext as? SpendTrackerApplication ?: return Result.success()
+        return runCatchUp(
+            runAttemptCount,
+            inbox = {
+                if (SmsReader.hasReadSmsPermission(applicationContext)) {
+                    val insertedCount = app.repository.syncInbox()
+                    Log.d(TAG, "SmsCatchUpWorker completed. Ingested $insertedCount missed messages.")
+                }
+            },
+            exchange = { app.exchangeRates.refresh(app.database.expenseDao(), app.preferences) },
+            // Bill reminders still run when the Live bar is off or sync failed.
+            notifications = { LiveExpenditureNotificationService.refreshNotification(app) }
+        )
     }
 
     companion object {
         private const val TAG = "SmsCatchUpWorker"
         const val WORK_NAME = "savior_sms_catchup_periodic_worker"
+
+        internal suspend fun runCatchUp(
+            attempt: Int,
+            inbox: suspend () -> Unit,
+            exchange: suspend () -> Unit,
+            notifications: suspend () -> Unit
+        ): Result {
+            val sync = runLedgerWork(attempt, "Inbox sync", inbox)
+            val rates = runLedgerWork(attempt, "Exchange rate refresh", exchange)
+            val alerts = runLedgerWork(attempt, "Notification refresh", notifications)
+            return when {
+                sync == Result.retry() || rates == Result.retry() || alerts == Result.retry() -> Result.retry()
+                sync == Result.failure() || rates == Result.failure() || alerts == Result.failure() -> Result.failure()
+                else -> Result.success()
+            }
+        }
 
         fun schedule(context: Context) {
             try {
@@ -62,8 +69,7 @@ class SmsCatchUpWorker(
                     WORK_NAME,
                     ExistingPeriodicWorkPolicy.KEEP,
                     workRequest
-                )
-                Log.d(TAG, "Periodic SmsCatchUpWorker scheduled successfully (every 6 hours).")
+                ).logCompletion("Schedule SMS catch-up")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to schedule SmsCatchUpWorker: ${e.message}", e)
             }

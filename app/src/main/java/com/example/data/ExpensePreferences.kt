@@ -5,10 +5,27 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal fun effectiveCategoryLimits(limits: Map<String, Double>): Map<String, Double> {
+    val result = sortedMapOf<String, Double>(String.CASE_INSENSITIVE_ORDER)
+    for ((raw, value) in limits) {
+        if (value <= 0.0 || !value.isFinite()) continue
+        val name = raw.trim()
+        val display = if (ExpenseEntity.isSpendCategory(name)) ExpenseEntity.categoryDisplayName(name) else name
+        result[display] = minOf(result[display] ?: value, value)
+    }
+    return result
+}
+
 class ExpensePreferences(context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("spend_tracker_prefs", Context.MODE_PRIVATE)
+
+    internal val restorePending get() = prefs.getBoolean("restore_pending", false)
+
+    internal fun markRestorePending() {
+        check(prefs.edit().putBoolean("restore_pending", true).commit())
+    }
 
     internal fun restoreVaultSettings(
         currency: String?,
@@ -16,7 +33,9 @@ class ExpensePreferences(context: Context) {
         budget: Double?,
         savingsGoal: Double?,
         blacklistedMerchants: List<String>,
-        categoryLimits: Map<String, Double>
+        categoryLimits: Map<String, Double>,
+        replaceMatchingLimits: Boolean = false,
+        finishRestore: Boolean = false
     ) {
         val editor = prefs.edit()
         currency?.let { editor.putString(KEY_CURRENCY, it) }
@@ -27,10 +46,25 @@ class ExpensePreferences(context: Context) {
             editor.putStringSet(KEY_BLACKLISTED_MERCHANTS, getBlacklistedMerchants() +
                 blacklistedMerchants.map(String::trim).filter(String::isNotBlank))
         }
+        if (replaceMatchingLimits) editor.removeVariants(categoryLimits.keys)
         categoryLimits.forEach { (category, limit) ->
             editor.putLong(KEY_CATEGORY_LIMIT_PREFIX + category, limit.toBits())
         }
-        editor.apply()
+        if (finishRestore) {
+            if (!editor.remove("restore_pending").commit()) {
+                // A failed commit still changes the in-memory preferences.
+                prefs.edit().putBoolean("restore_pending", true).apply()
+                error("Could not persist restored settings")
+            }
+        } else editor.apply()
+    }
+
+    internal fun updateTargets(salary: Double, savingsGoal: Double, budget: Double) {
+        prefs.edit()
+            .putLong(KEY_MONTHLY_SALARY, salary.toBits())
+            .putLong(KEY_SAVINGS_GOAL, savingsGoal.toBits())
+            .putLong(KEY_MONTHLY_BUDGET, budget.toBits())
+            .apply()
     }
 
     var currency: String
@@ -113,22 +147,10 @@ class ExpensePreferences(context: Context) {
                     .putString(KEY_OPENROUTER_API_KEY_ENC, encrypted)
                     .remove(KEY_OPENROUTER_API_KEY)
                     .apply()
-            } else if (!isAndroidKeyStoreAvailable()) {
-                // Fallback strictly for Robolectric/JVM environments without AndroidKeyStore
-                prefs.edit().putString(KEY_OPENROUTER_API_KEY, clean).apply()
             } else {
-                android.util.Log.e("ExpensePreferences", "Refusing plaintext API key fallback when AndroidKeyStore is present")
+                android.util.Log.e("ExpensePreferences", "Secure API key storage unavailable")
             }
         }
-
-    private fun isAndroidKeyStoreAvailable(): Boolean {
-        return try {
-            java.security.KeyStore.getInstance("AndroidKeyStore")
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
 
     private fun getOrCreateApiKeyCipherKey(): javax.crypto.SecretKey? {
         return try {
@@ -201,20 +223,43 @@ class ExpensePreferences(context: Context) {
             editor.apply()
         }
 
-    fun getCategoryLimit(category: String): Double {
-        val key = KEY_CATEGORY_LIMIT_PREFIX + category
-        return java.lang.Double.longBitsToDouble(
-            prefs.getLong(key, java.lang.Double.doubleToLongBits(0.0))
-        )
+    fun getCategoryLimit(category: String): Double =
+        effectiveCategoryLimits(getAllCategoryLimits())[category.trim()] ?: 0.0
+
+    private fun SharedPreferences.Editor.removeVariants(categories: Set<String>) {
+        val names = categories.mapTo(sortedSetOf(String.CASE_INSENSITIVE_ORDER)) { it.trim() }
+        getAllCategoryLimits().keys.filter { it.trim() in names }
+            .forEach { remove(KEY_CATEGORY_LIMIT_PREFIX + it) }
     }
 
-    fun setCategoryLimit(category: String, limit: Double) {
-        val key = KEY_CATEGORY_LIMIT_PREFIX + category
-        prefs.edit().putLong(key, java.lang.Double.doubleToLongBits(limit)).apply()
+    fun setCategoryLimit(category: String, limit: Double) = setCategoryLimits(mapOf(category to limit))
+
+    internal fun setCategoryLimits(limits: Map<String, Double>) {
+        val editor = prefs.edit()
+        editor.removeVariants(limits.keys)
+        for ((category, limit) in limits) {
+            if (limit > 0) editor.putLong(KEY_CATEGORY_LIMIT_PREFIX + category.trim(), limit.toBits())
+        }
+        editor.apply()
     }
 
-    fun getAllCategoryLimits(): Map<String, Double> {
+    internal data class VaultSettings(
+        val currency: String, val monthlySalary: Double, val monthlyBudget: Double,
+        val savingsGoal: Double, val blacklist: List<String>, val limits: Map<String, Double>
+    )
+
+    internal fun vaultSettings(): VaultSettings {
         val all = prefs.all
+        fun amount(key: String) = Double.fromBits(all[key] as? Long ?: 0L)
+        return VaultSettings(all[KEY_CURRENCY] as? String ?: "₹", amount(KEY_MONTHLY_SALARY),
+            amount(KEY_MONTHLY_BUDGET), amount(KEY_SAVINGS_GOAL),
+            (all[KEY_BLACKLISTED_MERCHANTS] as? Set<*>)?.filterIsInstance<String>().orEmpty(),
+            categoryLimits(all))
+    }
+
+    fun getAllCategoryLimits(): Map<String, Double> = categoryLimits(prefs.all)
+
+    private fun categoryLimits(all: Map<String, *>): Map<String, Double> {
         val limits = mutableMapOf<String, Double>()
         for ((key, value) in all) {
             if (key.startsWith(KEY_CATEGORY_LIMIT_PREFIX) && value is Long) {
@@ -231,7 +276,15 @@ class ExpensePreferences(context: Context) {
     fun saveMerchantCategory(merchant: String, category: String) {
         val norm = normalizeMerchantKey(merchant)
         if (norm.isNotBlank()) {
-            prefs.edit().putString(KEY_MERCHANT_CAT_PREFIX + norm, category).apply()
+            prefs.edit().putString(KEY_MERCHANT_CAT_PREFIX + norm, category)
+                .putBoolean("manual_category_$norm", true).apply()
+        }
+    }
+
+    internal fun clearLegacyRuleCategory(merchant: String, category: String) {
+        val norm = normalizeMerchantKey(merchant)
+        if (!prefs.getBoolean("manual_category_$norm", false) && getMerchantCategory(merchant) == category) {
+            prefs.edit().remove(KEY_MERCHANT_CAT_PREFIX + norm).apply()
         }
     }
 
@@ -292,13 +345,6 @@ class ExpensePreferences(context: Context) {
         return prefs.getStringSet(KEY_IGNORED_RECURRING_MERCHANTS, emptySet()) ?: emptySet()
     }
 
-    fun addIgnoredRecurringMerchant(merchant: String) {
-        val norm = merchant.trim()
-        if (norm.isBlank()) return
-        val current = getIgnoredRecurringMerchants().toMutableSet()
-        current.add(norm)
-        prefs.edit().putStringSet(KEY_IGNORED_RECURRING_MERCHANTS, current).apply()
-    }
 
     fun removeIgnoredRecurringMerchant(merchant: String) {
         val norm = merchant.trim()

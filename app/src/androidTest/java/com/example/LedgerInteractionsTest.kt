@@ -3,6 +3,7 @@ package com.example
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -35,6 +37,94 @@ import org.junit.runner.RunWith
 class LedgerInteractionsTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun partialUndoDropsMissingCredit() = kotlinx.coroutines.runBlocking {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.AppDatabase::class.java).build()
+        try {
+            val dao = db.expenseDao()
+            val repo = com.example.data.ExpenseRepository(context, dao, com.example.data.ExpensePreferences(context))
+            val purchase = ExpenseEntity(amount = 800.0, refundedAmount = 175.0)
+            val credit = ExpenseEntity(amount = 150.0, isReversal = true, isExcluded = true,
+                refundPurchaseId = purchase.portableId)
+            val ids = dao.insertExpenses(listOf(purchase, credit))
+            val removed = repo.deleteExpenses(ids)
+            dao.insertExpense(ExpenseEntity(id = ids.last(), amount = 99.0))
+            assertEquals(1, repo.insertExpenses(removed))
+            assertEquals(25.0, dao.getExpenseById(ids.first())!!.refundedAmount, 0.0)
+        } finally { db.close() }
+    }
+
+    @Test
+    fun blockedBatchIdentifiesRefundAndUndoCountsOnlyInsertedRows() = kotlinx.coroutines.runBlocking {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.AppDatabase::class.java).build()
+        try {
+            val dao = db.expenseDao()
+            val repository = com.example.data.ExpenseRepository(context, dao, com.example.data.ExpensePreferences(context))
+            val purchase = ExpenseEntity(amount = 800.0, merchantOrRecipient = "Metro")
+            val refund = ExpenseEntity(amount = 150.0, merchantOrRecipient = "Metro", category = "Refund", isExcluded = true)
+            val ids = dao.insertExpenses(listOf(purchase, refund))
+            val failure = runCatching { repository.deleteExpenses(ids) }.exceptionOrNull()
+            assertEquals(ids.last(), (failure as com.example.data.ExpenseRepository.RefundPurchaseRequired).refund.id)
+            assertEquals(2, repository.getExpensesByIds(ids).size)
+            val removed = repository.deleteExpenses(listOf(ids.first()))
+            assertEquals(1, repository.insertExpenses(removed + refund.copy(id = ids.last())))
+            assertEquals(0, repository.insertExpenses(removed))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun alertDatesUseLocalDayBoundaries() {
+        val midnight = java.util.Calendar.getInstance().apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 13)
+        }.timeInMillis
+        assertEquals("", com.example.service.SpendAlertManager.datePrefix(midnight, midnight + 1000))
+        assertEquals(com.example.util.Formatters.formatDate(midnight - 1, "yMMMd") + " · ",
+            com.example.service.SpendAlertManager.datePrefix(midnight - 1, midnight))
+    }
+
+    @Test
+    fun monthDeletionRequiresAnUnchangedPreview() = kotlinx.coroutines.runBlocking {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.AppDatabase::class.java).build()
+        try {
+            val dao = db.expenseDao()
+            val repository = com.example.data.ExpenseRepository(context, dao, com.example.data.ExpensePreferences(context))
+            val first = ExpenseEntity(amount = 100.50, merchantOrRecipient = "Preview")
+            val id = dao.insertExpense(first)
+            val preview = repository.previewMonthRemoval(first.monthKey)
+            dao.insertExpense(ExpenseEntity(amount = 500.0, merchantOrRecipient = "Later",
+                timestamp = first.timestamp + 60000, monthKey = first.monthKey))
+            val failure = runCatching { repository.deleteExpenses(listOf(id), expectedMonth = preview) }.exceptionOrNull()
+            org.junit.Assert.assertTrue(failure is com.example.data.ExpenseRepository.MonthChanged)
+            val updated = repository.previewMonthRemoval(first.monthKey)
+            assertEquals(2, updated.rows.size)
+            assertEquals(1, updated.future)
+            assertEquals(2, repository.deleteExpenses(updated.rows.map { it.id }, expectedMonth = updated).size)
+            assertEquals(0, repository.previewMonthRemoval(first.monthKey).rows.size)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun pendingAmountLeavesFutureStatusAndMerchantVisible() {
+        val charge = ExpenseEntity(amount = 0.0, sourceAmount = 24598.99, sourceCurrency = "USD",
+            merchantOrRecipient = "Northstar Market East 9847", timestamp = System.currentTimeMillis() + 86400000)
+        composeRule.setContent {
+            MyApplicationTheme {
+                com.example.ui.components.TransactionItemCard(charge, modifier = Modifier.width(350.dp))
+            }
+        }
+        composeRule.onNodeWithText("Future dated", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText(charge.merchantOrRecipient, useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Conversion pending", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    }
 
     @Test
     fun rescanIsRequestedBeforeFingerLifts() {
@@ -115,9 +205,7 @@ class LedgerInteractionsTest {
                 CalendarAnalyticsTab(
                     currency = "₹",
                     monthlySalary = 0.0,
-                    savingsGoal = 0.0,
                     selectedMonthKey = "2026-12",
-                    last12Months = emptyList(),
                     currentMonthExpenses = expenses,
                     onSelectMonth = {},
                     isBlacklistedMerchant = { hide && it == "Hidden" },

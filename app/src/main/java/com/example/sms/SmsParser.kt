@@ -6,8 +6,12 @@ import java.util.regex.Pattern
 
 object SmsParser {
 
+    // Check the complete SMS, including instructions after the transaction details.
     private val OTP_EXCLUSION_REGEX = Regex(
-        """\b(otp|one[- ]time\s+password|one[- ]time\s+passcode|verification\s+code|passcode|login\s+code|auth(?:entication)?\s+code|security\s+code|secret\s+code)\b"""
+        """\b(?:otp|passcode|one[- ]?time[- ]+(?:password|code|passcode|pin|number)|""" +
+        """(?:verification|login|authentication|security|secret)\s+(?:number|code|pin)|(?:auth(?:ori[sz]ation)?|transaction|payment)\s+code|""" +
+        """is\s+your\s+(?:code|pin)|(?:pin|your code)\s*(?:is|:|-)?\s*\d{4,8}|""" +
+        """(?:share|enter|use)\s+(?:this|the|your)\s+code|(?:use|enter|type)\s*:?\s*\d{4,8})\b"""
     )
 
     private val PROMO_LOAN_EXCLUSION_REGEX = Regex(
@@ -30,11 +34,7 @@ object SmsParser {
         return false
     }
 
-    // Negative keywords: Non-expenditures, OTPs, incoming salary/deposit credits
-    private val EXCLUSION_PATTERNS = listOf(
-        Pattern.compile("(?i)\\b(otp|one time password|verification code|security code|is your code|secret code)\\b"),
-        Pattern.compile("(?i)\\b(salary credited|deposited)\\b")
-    )
+    private val depositNotice = Regex("""\b(salary credited|deposited)\b""")
 
     // Keywords identifying refunds, reversals, and chargebacks
     private val REFUND_KEYWORDS = listOf(
@@ -66,11 +66,11 @@ object SmsParser {
     // Matches: $100, $ 100.50, USD 45.00, Rs.50000.00, Rs. 50,000.00, INR 5,00,000.00
     private val AMOUNT_PATTERNS = listOf(
         // $ / € / £ / ₹ / Rs followed by number (word boundary before alpha currency codes to avoid CARS24 / fraud)
-        Pattern.compile("""(?i)([$€£¥₹]|\b(?:Rs\.?|INR|USD|EUR|GBP|CAD|AUD))\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""),
+        Pattern.compile("""(?i)((?:CA|AU)\$|[$€£¥₹]|\b(?:Rs\.?|INR|USD|EUR|GBP|CAD|AUD))\s*([0-9]+(?:[.,]+[0-9]+)*)"""),
         // Number followed by USD / EUR / etc.
-        Pattern.compile("""(?i)([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*([$€£¥₹]|(?:USD|EUR|GBP|INR|CAD|AUD)\b)"""),
+        Pattern.compile("""(?i)([0-9]+(?:[.,]+[0-9]+)*)\s*((?:CA|AU)\$|[$€£¥₹]|(?:USD|EUR|GBP|INR|CAD|AUD)\b)"""),
         // "debited by/for/with 50000.00" or "spent 45.50"
-        Pattern.compile("""(?i)(?:debited|spent|paid|charged|amount of|sum of|txn of|withdrawn|refund of|reversed|refund)\s*(?:of|by|for|with)?\s*([$€£¥₹]|Rs\.?|INR|USD|EUR|GBP)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
+        Pattern.compile("""(?i)(?:debited|spent|paid|charged|amount of|sum of|txn of|withdrawn|refund of|reversed|refund)\s*(?:of|by|for|with)?\s*((?:CA|AU)\$|[$€£¥₹]|Rs\.?|INR|USD|EUR|GBP)?\s*([0-9]+(?:[.,]+[0-9]+)*)""")
     )
 
     // Regex for card / account / UPI references
@@ -109,7 +109,23 @@ object SmsParser {
 
     // Pre-compiled hot-path patterns
     private val RECEIVED_CREDIT_PATTERN = Pattern.compile("(?i)\\b(received (?:rs\\.?|usd|\\$)?\\s*\\d+)\\b")
-    private val SELF_TRANSFER_WORD_REGEX = Regex("""(?i)\bself\b(?!\s*(?:care|checkout|-))""")
+    private val selfTransfer = Regex(
+        """(?i)\b(?:self transfer|between your accounts|to (?:your )?(?:self|own|linked|my) (?:savings |current )?(?:a/c|acc|account)|to self(?=$|[.,;:]|\s+(?:via|on|ref|upi)\b))\b"""
+    )
+    internal fun isSelfTransfer(text: String) = selfTransfer.containsMatchIn(text)
+
+    private val cardRepayment = Regex(
+        """(?i)\b(?:towards? (?:\w+ ){0,4}(?:credit card|card (?:bill|dues))|credit card bill|card (?:dues|repayment|settlement)|bill payment for card|autopay for card|payment received.{0,100}\bcard)\b"""
+    )
+    private val merchantPurchase = Regex("""(?i)\b(?:at\s+(?!\d{1,2}[:.]\d{2}\b)|spent on|purchase of|swiped|pos txn)""")
+    internal fun isCardRepayment(text: String): Boolean {
+        if (isCredPayment(text)) return true
+        val repayment = cardRepayment.find(text) ?: return false
+        // A bill reminder after a purchase does not describe the transaction.
+        val purchase = merchantPurchase.find(text) ?: return true
+        return repayment.range.first < purchase.range.first
+    }
+
     private val TRANSFER_REGEX_1 = Regex("""(?i)\b(?:sent|transferred|transfer)\b.{1,35}\bto\b""")
     private val TRANSFER_REGEX_2 = Regex("""(?i)\b(?:upi/p2a/|p2p)\b""")
 
@@ -128,11 +144,19 @@ object SmsParser {
     private val REFUND_TRAILING_REF_REGEX = Regex("""[-/]\d{4,}$""")
 
     // Pre-compiled regex patterns for date and time extraction
+    private val monthNames = buildMap {
+        java.text.DateFormatSymbols(Locale.US).months.take(12).forEachIndexed { month, name ->
+            put(name.lowercase(Locale.US), month)
+            put(name.take(3).lowercase(Locale.US), month)
+        }
+        put("sept", java.util.Calendar.SEPTEMBER)
+    }
+    private val namedMonth = monthNames.keys.joinToString("|")
     private val DATE_DAY_MONTH_NAME_REGEX = Regex(
-        """(?i)\b(?:on|dated|dt\.?|date)?\s*([0-3]?\d)[-/\s]([A-Za-z]{3,9})(?:[-/\s](\d{2,4})(?!:))?\b"""
+        """(?i)\b(?:on|dated|dt\.?|date)?\s*(\d{1,2})[-/\s]($namedMonth)(?:[-/\s](\d{2,4})(?!:|\.\d{2}|\s*hrs?\b))?\b"""
     )
     private val DATE_MONTH_NAME_DAY_REGEX = Regex(
-        """(?i)\b(?:on|dated|dt\.?|date)?\s*([A-Za-z]{3,9})[-/\s]([0-3]?\d)(?:[,\s]+(\d{2,4})(?!:))?\b"""
+        """(?i)\b(?:on|dated|dt\.?|date)?\s*($namedMonth)[-/\s](\d{1,2})(?:[,\s]+(\d{2,4})(?!:|\.\d{2}|\s*hrs?\b))?\b"""
     )
     private val DATE_NUMERIC_DMY_REGEX = Regex(
         """(?i)\b(?:on|dated|dt\.?|date)?\s*([0-3]?\d)[-/.](0?[1-9]|1[0-2])[-/.](20\d{2}|\d{2})\b"""
@@ -140,11 +164,17 @@ object SmsParser {
     private val DATE_NUMERIC_YMD_REGEX = Regex(
         """(?i)\b(?:on|dated|dt\.?|date)?\s*(20\d{2})[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])\b"""
     )
+    private val REVIEW_NUMERIC_DMY_REGEX = Regex(
+        """(?<![\d./-])(\d{1,2})([-/.])(\d{1,2})\2(20\d{2}|\d{2})(?!\d|[-/.]\d)"""
+    )
+    private val REVIEW_NUMERIC_YMD_REGEX = Regex(
+        """(?<![\d./-])(20\d{2})([-/.])(\d{1,2})\2(\d{1,2})(?!\d|[-/.]\d)"""
+    )
     private val TIME_COLON_REGEX = Regex(
-        """(?i)\b(?:at|time)?\s*([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)?\b"""
+        """(?i)\b(?:at|time)?\s*([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\s*([ap]\. ?m\.?|[ap]m)?(?!\w)"""
     )
     private val TIME_DOT_AMPM_REGEX = Regex(
-        """(?i)\b(?:at|time)?\s*([01]?\d|2[0-3])\.([0-5]\d)\s*(am|pm|a\.m\.|p\.m\.)\b"""
+        """(?i)\b(?:at|time)?\s*([01]?\d|2[0-3])\.([0-5]\d)\s*([ap]\. ?m\.?|[ap]m)(?!\w)"""
     )
     private val TIME_MILITARY_REGEX = Regex(
         """(?i)\b(?:at|time)?\s*([01]\d|2[0-3])([0-5]\d)\s*hrs?\b"""
@@ -183,13 +213,27 @@ object SmsParser {
         Pattern.compile("""(?i)\bcashback\s+(?:of\s+(?:rs\.?|inr|usd|[$€£])?\s*[0-9,.]+\s+)?(?:from|at|by\s+(?!(?:rs\.?|inr|usd|[$€£]|\d)))\s*([A-Za-z0-9&.\-_/@ ]{2,35}?)(?:\s+(?:on|via|has|is|credited)\b|[.!,;]|$)""")
     )
 
-    fun isRefundIntimationOrPending(text: String): Boolean {
+    // A bank's conditional refund advice is not a second transaction.
+    private val refundAdvice = Regex("""(?i)(?:[.!?;]\s+|\n+)if\b[^.!?;\n]*\b(?:refund\w*|revers\w*|credited back|(?:will|would|shall) be credited)\b[^.!?;\n]*[.!?]?(?:\s+(?:call|contact|dial|sms|visit|for help)\b.*)?\s*$""")
+
+    private val fraudAdvice = Regex("""(?i)(?:[.!?;]\s*|\n+|,\s*)if\s+not\s+authori[sz]ed(?:\s+by you)?[,:\s]+(?:please\s+)?(?:call|contact|dial|sms|report|visit)\b[^.!?;\n]*[.!?]?\s*$""")
+
+    private fun paymentText(body: String): String {
+        val footer = refundAdvice.find(body) ?: fraudAdvice.find(body) ?: return body
+        val principal = body.take(footer.range.first)
+        return if (outgoing.containsMatchIn(principal) && extractEventAmount(principal) != null) principal else body
+    }
+
+    fun isRefundIntimationOrPending(body: String): Boolean {
+        val text = paymentText(body)
         val lower = text.lowercase(Locale.US)
 
         // Never treat non-refund debit/bill/NEFT alerts with standard bank timing footers as refund intimations
         if (REFUND_KEYWORDS.none { lower.contains(it) }) {
             return false
         }
+        if (unsettledCredit.containsMatchIn(lower)) return true
+        if (!settledCredit.containsMatchIn(lower) && incompleteCreditStatus.containsMatchIn(lower)) return true
 
         // If the SMS explicitly confirms that money was "refunded" (past tense), it is an actual refund, NOT a pending intimation!
         if (lower.contains("refunded") &&
@@ -245,7 +289,11 @@ object SmsParser {
         return hasPendingTiming || hasProcessingOrInitiated || hasProcessedWithoutCredit || hasRefundRefOnly
     }
 
+    private val incompleteCreditStatus = Regex("""\b(?:declined|cancelled|canceled|failed|pending|initiated|rejected|requested|unsuccessful)\b""")
+    private val unsettledCredit = Regex("""\b(?:(?:not (?:yet )?(?:be(?:en)? )?|yet to be |(?:will|would|shall|to) be |being |pending )(?:credited|refunded|reversed)|(?:refund|reversal) (?:is )?(?:pending|failed)|pending (?:refund|reversal))\b""")
+
     private fun hasConfirmedAccountCredit(lower: String): Boolean {
+        if (unsettledCredit.containsMatchIn(lower)) return false
         if (lower.contains("refunded") && !lower.contains("will be refunded") && !lower.contains("being refunded")) {
             return true
         }
@@ -273,30 +321,62 @@ object SmsParser {
         return hasCreditVerb && (hasAccountContext || lower.contains("credited to"))
     }
 
-    fun parse(smsBody: String, sender: String = ""): ParsedSms? {
-        val cleanBody = smsBody.trim()
-        if (cleanBody.isEmpty()) return null
+    // Validate whole SMS tokens before stripping separators. Both 123,456 and 1,23,456 are valid.
+    private val moneyToken = Regex("""(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:\.[0-9]{1,2})?""")
 
-        // Check for refund intimations, processing, or reference-only messages (never record pending refunds)
-        if (isRefundIntimationOrPending(cleanBody)) {
-            return null
-        }
+    internal fun parseMoneyToken(token: String): Double? =
+        token.takeIf { moneyToken.matches(it) }?.replace(",", "")?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
-        val lower = cleanBody.lowercase(Locale.US)
+    private val precedingDigits = Regex("""(?<![\d:/-])\d+[.,]?[\p{Zs}\s]+[.,]?$""")
+    private val followingDigits = Regex("""^[.,]?[\p{Zs}\s]+[.,]?\d+(?![\d:/A-Za-z-])""")
 
-        // Check for exclusions (OTP, promo/loan spam, pure deposits)
-        if (isPromoOrLoanSpam(lower)) {
-            return null
-        }
-        for (pattern in EXCLUSION_PATTERNS) {
-            if (pattern.matcher(cleanBody).find()) {
-                return null
+    private fun startsWithDateOrTime(text: String): Boolean {
+        return DATE_DAY_MONTH_NAME_REGEX.matchesAt(text, 0) ||
+            DATE_NUMERIC_DMY_REGEX.matchesAt(text, 0) || DATE_NUMERIC_YMD_REGEX.matchesAt(text, 0) ||
+            TIME_MILITARY_REGEX.matchesAt(text, 0) || TIME_DOT_AMPM_REGEX.matchesAt(text, 0)
+    }
+
+    private val splitPrefix = Regex("""\d['’ʼ]$""")
+    private val splitSuffix = Regex("""^['’ʼ]\d""")
+
+    internal fun reviewAmountError(body: String): String? {
+        for (pattern in AMOUNT_PATTERNS) {
+            val match = pattern.matcher(body)
+            while (match.find()) {
+                if (isBalance(body, match.start())) continue
+                val token = match.group(1)?.takeIf { it.firstOrNull()?.isDigit() == true } ?: match.group(2)
+                val splitNumber = if (match.group(1) == token) {
+                    val before = body.substring(0, match.start())
+                    val prefix = before.trimEnd()
+                    splitPrefix.containsMatchIn(before) || (precedingDigits.containsMatchIn(before) &&
+                        listOf(DATE_DAY_MONTH_NAME_REGEX, DATE_NUMERIC_DMY_REGEX, DATE_NUMERIC_YMD_REGEX,
+                            TIME_MILITARY_REGEX, TIME_DOT_AMPM_REGEX).none { pattern ->
+                            pattern.findAll(prefix).any { it.range.last == prefix.lastIndex }
+                        })
+                } else {
+                    val after = body.substring(match.end())
+                    splitSuffix.containsMatchIn(after) || followingDigits.containsMatchIn(after) && !startsWithDateOrTime(after.trimStart())
+                }
+                if (splitNumber || parseMoneyToken(token) == null) {
+                    // A dotted date before INR can also look like a currency-suffixed number.
+                    if (match.group(1) == token &&
+                        (DATE_NUMERIC_DMY_REGEX.matches(token) || DATE_NUMERIC_YMD_REGEX.matches(token))) continue
+                    return "Check the amount. Use 12.34 for decimals or 1,234 for thousands."
+                }
             }
         }
+        return null
+    }
+
+    fun parse(smsBody: String, sender: String = ""): ParsedSms? {
+        val original = smsBody.trim()
+        if (original.isEmpty() || rejectPayment(original) || reviewAmountError(original) != null) return null
+        val cleanBody = paymentText(original)
+        val lower = cleanBody.lowercase(Locale.US)
+        if (isPromoOrLoanSpam(lower) || depositNotice.containsMatchIn(lower)) return null
 
         // 1. Check for Credit Reversal & Refund (only confirmed settled refunds)
-        val isRefund = !isRefundIntimationOrPending(cleanBody) &&
-                REFUND_KEYWORDS.any { lower.contains(it) } &&
+        val isRefund = REFUND_KEYWORDS.any { lower.contains(it) } &&
                 hasConfirmedAccountCredit(lower)
 
         if (isRefund) {
@@ -314,7 +394,7 @@ object SmsParser {
                 accountInfo = accountInfo,
                 category = "Refund",
                 isExpense = false,
-                rawText = cleanBody,
+                rawText = original,
                 isRefund = true,
                 parsedTimestamp = parsedTime
             )
@@ -350,29 +430,8 @@ object SmsParser {
             }
         }
 
-        val isCardPurchase = Regex("""(?i)\bat\s+(?!\d{1,2}[:.]\d{2}\b)""").containsMatchIn(cleanBody) ||
-                lower.contains("spent on") ||
-                lower.contains("purchase of") ||
-                lower.contains("charged on") ||
-                lower.contains("swiped") ||
-                lower.contains("pos txn") ||
-                lower.contains("paid at")
-
-        val isPaymentTowardsCard = (lower.contains("towards") && (lower.contains("card") || lower.contains("credit card"))) ||
-                lower.contains("credit card bill") ||
-                lower.contains("card dues") ||
-                lower.contains("bill payment for card") ||
-                lower.contains("autopay for card") ||
-                lower.contains("card repayment") ||
-                lower.contains("paid to cred") ||
-                lower.contains("payment to cred") ||
-                (lower.contains("payment received") && lower.contains("card"))
-
-        val isCreditCardBill = isPaymentTowardsCard && !isCardPurchase
-        val isSelfTransfer = SELF_TRANSFER_WORD_REGEX.containsMatchIn(lower) ||
-                lower.contains("own account") ||
-                lower.contains("to own") || lower.contains("linked account") ||
-                lower.contains("between your accounts") || lower.contains("to my account")
+        val isCreditCardBill = isCardRepayment(cleanBody)
+        val isSelfTransfer = isSelfTransfer(cleanBody)
 
         // Extract Amount and Currency
         val (amount, currency) = extractAmountAndCurrency(cleanBody) ?: return null
@@ -427,61 +486,108 @@ object SmsParser {
             accountInfo = accountInfo,
             category = detectedCategory,
             isExpense = true,
-            rawText = cleanBody,
+            rawText = original,
             parsedTimestamp = parsedTime
         )
     }
 
-    private fun extractAmountAndCurrency(text: String): Pair<Double, String>? {
+    private val feeSuffix = Regex("""(?i)^\s*(?:charged\s+)?(?:as\s+)?(?:a\s+)?(?:fee|fees|surcharge|commission|tax|gst)\b""")
+    private val feePrefix = Regex("""(?i)\b(?:fees?|charges?|surcharge|commission|tax|gst)\s*(?:of|:|-)?\s*$""")
+    private val paymentRequest = Regex("""(?i)\b(?:please\s+(?:pay|send|transfer)|(?:can|could|will|would)\s+you\s+(?:pay|send|transfer)|request(?:s|ed)?\s+(?:you|money|payment)|collect request|payment request|pay me)\b""")
+    private val unsuccessful = Regex("""(?i)\b(?:declined|failed|rejected|denied|unsuccessful|""" +
+        """(?:unable to|cannot|could not|couldn't|can't|failed to) (?:be )?(?:process(?:ed)?|complete|authori[sz]e|approve|execute|make)(?:d)?|""" +
+        """not (?:yet )?(?:be(?:en)? )?(?:debited|charged|deducted|withdrawn|spent|swiped|paid|transferred|sent|successful|processed|completed|authori[sz]ed|approved|executed)|no (?:amount|money|funds?) (?:was |has been )?debited|(?:will|would|shall|to) be (?:debited|charged|deducted|withdrawn|spent|swiped|paid|transferred|sent)|scheduled for debit)\b""")
+    private val dueNotice = Regex("""(?i)\b(?:overdue|due|pending|awaiting (?:approval|confirmation)|cancelled|canceled|mandate\b.*\b(?:created|registered|approved|set up))\b""")
+    private val outgoing = Regex("""(?i)\b(?:debited|paid|spent|withdrawn|charged|deducted|swiped|used at|transferred to|sent to)\b""")
+    private val incoming = Regex("""(?i)\b(?:credited(?! to (?!your\b|a/c\b|account\b|acct\b))|received (?:inr|rs\.?|usd|eur|gbp|[₹$€£]|\d))""")
+    private val credPayment = Regex("""(?i)\b(?:paid|payment) to cred\b""")
+    internal fun isCredPayment(text: String) = credPayment.containsMatchIn(text)
+
+    internal fun rejectPayment(body: String): Boolean {
+        if (isSensitiveSms(body) || isRefundIntimationOrPending(body)) return true
+        val text = paymentText(body)
+        if (unsettledCredit.containsMatchIn(text.lowercase(Locale.US))) return true
+        val confirmedCredit = REFUND_KEYWORDS.any { text.contains(it, ignoreCase = true) } &&
+            hasConfirmedAccountCredit(text.lowercase(Locale.US))
+        if (confirmedCredit) return false
+        if (unsuccessful.containsMatchIn(text)) return true
+        val debit = outgoing.find(text)
+        if (debit == null && dueNotice.containsMatchIn(text) && !text.contains("payment received", true)) return true
+        val request = paymentRequest.find(text)
+        if (request != null && (debit == null || request.range.first < debit.range.first)) return true
+        return debit == null && incoming.containsMatchIn(text) &&
+            !(text.contains("payment received", true) && text.contains("card", true))
+    }
+
+    private val completedPayment = Regex("""(?i)\b(?:debited|spent|paid|withdrawn|deducted|charged|swiped|used at|transferred|sent to|received|credited|refunded|reversed|successful|completed|upi-debit|upi/p2[am]|atm wdl)\b""")
+    private val bankFormat = Regex("""(?i)\b(?:a/c|acct|vpa|utr|txn|pos|avl bal|(?:account|card)\s*(?:no\.?|ending|[:#*•]|xx|\d))""")
+
+    private val balancePrefix = Regex("""\b(?:avl|bal(?:ance)?|limit)\b""", RegexOption.IGNORE_CASE)
+    private fun isBalance(text: String, start: Int) =
+        balancePrefix.containsMatchIn(text.substring((start - 12).coerceAtLeast(0), start))
+
+    private val transactionBefore = Regex("""(?i)\b(?:debited|spent|paid|charged|withdrawn|refund(?:ed)?|reversed|credited)\s*(?:of|by|for|with|:)?\s*$""")
+    private val transactionAfter = Regex("""(?i)^\s*(?:was\s+|has been\s+)?(?:debited|spent|paid|charged|withdrawn|refunded|reversed|credited)\b""")
+
+    private val eventBoundary = Regex("""(?i)(?:(?<!rs)[.!?;]\s+|\n+)""")
+    private val settledCredit = Regex("""(?i)\b(?:credited|refunded|reversed)\b""")
+
+    internal fun extractAmountAndCurrency(body: String): Pair<Double, String>? {
+        val text = paymentText(body)
+        if (settledCredit.containsMatchIn(text) && outgoing.containsMatchIn(text) &&
+            REFUND_KEYWORDS.any { text.contains(it, ignoreCase = true) }) {
+            val events = eventBoundary.split(text)
+            val credits = events.filter { settledCredit.containsMatchIn(it) }
+            val credit = credits.singleOrNull() ?: return null
+            if (!outgoing.containsMatchIn(credit)) extractEventAmount(credit)?.let { return it }
+            // Full reversals may refer back to a single debit without repeating its amount.
+            if (!credit.contains("reversed", ignoreCase = true) || credit.contains("partial", true)) return null
+            val ends = mutableSetOf<Int>()
+            for (pattern in AMOUNT_PATTERNS) {
+                val match = pattern.matcher(text)
+                while (match.find()) {
+                    if (!isBalance(text, match.start())) ends.add(match.end())
+                }
+            }
+            return if (ends.size == 1) extractEventAmount(text) else null
+        }
+        return extractEventAmount(text)
+    }
+
+    private fun extractEventAmount(text: String): Pair<Double, String>? {
+        var fee: Pair<Double, String>? = null
+        var fallback: Pair<Double, String>? = null
         for (pattern in AMOUNT_PATTERNS) {
             val matcher = pattern.matcher(text)
             while (matcher.find()) {
-                // Handle different pattern group configurations
-                var curr = "₹"
-                var amtStr = ""
-
-                if (matcher.groupCount() == 2) {
-                    val g1 = matcher.group(1)?.trim() ?: ""
-                    val g2 = matcher.group(2)?.trim() ?: ""
-
-                    // Check which group is amount
-                    if (isNumeric(g2)) {
-                        amtStr = g2
-                        curr = normalizeCurrency(g1)
-                    } else if (isNumeric(g1)) {
-                        amtStr = g1
-                        curr = normalizeCurrency(g2)
-                    }
-                } else if (matcher.groupCount() >= 1) {
-                    amtStr = matcher.group(matcher.groupCount()) ?: ""
+                val start = matcher.start()
+                val before = text.substring((start - 32).coerceAtLeast(0), start)
+                if (isBalance(text, start)) continue
+                val first = matcher.group(1).orEmpty()
+                val suffix = first.firstOrNull()?.isDigit() == true
+                val amount = parseMoneyToken(if (suffix) first else matcher.group(2)) ?: continue
+                if (amount <= 0.0) continue
+                val value = amount to normalizeCurrency(if (suffix) matcher.group(2) else first)
+                val after = text.substring(matcher.end(), minOf(text.length, matcher.end() + 32))
+                if (feePrefix.containsMatchIn(before) || feeSuffix.containsMatchIn(after)) {
+                    if (fee == null) fee = value
+                    continue
                 }
-
-                val cleanAmt = amtStr.replace(",", "")
-                val amt = cleanAmt.toDoubleOrNull()
-                if (amt != null && amt > 0.0) {
-                    // Quick sanity check: Ignore balances, e.g. if the match was "Avl Bal $3000"
-                    val start = matcher.start()
-                    val prefix = if (start > 12) text.substring(start - 12, start).lowercase() else text.substring(0, start).lowercase()
-                    if (Regex("""\b(?:avl|bal(?:ance)?|limit)\b""").containsMatchIn(prefix)) {
-                        // Keep searching for the actual debit/spent amount
-                        continue
-                    }
-                    return Pair(amt, curr)
-                }
+                // Check both currency positions before accepting an unrelated amount.
+                if (transactionBefore.containsMatchIn(before) ||
+                    transactionAfter.containsMatchIn(after)
+                ) return value
+                if (fallback == null) fallback = value
             }
         }
-        return null
-    }
-
-    private fun isNumeric(str: String): Boolean {
-        val clean = str.replace(",", "")
-        return clean.toDoubleOrNull() != null
+        return fallback ?: fee
     }
 
     private fun normalizeCurrency(raw: String): String {
         val upper = raw.trim().uppercase(Locale.US)
         return when {
             upper.contains("₹") || upper.contains("RS") || upper == "INR" -> "₹"
+            upper == "CA$" || upper == "AU$" -> upper
             upper.contains("$") || upper == "USD" -> "$"
             upper.contains("€") || upper == "EUR" -> "€"
             upper.contains("£") || upper == "GBP" -> "£"
@@ -695,7 +801,7 @@ object SmsParser {
 
         // Unconditionally exclude OTPs, passcodes, verification/login codes, and promotional loan disbursal spam
         val lower = clean.lowercase(Locale.US)
-        if (OTP_EXCLUSION_REGEX.containsMatchIn(lower) || isPromoOrLoanSpam(lower)) {
+        if (isPromoOrLoanSpam(lower)) {
             return false
         }
 
@@ -707,28 +813,13 @@ object SmsParser {
         val looksBank = isBankSender(sender)
         val hasAmount = AMOUNT_PATTERNS.any { it.matcher(clean).find() }
 
-        return (hasDebit || hasTransfer || hasSpend || hasRefund || hasUpi || (looksBank && hasAmount)) && hasAmount
+        if (!hasAmount || rejectPayment(clean)) return false
+        val bankAlert = looksBank || bankFormat.containsMatchIn(clean)
+        return bankAlert && (completedPayment.containsMatchIn(clean) ||
+            (looksBank && (hasDebit || hasTransfer || hasSpend || hasRefund || hasUpi)))
     }
 
     private data class ParsedTime(val hour: Int, val minute: Int, val second: Int)
-
-    private fun parseMonthName(name: String): Int? {
-        return when (name.lowercase(Locale.US)) {
-            "jan", "january" -> 0
-            "feb", "february" -> 1
-            "mar", "march" -> 2
-            "apr", "april" -> 3
-            "may" -> 4
-            "jun", "june" -> 5
-            "jul", "july" -> 6
-            "aug", "august" -> 7
-            "sep", "sept", "september" -> 8
-            "oct", "october" -> 9
-            "nov", "november" -> 10
-            "dec", "december" -> 11
-            else -> null
-        }
-    }
 
     private fun parseYear(yearStr: String?, currentYear: Int): Int {
         if (yearStr.isNullOrBlank()) return currentYear
@@ -787,92 +878,82 @@ object SmsParser {
      * Combines explicit date/time or defaults gracefully.
      * Returns epoch milliseconds or null if no date/time found.
      */
-    fun extractDateTime(smsBody: String, referenceTimestamp: Long = System.currentTimeMillis()): Long? {
+    fun extractDateTime(smsBody: String, referenceTimestamp: Long = System.currentTimeMillis()): Long? =
+        resolveDateTime(smsBody, referenceTimestamp)
+
+    private val reviewTime = Regex(
+        """(?i)\b(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([ap]\. ?m\.?|[ap]m))?(?!\w)"""
+    )
+
+    private val dottedReviewTime = Regex("""(?i)\b(\d{1,2})\.(\d{2})\s*(?:[ap]\. ?m\.?|[ap]m)(?!\w)""")
+    private val militaryReviewTime = Regex("""(?i)\b(\d{2})(\d{2})\s*hrs?\b""")
+
+    internal fun reviewTimestampError(body: String): String? = when {
+        hasInvalidReviewDate(body) -> "Enter a valid transaction date."
+        hasInvalidReviewTime(body) -> "Enter a valid transaction time, such as 14:30."
+        else -> null
+    }
+
+    internal fun hasInvalidReviewTime(body: String): Boolean = reviewTime.findAll(body).any { match ->
+        val (hour, minute, second, period) = match.destructured
+        hour.toInt() !in (if (period.isBlank()) 0..23 else 1..12) ||
+            minute.toInt() > 59 || (second.toIntOrNull() ?: 0) > 59
+    } || dottedReviewTime.findAll(body).any {
+        it.groupValues[1].toInt() !in 1..12 || it.groupValues[2].toInt() > 59
+    } || militaryReviewTime.findAll(body).any {
+        it.groupValues[1].toInt() > 23 || it.groupValues[2].toInt() > 59
+    }
+
+    internal fun hasInvalidReviewDate(smsBody: String): Boolean {
+        val explicitNumericDate = REVIEW_NUMERIC_YMD_REGEX.find(smsBody) ?: REVIEW_NUMERIC_DMY_REGEX.find(smsBody)
+        if (explicitNumericDate != null) {
+            val (first, _, month, last) = explicitNumericDate.destructured
+            val day = if (first.length == 4) last else first
+            if (month.toInt() !in 1..12 || day.toInt() !in 1..31) return true
+        }
+        var invalid = false
+        resolveDateTime(smsBody, System.currentTimeMillis()) { invalid = true }
+        return invalid
+    }
+
+    private data class SmsDate(val day: Int, val month: Int, val year: String)
+
+    private fun extractDate(body: String, keepInvalid: Boolean): SmsDate? {
+        fun find(pattern: Regex, dayGroup: Int, monthGroup: Int, yearGroup: Int): SmsDate? {
+            for (match in pattern.findAll(body)) {
+                val groups = match.groupValues
+                val day = groups[dayGroup].toIntOrNull() ?: continue
+                val month = groups[monthGroup].toIntOrNull()?.minus(1)
+                    ?: monthNames[groups[monthGroup].lowercase(Locale.US)] ?: continue
+                if (keepInvalid || (day in 1..31 && month in 0..11)) {
+                    return SmsDate(day, month, groups[yearGroup])
+                }
+            }
+            return null
+        }
+
+        // Format precedence matters when a bank message includes more than one date.
+        return find(DATE_DAY_MONTH_NAME_REGEX, 1, 2, 3)
+            ?: find(DATE_MONTH_NAME_DAY_REGEX, 2, 1, 3)
+            ?: find(DATE_NUMERIC_DMY_REGEX, 1, 2, 3)
+            ?: find(DATE_NUMERIC_YMD_REGEX, 3, 2, 1)
+    }
+
+    private fun resolveDateTime(
+        smsBody: String,
+        referenceTimestamp: Long,
+        onInvalidDate: (() -> Unit)? = null
+    ): Long? {
         val cleanBody = smsBody.trim()
-        if (cleanBody.isEmpty()) return null
+        if (cleanBody.isEmpty() || reviewAmountError(cleanBody) != null) return null
 
         val refCal = java.util.Calendar.getInstance().apply { timeInMillis = referenceTimestamp }
         val currentYear = refCal.get(java.util.Calendar.YEAR)
 
-        var foundDay: Int? = null
-        var foundMonth: Int? = null // 0..11
-        var foundYear: Int? = null
-        var isYearExplicit = false
-
-        // 1. Try Day-MonthName(-Year): e.g. 04-Sep, 04-Sep-24, 04-Sep-2024, 4-Sep-24, 04/Sep/2024
-        for (match in DATE_DAY_MONTH_NAME_REGEX.findAll(cleanBody)) {
-            val d = match.groupValues[1].toIntOrNull()
-            val m = parseMonthName(match.groupValues[2])
-            if (d != null && d in 1..31 && m != null) {
-                foundDay = d
-                foundMonth = m
-                val yStr = match.groupValues.getOrNull(3)
-                if (!yStr.isNullOrBlank()) {
-                    foundYear = parseYear(yStr, currentYear)
-                    isYearExplicit = true
-                } else {
-                    foundYear = currentYear
-                }
-                break
-            }
-        }
-
-        // 2. Try MonthName-Day(-Year): e.g. Sep 04, Sep 04, 2024, September 4, 2024
-        if (foundDay == null) {
-            for (match in DATE_MONTH_NAME_DAY_REGEX.findAll(cleanBody)) {
-                val m = parseMonthName(match.groupValues[1])
-                val d = match.groupValues[2].toIntOrNull()
-                if (m != null && d != null && d in 1..31) {
-                    foundDay = d
-                    foundMonth = m
-                    val yStr = match.groupValues.getOrNull(3)
-                    if (!yStr.isNullOrBlank()) {
-                        foundYear = parseYear(yStr, currentYear)
-                        isYearExplicit = true
-                    } else {
-                        foundYear = currentYear
-                    }
-                    break
-                }
-            }
-        }
-
-        // 3. Try Numeric Day-Month-Year: e.g. 04/09/2024, 04-09-2024, 04.09.2024, 04/09/24, 4/9/24
-        if (foundDay == null) {
-            for (match in DATE_NUMERIC_DMY_REGEX.findAll(cleanBody)) {
-                val d = match.groupValues[1].toIntOrNull()
-                val m = match.groupValues[2].toIntOrNull()?.minus(1)
-                val yStr = match.groupValues[3]
-                if (d != null && d in 1..31 && m != null && m in 0..11) {
-                    foundDay = d
-                    foundMonth = m
-                    foundYear = parseYear(yStr, currentYear)
-                    isYearExplicit = true
-                    break
-                }
-            }
-        }
-
-        // 4. Try Numeric Year-Month-Day (ISO): e.g. 2024-09-04, 2024/09/04
-        if (foundDay == null) {
-            for (match in DATE_NUMERIC_YMD_REGEX.findAll(cleanBody)) {
-                val yStr = match.groupValues[1]
-                val m = match.groupValues[2].toIntOrNull()?.minus(1)
-                val d = match.groupValues[3].toIntOrNull()
-                if (d != null && d in 1..31 && m != null && m in 0..11) {
-                    foundDay = d
-                    foundMonth = m
-                    foundYear = parseYear(yStr, currentYear)
-                    isYearExplicit = true
-                    break
-                }
-            }
-        }
-
-        // 5. Extract Time
+        val date = extractDate(cleanBody, keepInvalid = onInvalidDate != null)
         val timeMatch = extractTime(cleanBody)
 
-        if (foundDay == null && timeMatch == null) {
+        if (date == null && timeMatch == null) {
             return null
         }
 
@@ -881,15 +962,24 @@ object SmsParser {
             set(java.util.Calendar.MILLISECOND, 0)
         }
 
-        if (foundDay != null && foundMonth != null && foundYear != null) {
+        if (date != null) {
+            val (foundDay, foundMonth, year) = date
+            if (onInvalidDate != null && (foundDay !in 1..31 || foundMonth !in 0..11)) {
+                onInvalidDate()
+                return null
+            }
             cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
-            cal.set(java.util.Calendar.YEAR, foundYear)
+            cal.set(java.util.Calendar.YEAR, parseYear(year, currentYear))
             cal.set(java.util.Calendar.MONTH, foundMonth)
             val maxDay = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+            if (onInvalidDate != null && foundDay > maxDay) {
+                onInvalidDate()
+                return null
+            }
             cal.set(java.util.Calendar.DAY_OF_MONTH, foundDay.coerceAtMost(maxDay))
 
             // Year inference: if year was not explicitly in the SMS and date is > 1 day in the future, it was last year
-            if (!isYearExplicit && cal.timeInMillis > referenceTimestamp + 86_400_000L) {
+            if (year.isBlank() && cal.timeInMillis > referenceTimestamp + 86_400_000L) {
                 cal.set(java.util.Calendar.YEAR, currentYear - 1)
             }
         }
@@ -898,7 +988,7 @@ object SmsParser {
             cal.set(java.util.Calendar.HOUR_OF_DAY, timeMatch.hour)
             cal.set(java.util.Calendar.MINUTE, timeMatch.minute)
             cal.set(java.util.Calendar.SECOND, timeMatch.second)
-        } else if (foundDay != null) {
+        } else {
             // If date was found but no explicit time, default to noon (12:00:00) to protect against DST/timezone edge shifts
             cal.set(java.util.Calendar.HOUR_OF_DAY, 12)
             cal.set(java.util.Calendar.MINUTE, 0)
@@ -962,7 +1052,7 @@ object SmsParser {
      * or only an unlabeled account number/VPA.
      */
     fun isUnknownAccountTransfer(expense: com.example.data.ExpenseEntity): Boolean {
-        if (expense.isRefundOrReversal || expense.type == com.example.data.ExpenseType.SELF || expense.type == com.example.data.ExpenseType.CREDIT_CARD) {
+        if (expense.isRefundOrReversal || expense.isSelfTransfer || expense.isCreditCardBill) {
             return false
         }
         val isTransfer = expense.type == com.example.data.ExpenseType.P2P ||

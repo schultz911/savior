@@ -1,33 +1,34 @@
 package com.example.ui
 
 import android.app.Application
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.ExpenseEntity
+import com.example.data.finishPendingRestore
 import com.example.data.ExpensePreferences
 import com.example.data.ExpenseRepository
 import com.example.data.ExpenseType
 import com.example.engine.SpendLedger
 import com.example.service.LiveExpenditureNotificationService
 import com.example.sms.SampleSmsData
-import com.example.ui.models.MonthAnalytics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Locale
 import com.example.ai.AiCoreCategorizer
 
@@ -36,16 +37,22 @@ import com.example.engine.RecurringDetectionEngine
 import com.example.data.MerchantRuleEntity
 import com.example.data.InstrumentRuleEntity
 import com.example.ui.models.DailyBurnDownData
-import com.example.ui.models.DaySpendPoint
 import com.example.ui.models.InstrumentSpendSummary
-import com.example.ui.models.InstrumentType
 
 enum class ExpenseFilter(val label: String) {
     ALL("All"),
-    SPENDS("Spends"),
+    SPENDS("Merchant transactions"),
     TRANSFERS("Transfers"),
-    CREDIT_CARDS("Credit Cards"),
-    SELF("Self")
+    CREDIT_CARDS("Card bills"),
+    SELF("Self");
+
+    fun matches(item: ExpenseEntity): Boolean = when (this) {
+        ALL -> true
+        SPENDS -> item.type == ExpenseType.MERCHANT && !item.isSelfTransfer && !item.isCreditCardBill
+        TRANSFERS -> item.type == ExpenseType.P2P && !item.isSelfTransfer && !item.isCreditCardBill
+        CREDIT_CARDS -> item.isCreditCardBill
+        SELF -> item.isSelfTransfer
+    }
 }
 
 enum class AmountRange(val label: String) {
@@ -56,9 +63,9 @@ enum class AmountRange(val label: String) {
 }
 
 enum class PacingStatus(val label: String) {
-    ON_TRACK("On Track"),
-    CAUTION("Caution"),
-    OVER_PACED("Over-Paced")
+    ON_TRACK("On track"),
+    CAUTION("Pacing fast"),
+    OVER_PACED("Over budget")
 }
 
 data class SafeSpendPacing(
@@ -69,6 +76,7 @@ data class SafeSpendPacing(
     val currentDay: Int = 1,
     val status: PacingStatus = PacingStatus.ON_TRACK,
     val remainingDiscretionary: Double = 0.0,
+    val reservePending: Boolean = false,
     val upcomingRecurringTotal: Double = 0.0
 )
 
@@ -78,7 +86,9 @@ data class MonthlyTotalsSummary(
     val spendsTotal: Double = 0.0,
     val creditCardsTotal: Double = 0.0,
     val selfTotal: Double = 0.0,
-    val pendingCount: Int = 0
+    val pendingCount: Int = 0,
+    val excessRefunds: Double = 0.0,
+    val subtotalCoverage: Map<SpendLedger.Subtotal, SpendLedger.ConversionCoverage> = emptyMap()
 )
 
 data class FilterCriteria(
@@ -86,14 +96,13 @@ data class FilterCriteria(
     val query: String = "",
     val categoryFilter: String? = null,
     val amountRange: AmountRange = AmountRange.ALL,
-    val onlyRecurring: Boolean = false,
-    val accountFilter: String? = null
+    val onlyRecurring: Boolean = false
 )
 
 enum class AiEngineTier(val label: String, val subtitle: String) {
-    CLOUD_OPENROUTER("Cloud AI Active", "Claude Haiku 5.5 • Cloud Intelligence"),
-    ON_DEVICE_AICORE("On-Device AI Active", "Gemini Nano • Local AICore NPU Inference"),
-    LOCAL_RULES("Local Rules Active", "Deterministic Rule & Regex Engine • Low Power")
+    CLOUD_OPENROUTER("OpenRouter configured", "OpenRouter"),
+    ON_DEVICE_AICORE("On-Device AI Active", "System inference confirmed"),
+    LOCAL_RULES("Local Rules Active", "Matches messages on this device")
 }
 
 enum class SavioScreenTab {
@@ -109,6 +118,8 @@ class ExpenseViewModel(
     private val preferences: ExpensePreferences
 ) : AndroidViewModel(application) {
 
+    private val day = MutableStateFlow(com.example.service.nextLocalMidnight(System.currentTimeMillis()))
+    val currentDay: StateFlow<Long> = day
     private val currentDefaultMonth = MutableStateFlow(ExpenseEntity.formatMonthKey(System.currentTimeMillis()))
 
     private val _currentTab = MutableStateFlow(SavioScreenTab.DASHBOARD)
@@ -155,6 +166,61 @@ class ExpenseViewModel(
 
     val hasCompletedInboxScan = preferences.hasCompletedInboxScan
 
+    enum class FeedbackAction { SCAN, EDIT_TRANSACTION, EDIT_RULE, DELETE_TRANSACTIONS, DELETE_MONTH, APP_LOCK, RECONCILE, REFUND, PERMISSION, MERCHANT_RECURRING, RESTORE }
+
+    data class ActionError(
+        val action: FeedbackAction,
+        val message: String,
+        val refund: ExpenseEntity? = null,
+        val retryUndo: (() -> Unit)? = null
+    )
+
+    private val _actionError = MutableStateFlow<ActionError?>(
+        if (preferences.restorePending) ActionError(FeedbackAction.RESTORE,
+            "Restore is incomplete. Free up storage and retry before changing settings.") else null
+    )
+    val actionError = _actionError.asStateFlow()
+
+    fun permissionPromptFailed() {
+        _actionError.value = ActionError(FeedbackAction.PERMISSION,
+            "Could not open permission prompt. Grant SMS access in Android Settings.")
+    }
+
+    fun clearActionError(action: FeedbackAction) {
+        _actionError.update { if (it?.action == action) null else it }
+    }
+
+    fun dismissActionError(error: ActionError, retryUndo: Boolean = false) {
+        if (_actionError.compareAndSet(error, null) && retryUndo) error.retryUndo?.invoke()
+    }
+
+    private suspend fun <T : Any> ledgerOperation(
+        action: FeedbackAction,
+        failure: String,
+        retryUndo: (() -> Unit)? = null,
+        operation: suspend () -> T
+    ): T? = try {
+        operation()
+    } catch (e: SQLiteException) {
+        _actionError.value = ActionError(action, failure, retryUndo = retryUndo)
+        null
+    }
+
+    private fun launchLedgerEdit(
+        action: FeedbackAction = FeedbackAction.EDIT_TRANSACTION,
+        edit: suspend () -> Unit
+    ) = viewModelScope.launch {
+        clearActionError(action)
+        val message = if (action == FeedbackAction.EDIT_RULE) {
+            "Couldn’t confirm the change. Check your rules before trying again."
+        } else {
+            "Couldn’t confirm the change. Check Ledger before trying again."
+        }
+        ledgerOperation(action, message, operation = edit)
+    }
+
+    internal val manualEntry = com.example.ui.components.ManualEntrySession()
+
     private val _syncFeedback = MutableStateFlow<String?>(null)
     val syncFeedback: StateFlow<String?> = _syncFeedback.asStateFlow()
 
@@ -190,10 +256,10 @@ class ExpenseViewModel(
         _openRouterApiKey,
         _onDeviceAiEnabled,
         AiCoreCategorizer.lastUsedSystemInference
-    ) { key, _, usedSystem ->
+    ) { key, enabled, usedSystem ->
         if (key.trim().isNotEmpty()) {
             AiEngineTier.CLOUD_OPENROUTER
-        } else if (usedSystem && AiCoreCategorizer.isAiCoreAvailable(getApplication())) {
+        } else if (enabled && usedSystem && AiCoreCategorizer.isAiCoreAvailable(getApplication())) {
             AiEngineTier.ON_DEVICE_AICORE
         } else {
             AiEngineTier.LOCAL_RULES
@@ -203,7 +269,7 @@ class ExpenseViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = if (preferences.openRouterApiKey.trim().isNotEmpty()) {
             AiEngineTier.CLOUD_OPENROUTER
-        } else if (AiCoreCategorizer.lastUsedSystemInference.value && AiCoreCategorizer.isAiCoreAvailable(getApplication())) {
+        } else if (preferences.useOnDeviceAi != false && AiCoreCategorizer.lastUsedSystemInference.value && AiCoreCategorizer.isAiCoreAvailable(getApplication())) {
             AiEngineTier.ON_DEVICE_AICORE
         } else {
             AiEngineTier.LOCAL_RULES
@@ -219,7 +285,6 @@ class ExpenseViewModel(
 
     // Ignored recurring radar merchants set
     private val _ignoredRecurringMerchants = MutableStateFlow(preferences.getIgnoredRecurringMerchants())
-    val ignoredRecurringMerchants: StateFlow<Set<String>> = _ignoredRecurringMerchants.asStateFlow()
 
     private val _isBiometricLockEnabled = MutableStateFlow(preferences.isBiometricLockEnabled)
     val isBiometricLockEnabled: StateFlow<Boolean> = _isBiometricLockEnabled.asStateFlow()
@@ -237,17 +302,6 @@ class ExpenseViewModel(
     var pendingBackupPassphrase: String = ""
     var pendingRestorePassphrase: String = ""
 
-    fun isSelf(item: ExpenseEntity): Boolean =
-        item.type == ExpenseType.SELF || item.category.equals("Self", ignoreCase = true)
-
-    fun isCreditCard(item: ExpenseEntity): Boolean = item.isCreditCardBill
-
-    fun isTransfer(item: ExpenseEntity): Boolean =
-        item.type == ExpenseType.P2P && !isSelf(item) && !isCreditCard(item)
-
-    fun isMerchantSpend(item: ExpenseEntity): Boolean =
-        !isTransfer(item) && !isSelf(item) && !isCreditCard(item)
-
     val allMonthKeys: StateFlow<List<String>> = combine(repository.allMonthKeys, currentDefaultMonth) { keys, month ->
             if (!keys.contains(month)) {
                 (listOf(month) + keys).distinct()
@@ -261,22 +315,13 @@ class ExpenseViewModel(
             initialValue = listOf(currentDefaultMonth.value)
         )
 
-    val allExpenses: StateFlow<List<ExpenseEntity>> = repository.allExpenses
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+    val storedExpenses = repository.allExpenses
 
-    val currentMonthExpenses: StateFlow<List<ExpenseEntity>> = _selectedMonthKey
-        .flatMapLatest { monthKey ->
-            repository.getExpensesForMonth(monthKey)
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+    private val ledger = LedgerProjection(viewModelScope, storedExpenses, selectedMonthKey)
+    val allExpenses = ledger.allExpenses
+    val currentMonthExpenses = ledger.currentMonthExpenses
+    val actualExpenses = ledger.actualExpenses
+    val monthActuals = ledger.monthActuals
 
     private val filterCriteria = combine(
         combine(_selectedFilter, _searchQuery, _selectedCategoryFilter) { f, q, c -> Triple(f, q, c) },
@@ -292,11 +337,14 @@ class ExpenseViewModel(
         categoryFilter: String?,
         amountRange: AmountRange,
         onlyRecurring: Boolean,
-        normalizedBlacklist: Set<String> = emptySet()
+        normalizedBlacklist: Set<String> = emptySet(),
+        displayCurrency: String = expenses.firstOrNull()?.currency.orEmpty()
     ): List<ExpenseEntity> {
         if (expenses.isEmpty()) return emptyList()
         val hasQuery = query.isNotBlank()
         val queryHasDigit = hasQuery && query.any { it.isDigit() }
+        val grouping = java.text.DecimalFormatSymbols.getInstance().groupingSeparator.toString()
+        val amountQuery = if (queryHasDigit) query.trim().replace(grouping, "").replace(" ", "") else ""
         if (filter == ExpenseFilter.ALL &&
             !hasQuery &&
             categoryFilter == null &&
@@ -306,43 +354,55 @@ class ExpenseViewModel(
         ) {
             return expenses
         }
+        val now = System.currentTimeMillis()
+        val categoryRows = categoryFilter?.let { selected ->
+            SpendLedger.attributedCategories(
+                expenses.filter { it.timestamp <= now }, normalizedBlacklist,
+                expenses.filter { it.timestamp <= now && it.hasDisplayAmount(displayCurrency) }
+            )[selected.trim()].orEmpty().toHashSet()
+        }
         return expenses.filter { item ->
             if (SpendLedger.isBlacklisted(item.merchantOrRecipient, normalizedBlacklist)) return@filter false
-            val matchesFilter = when (filter) {
-                ExpenseFilter.ALL -> true
-                ExpenseFilter.SPENDS -> isMerchantSpend(item)
-                ExpenseFilter.TRANSFERS -> isTransfer(item)
-                ExpenseFilter.CREDIT_CARDS -> isCreditCard(item)
-                ExpenseFilter.SELF -> isSelf(item)
-            }
-            if (!matchesFilter) return@filter false
+            if (!filter.matches(item)) return@filter false
             if (onlyRecurring && !item.isRecurring) return@filter false
-            if (categoryFilter != null && !item.category.equals(categoryFilter, ignoreCase = true)) return@filter false
-            val matchesAmount = when (amountRange) {
-                AmountRange.ALL -> true
-                AmountRange.UNDER_500 -> item.amount < 500.0
-                AmountRange.MID_500_2000 -> item.amount in 500.0..2000.0
-                AmountRange.OVER_2000 -> item.amount > 2000.0
+            if (categoryFilter != null && !item.category.trim().equals(categoryFilter.trim(), ignoreCase = true) &&
+                categoryRows?.contains(item) != true
+            ) return@filter false
+            if (amountRange != AmountRange.ALL) {
+                if (!item.hasDisplayAmount(displayCurrency)) return@filter false
+                val amount = com.example.util.Formatters.currencyValue(item.amount).toDouble()
+                val range = when {
+                    amount < 500.0 -> AmountRange.UNDER_500
+                    amount > 2000.0 -> AmountRange.OVER_2000
+                    else -> AmountRange.MID_500_2000
+                }
+                if (amountRange != range) return@filter false
             }
-            if (!matchesAmount) return@filter false
             if (!hasQuery) return@filter true
             item.merchantOrRecipient.contains(query, ignoreCase = true) ||
                 item.accountInfo.contains(query, ignoreCase = true) ||
                 item.category.contains(query, ignoreCase = true) ||
                 item.rawBody.contains(query, ignoreCase = true) ||
-                (queryHasDigit && item.amount.toString().contains(query)) ||
+                (queryHasDigit && run {
+                    val converted = item.hasDisplayAmount(displayCurrency)
+                    val amount = if (converted) item.amount else item.sourceAmount ?: item.amount
+                    val unit = if (converted) displayCurrency else item.sourceCurrency ?: item.currency
+                    val number = com.example.util.Formatters.formatNumber(amount).replace(grouping, "")
+                    val code = com.example.data.ExchangeRates.code(unit)
+                    number.contains(amountQuery) || "$unit$number".contains(amountQuery, true) ||
+                        "$code$number".contains(amountQuery, true)
+                }) ||
                 item.monthKey.contains(query, ignoreCase = true)
         }
     }
 
-    // Runs without Dispatchers.Default thread-hop so filter chip taps update on the exact same 120Hz frame
     val filteredExpenses: StateFlow<List<ExpenseEntity>> = _isGlobalSearch
         .flatMapLatest { isGlobal ->
-            if (isGlobal) allExpenses else currentMonthExpenses
+            (if (isGlobal) allExpenses else currentMonthExpenses).combine(actualExpenses) { rows, _ -> rows }
         }
-        .combine(combine(filterCriteria, _blacklistedMerchants) { criteria, merchants ->
-            criteria to SpendLedger.normalizeBlacklist(merchants)
-        }) { expenses, (criteria, normalizedBlacklist) ->
+        .combine(combine(filterCriteria, _blacklistedMerchants, _currency) { criteria, merchants, currency ->
+            Triple(criteria, SpendLedger.normalizeBlacklist(merchants), currency)
+        }) { expenses, (criteria, normalizedBlacklist, currency) ->
             filterExpensesSync(
                 expenses = expenses,
                 filter = criteria.filter,
@@ -350,71 +410,57 @@ class ExpenseViewModel(
                 categoryFilter = criteria.categoryFilter,
                 amountRange = criteria.amountRange,
                 onlyRecurring = criteria.onlyRecurring,
-                normalizedBlacklist = normalizedBlacklist
+                normalizedBlacklist = normalizedBlacklist,
+                displayCurrency = currency
             )
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
 
-    // Trailing 30-Day Median Transaction Spend for Anomaly Benchmarks (aligned with SpendLedger + ExpenseDao)
-    val trailingMedianSpend: StateFlow<Double> = allExpenses.map { list ->
-        val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000)
-        val recent = list
-            .filter { it.timestamp >= thirtyDaysAgo && it.isCountableSpend }
-            .map { it.netAmount }
-        com.example.engine.SpendLedger.trailingMedian(recent)
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = 500.0
-    )
+    val trailingMedianSpend = combine(actualExpenses, _currency, _blacklistedMerchants) { rows, currency, hidden ->
+        Triple(rows, currency, hidden)
+    }.flatMapLatest { (rows, currency, hidden) ->
+        kotlinx.coroutines.flow.flow {
+            while (true) {
+                val now = System.currentTimeMillis()
+                emit(SpendLedger.observedMedian(rows, currency, hidden, now))
+                val oldest = rows.asSequence().map { it.timestamp }
+                    .filter { it in (now - SpendLedger.MEDIAN_WINDOW_MS)..now }.minOrNull() ?: break
+                kotlinx.coroutines.delay((oldest + SpendLedger.MEDIAN_WINDOW_MS + 1 - System.currentTimeMillis()).coerceAtLeast(1L))
+            }
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     // Predicted Recurring Commitments & Subscriptions Flow
-    val predictedRecurringBills: StateFlow<List<PredictedRecurringBill>> = combine(
-        allExpenses,
-        _selectedMonthKey,
-        _ignoredRecurringMerchants,
-        _currency,
-        _blacklistedMerchants
-    ) { allList, monthKey, ignored, currency, blacklisted ->
-        val blacklist = SpendLedger.normalizeBlacklist(blacklisted)
-        val eligible = allList.filter {
-            it.hasDisplayAmount(currency) && !SpendLedger.isBlacklisted(it.merchantOrRecipient, blacklist)
-        }
-        RecurringDetectionEngine.detectRecurringBills(eligible, monthKey, ignored)
+    val recurringSummary = combine(
+        actualExpenses, _selectedMonthKey, _ignoredRecurringMerchants, _currency, _blacklistedMerchants
+    ) { rows, month, ignored, currency, blacklisted ->
+        RecurringDetectionEngine.currentBills(rows, month, ignored, currency,
+            SpendLedger.normalizeBlacklist(blacklisted), System.currentTimeMillis())
     }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000), RecurringDetectionEngine.BillSummary()
     )
-
-    val pendingRecurringCount = combine(allExpenses, _selectedMonthKey, _currency, _blacklistedMerchants) { rows, month, currency, blacklisted ->
-        val blacklist = SpendLedger.normalizeBlacklist(blacklisted)
-        rows.count {
-            it.monthKey == month && it.isRecurring && it.isCountableSpend &&
-                !it.hasDisplayAmount(currency) && !SpendLedger.isBlacklisted(it.merchantOrRecipient, blacklist)
-        }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     // Adaptive Burn Rate & Safe Daily Spend Dynamic Pacing
     val safeSpendPacing: StateFlow<SafeSpendPacing> = combine(
-        currentMonthExpenses,
+        monthActuals,
         _monthlyBudget,
-        predictedRecurringBills,
+        recurringSummary,
         _blacklistedMerchants,
-        combine(_selectedMonthKey, currentDefaultMonth, _currency, ::Triple)
+        combine(_selectedMonthKey, currentDefaultMonth, _currency, day) { selected, current, currency, _ -> Triple(selected, current, currency) }
     ) { expenses, budget, recurring, blacklisted, (selectedMonthKey, month, currency) ->
         com.example.engine.LedgerAnalyticsCalculator.computeSafeSpendPacing(
             expenses = expenses.filter { it.hasDisplayAmount(currency) },
             budget = budget,
-            recurring = recurring.filter { it.currency == currency },
+            recurring = recurring.bills,
             blacklisted = blacklisted,
             selectedMonthKey = selectedMonthKey,
             currentMonthKey = month
-        )
+        ).copy(reservePending = recurring.reservePending)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -422,7 +468,7 @@ class ExpenseViewModel(
     )
     // Single-pass aggregated monthly totals via SpendLedger
     val monthlyTotalsSummary: StateFlow<MonthlyTotalsSummary> = combine(
-        currentMonthExpenses,
+        monthActuals,
         _blacklistedMerchants,
         _currency
     ) { list, blacklisted, currency ->
@@ -433,9 +479,11 @@ class ExpenseViewModel(
             monthlyTotal = breakdown.monthlyTotal,
             transfersTotal = breakdown.transfersTotal,
             spendsTotal = breakdown.spendsTotal,
+            excessRefunds = breakdown.excessRefunds,
             creditCardsTotal = breakdown.creditCardsTotal,
             selfTotal = breakdown.selfTotal,
-            pendingCount = list.size - converted.size
+            subtotalCoverage = SpendLedger.subtotalCoverage(list, currency, normalizedBlacklist),
+            pendingCount = SpendLedger.visiblePendingCount(list, currency, normalizedBlacklist)
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -448,7 +496,7 @@ class ExpenseViewModel(
         _monthlySalary,
         monthlyTotalsSummary
     ) { salary, summary ->
-        (salary - summary.monthlyTotal)
+        com.example.util.Formatters.currencyDifference(salary, summary.monthlyTotal)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -465,18 +513,20 @@ class ExpenseViewModel(
 
     // Feature 4: Intra-Month Daily Spending Velocity & Burn-Down Curve
     val dailyBurnDownData: StateFlow<DailyBurnDownData> = combine(
-        currentMonthExpenses,
+        actualExpenses,
         _monthlyBudget,
         _blacklistedMerchants,
-        combine(_selectedMonthKey, currentDefaultMonth, _currency, ::Triple)
-    ) { expenses, budget, blacklisted, (monthKey, month, currency) ->
+        combine(_selectedMonthKey, currentDefaultMonth, _currency, day) { selected, current, currency, _ -> Triple(selected, current, currency) },
+        recurringSummary
+    ) { expenses, budget, blacklisted, (monthKey, month, currency), recurring ->
         com.example.engine.LedgerAnalyticsCalculator.computeDailyBurnDown(
-            expenses = expenses.filter { it.hasDisplayAmount(currency) },
+            recurring = recurring.bills,
+            expenses = expenses.filter { it.monthKey == monthKey && it.hasDisplayAmount(currency) },
             budget = budget,
             blacklisted = blacklisted,
             monthKey = monthKey,
             currentMonthKey = month
-        )
+        ).copy(reservePending = recurring.reservePending)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -494,28 +544,32 @@ class ExpenseViewModel(
 
     // Feature 5: Multi-Account & Instrument Liquidity Intelligence
     val instrumentSummaries: StateFlow<List<InstrumentSpendSummary>> = combine(
-        currentMonthExpenses,
-        allExpenses,
+        monthActuals,
+        actualExpenses,
         repository.allInstrumentRules,
         _blacklistedMerchants,
         _currency
     ) { currentExpenses, allExpenses, rules, blacklisted, currency ->
         val valid = currentExpenses.filter {
-            it.hasDisplayAmount(currency) && it.refundPurchaseId == null && !it.isExcluded && !isBlacklistedMerchant(it.merchantOrRecipient, blacklisted) && !isSelf(it)
+            it.hasDisplayAmount(currency) && it.refundPurchaseId == null && !it.isExcluded &&
+                !isBlacklistedMerchant(it.merchantOrRecipient, blacklisted) && !ExpenseFilter.SELF.matches(it)
         }
-        val netMonthTotal = valid.sumOf { it.effectiveSpendAmount }.coerceAtLeast(0.0)
         val crossLinkMap = com.example.util.InstrumentResolver.buildCrossLinkMap(allExpenses)
 
-        val grouped = valid.groupBy { expense ->
-            com.example.util.InstrumentResolver.resolveInstrument(expense, crossLinkMap, rules)
-        }
+        val grouped = com.example.util.InstrumentResolver.walletGroups(valid, crossLinkMap, rules)
 
-        grouped.map { (account, list) ->
-            val total = list.sumOf { it.effectiveSpendAmount }.coerceAtLeast(0.0)
-            val type = InstrumentType.fromAccountInfo(account)
-            val pct = if (netMonthTotal > 0) (total / netMonthTotal) * 100.0 else 0.0
+        val totals = grouped.mapValues { (_, rows) -> rows.sumOf { it.effectiveSpendAmount } }
+        val outgoing = totals.filterKeys { it != "Credit Card Bills" }.values.sumOf { it.coerceAtLeast(0.0) }
+        val rulesByKey = rules.associateBy { com.example.util.InstrumentResolver.ruleKey(it) }
+        grouped.map { (key, list) ->
+            val rule = rulesByKey[key]
+            val account = rule?.canonicalName ?: key
+            val total = totals.getValue(key)
+            val type = com.example.util.InstrumentResolver.determineType(account)
+            val pct = if (key != "Credit Card Bills" && outgoing > 0 && total > 0) (total / outgoing) * 100.0 else 0.0
             InstrumentSpendSummary(
                 accountInfo = account,
+                selectionKey = key,
                 instrumentType = type,
                 totalSpent = total,
                 transactionCount = list.size,
@@ -527,21 +581,6 @@ class ExpenseViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
-
-    // 12-Month Historical Analytics Flow for the Spend vs Savings Graph (deducting blacklisted merchants, self, and credit cards)
-    val last12MonthsAnalytics: StateFlow<List<MonthAnalytics>> = combine(
-        allExpenses,
-        _monthlySalary,
-        _blacklistedMerchants,
-        _currency
-    ) { allExpensesList, salary, blacklisted, currency ->
-        com.example.engine.LedgerAnalyticsCalculator.computeLast12MonthsAnalytics(allExpensesList.filter { it.hasDisplayAmount(currency) }, salary, blacklisted)
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
-
 
     // Pre-normalized lowercase set for instant O(1) blacklist lookups
     val normalizedBlacklistedMerchants: StateFlow<Set<String>> = _blacklistedMerchants
@@ -561,7 +600,36 @@ class ExpenseViewModel(
         return com.example.engine.SpendLedger.isBlacklisted(merchant, normalizedSet)
     }
 
+    fun retryPendingRestore() {
+        viewModelScope.launch {
+            val app = getApplication<com.example.SpendTrackerApplication>()
+            try {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    preferences.finishPendingRestore(app.database.expenseDao())
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _actionError.value = ActionError(FeedbackAction.RESTORE,
+                    "Restore is incomplete. Free up storage and retry.")
+                return@launch
+            }
+            refreshPreferencesFromStore()
+            app.refreshDisplayAmounts()
+            if (preferences.isPersistentNotificationEnabled) LiveExpenditureNotificationService.updateLiveExpenditure(app)
+            _syncFeedback.value = "Restored settings saved."
+        }
+    }
+
+    private fun settingsBlockedByRestore(): Boolean {
+        if (!preferences.restorePending) return false
+        _actionError.value = ActionError(FeedbackAction.RESTORE,
+            "Settings unchanged. Free up storage and retry the restore.")
+        return true
+    }
+
     fun blacklistMerchant(merchant: String) {
+        if (settingsBlockedByRestore()) return
         val norm = merchant.trim()
         if (norm.isBlank()) return
         preferences.blacklistMerchant(norm)
@@ -571,6 +639,7 @@ class ExpenseViewModel(
     }
 
     fun unblacklistMerchant(merchant: String) {
+        if (settingsBlockedByRestore()) return
         val norm = merchant.trim()
         preferences.unblacklistMerchant(norm)
         _blacklistedMerchants.value = preferences.getBlacklistedMerchants()
@@ -586,10 +655,27 @@ class ExpenseViewModel(
         }
     }
 
+    fun resolveLegacyExclusion(refund: ExpenseEntity, purchase: ExpenseEntity?) {
+        launchLedgerEdit {
+            _syncFeedback.value = when {
+                !repository.resolveLegacyExclusion(refund, purchase) -> "Transaction changed. Review the refund again."
+                purchase == null -> "Refund counted separately."
+                else -> "Refund linked. Existing adjustment kept."
+            }
+            LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
+        }
+    }
+
     fun toggleExcludeExpense(id: Long, isExcluded: Boolean) {
-        viewModelScope.launch {
+        launchLedgerEdit {
             repository.updateIsExcluded(id, isExcluded)
-            val msg = if (isExcluded) "Transaction excluded from spend." else "Transaction included in spend."
+            val row = if (isExcluded) null else repository.getExpensesByIds(listOf(id)).singleOrNull()
+            val msg = when {
+                isExcluded -> "Transaction excluded from spend."
+                row?.isCreditCardBill == true -> "Manual exclusion cleared. Credit card bills still don’t count toward spending."
+                row?.isSelfTransfer == true -> "Manual exclusion cleared. Self-transfers stay outside spend."
+                else -> "Transaction included in spend."
+            }
             _syncFeedback.value = msg
             LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
         }
@@ -599,7 +685,20 @@ class ExpenseViewModel(
         _currentTab.value = tab
     }
 
+    init {
+        viewModelScope.launch {
+            // Resuming in a different time zone can move midnight earlier.
+            day.collectLatest { midnight ->
+                do {
+                    kotlinx.coroutines.delay((midnight - System.currentTimeMillis()).coerceAtLeast(1L))
+                    refreshCurrentMonth()
+                } while (day.value == midnight)
+            }
+        }
+    }
+
     fun refreshCurrentMonth() {
+        day.value = com.example.service.nextLocalMidnight(System.currentTimeMillis())
         val month = ExpenseEntity.formatMonthKey(System.currentTimeMillis())
         val wasFollowingCurrentMonth = _selectedMonthKey.value == currentDefaultMonth.value
         currentDefaultMonth.value = month
@@ -611,16 +710,24 @@ class ExpenseViewModel(
         _selectedAccountFilter.value = null
     }
 
-    fun updateSalary(salary: Double) {
-        preferences.monthlySalary = salary
-        _monthlySalary.value = salary
-        _syncFeedback.value = "Salary updated: ${currency.value}${String.format(Locale.US, "%,.0f", salary)}"
-    }
+    fun updateTargets(salary: Double, savingsGoal: Double, budget: Double) {
+        if (settingsBlockedByRestore()) return
+        val changed = buildList {
+            if (salary != _monthlySalary.value) add("Monthly salary")
+            if (savingsGoal != _savingsGoal.value) add("Savings goal")
+            if (budget != _monthlyBudget.value) add("Monthly budget")
+        }
+        if (changed.isEmpty()) return
 
-    fun updateSavingsGoal(goal: Double) {
-        preferences.savingsGoal = goal
-        _savingsGoal.value = goal
-        _syncFeedback.value = "Savings goal set: ${currency.value}${String.format(Locale.US, "%,.0f", goal)}"
+        val budgetChanged = budget != _monthlyBudget.value
+        preferences.updateTargets(salary, savingsGoal, budget)
+        _monthlySalary.value = salary
+        _savingsGoal.value = savingsGoal
+        _monthlyBudget.value = budget
+        _syncFeedback.value = changed.singleOrNull()?.let { "$it updated" } ?: "Targets saved"
+        if (budgetChanged && _isPersistentNotificationEnabled.value) {
+            LiveExpenditureNotificationService.updateLiveExpenditure(getApplication<Application>())
+        }
     }
 
     fun setFilter(filter: ExpenseFilter) {
@@ -633,50 +740,66 @@ class ExpenseViewModel(
 
     fun syncSmsInbox() {
         if (_isSyncing.value) return
+        clearActionError(FeedbackAction.SCAN)
         viewModelScope.launch {
             _isSyncing.value = true
-            _syncFeedback.value = "Scanning & AI-validating SMS messages..."
+            _syncFeedback.value = "Checking inbox messages…"
             try {
                 val count = repository.syncInbox { current, total ->
-                    _syncFeedback.value = "Validating transactions with AI ($current/$total)..."
+                    _syncFeedback.value = "Checking inbox messages ($current/$total)…"
                 }
                 _syncFeedback.value = if (count == null) {
                     "An inbox scan is already running."
                 } else if (count > 0) {
-                    "AI validated & synced $count new expenditure(s) from SMS"
+                    getApplication<Application>().resources.getQuantityString(R.plurals.imported_sms_transactions, count, count)
                 } else {
-                    "SMS scan complete. No new expenditures detected."
+                    "No new transactions found."
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _syncFeedback.value = "Could not scan SMS. Check SMS access and try again."
+                _actionError.value = ActionError(FeedbackAction.SCAN, "Could not scan SMS. Check SMS access and try again.")
             } finally {
                 _isSyncing.value = false
             }
         }
     }
 
-    fun resetAndRescanInbox(monthKey: String, allowEmpty: Boolean = false, onConfirmEmpty: () -> Unit = {}) {
+    fun resetAndRescanInbox(monthKey: String, reviewedRows: Set<ExpenseEntity>, allowEmpty: Boolean = false, onConfirmEmpty: () -> Unit = {}) {
         if (_isSyncing.value) return
+        clearActionError(FeedbackAction.SCAN)
         viewModelScope.launch {
             _isSyncing.value = true
             val month = ExpenseEntity.formatMonthDisplay(monthKey)
             _syncFeedback.value = "Rescanning SMS for $month…"
             try {
-                val result = repository.rescanAllInbox(monthKey, allowEmpty) { current, total ->
+                val result = repository.rescanAllInbox(monthKey, allowEmpty, reviewedRows) { current, total ->
                     _syncFeedback.value = "Checking inbox messages ($current/$total)…"
                 }
                 if (result.confirmEmpty) {
                     _syncFeedback.value = null
                     onConfirmEmpty()
                 } else {
-                    _syncFeedback.value = "Removed ${result.removed} transactions and imported ${result.added} from SMS for $month."
+                    _syncFeedback.value = getApplication<Application>().resources.getQuantityString(
+                        R.plurals.rescan_result, result.removed, result.removed, result.added, month
+                    )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                _syncFeedback.value = "Rescan stopped: ${e.localizedMessage}"
+            } catch (e: ExpenseRepository.RefundPurchaseRequired) {
+                _syncFeedback.value = null
+                _actionError.value = ActionError(FeedbackAction.SCAN,
+                    "Review the refund dated ${com.example.util.Formatters.formatDate(e.refund.timestamp, "yMMMd")} before retrying Reset & Rescan. No transactions changed.", e.refund)
+            } catch (_: ExpenseRepository.MonthChanged) {
+                _syncFeedback.value = null
+                _actionError.value = ActionError(FeedbackAction.SCAN, "$month changed. Review the month and start Reset & Rescan again.")
+            } catch (_: Exception) {
+                val message = if (!com.example.sms.SmsReader.hasReadSmsPermission(getApplication())) {
+                    "Could not rescan SMS. Grant SMS access in Android Settings, then try Reset & Rescan again."
+                } else {
+                    "Could not rescan SMS. Try Reset & Rescan again."
+                }
+                _actionError.value = ActionError(FeedbackAction.SCAN, message)
             } finally {
                 _isSyncing.value = false
             }
@@ -687,120 +810,145 @@ class ExpenseViewModel(
         _syncFeedback.value = null
     }
 
-    fun parseAndAddMessage(rawBody: String, sender: String = "BankSMS") {
-        viewModelScope.launch {
-            val parsedTime = com.example.sms.SmsParser.extractDateTime(rawBody)
-            val success = repository.parseAndAddMessage(rawBody, sender)
-            if (success) {
-                if (parsedTime != null) {
-                    val targetMonth = ExpenseEntity.formatMonthKey(parsedTime)
-                    if (_selectedMonthKey.value != targetMonth) {
-                        _selectedMonthKey.value = targetMonth
-                    }
+    suspend fun logSimulatedSms(
+        body: String,
+        sender: String,
+        sample: SampleSmsData.SampleSms?
+    ): String? {
+        com.example.sms.SmsParser.reviewAmountError(body)?.let { return it }
+        com.example.sms.SmsParser.reviewTimestampError(body)?.let { return it }
+        val parsedTime = com.example.sms.SmsParser.extractDateTime(body)
+        val inserted = try {
+            val timestamp = parsedTime ?: System.currentTimeMillis()
+            repository.parseAndAddMessage(body, sender).also { logged ->
+                if (!logged) repository.duplicateSmsMonth(body, sender, timestamp)?.let { month ->
+                    return "Already logged. Check ${ExpenseEntity.formatMonthDisplay(month)} in Ledger."
                 }
-                _syncFeedback.value = "Message parsed & added live!"
-            } else {
-                _syncFeedback.value = "Could not detect debit/spend in this message."
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return "Could not log the message. Try Log to Ledger again."
         }
+        if (!inserted) return "Check the amount or paste a bank transaction alert, then try again."
+
+        if (parsedTime != null) {
+            _selectedMonthKey.value = ExpenseEntity.formatMonthKey(parsedTime)
+        }
+        _syncFeedback.value = if (sample == null) "Transaction added to the ledger." else "Simulated: ${sample.description}"
+        return null
     }
 
-    fun simulateSample(sample: SampleSmsData.SampleSms) {
-        viewModelScope.launch {
-            val parsedTime = com.example.sms.SmsParser.extractDateTime(sample.body)
-            val success = repository.parseAndAddMessage(sample.body, sample.sender)
-            if (success) {
-                if (parsedTime != null) {
-                    val targetMonth = ExpenseEntity.formatMonthKey(parsedTime)
-                    if (_selectedMonthKey.value != targetMonth) {
-                        _selectedMonthKey.value = targetMonth
-                    }
-                }
-                _syncFeedback.value = "Simulated: ${sample.description}"
-            }
-        }
-    }
-
-    fun togglePersistentNotification(enable: Boolean) {
+    fun togglePersistentNotification(enable: Boolean, notificationsAllowed: Boolean) {
         preferences.isPersistentNotificationEnabled = enable
         _isPersistentNotificationEnabled.value = enable
         val context = getApplication<Application>().applicationContext
         if (enable) {
             LiveExpenditureNotificationService.updateLiveExpenditure(context)
-            _syncFeedback.value = "Status bar notification enabled"
+            _syncFeedback.value = if (notificationsAllowed) "Live bar enabled"
+            else "Preference saved. Notifications are off in Android."
         } else {
             LiveExpenditureNotificationService.stopNotification(context)
-            _syncFeedback.value = "Status bar notification stopped"
-        }
-    }
-
-    fun updateBudget(budget: Double) {
-        preferences.monthlyBudget = budget
-        _monthlyBudget.value = budget
-        val context = getApplication<Application>().applicationContext
-        if (_isPersistentNotificationEnabled.value) {
-            LiveExpenditureNotificationService.updateLiveExpenditure(context)
+            _syncFeedback.value = "Live bar stopped"
         }
     }
 
     fun updateCurrency(
         target: String,
         newAmounts: List<Double>? = null,
-        onFinished: (Boolean) -> Unit
+        isCurrent: () -> Boolean,
+        onFinished: (String?) -> Unit
     ) {
         viewModelScope.launch {
             val app = getApplication<com.example.SpendTrackerApplication>()
+            if (settingsBlockedByRestore()) {
+                onFinished("Restart Savior to finish restoring settings before changing currency.")
+                return@launch
+            }
             val source = preferences.currency
-            val limits = preferences.getAllCategoryLimits()
+            val storedLimits = preferences.getAllCategoryLimits()
+            val limits = activeCurrencyLimits(storedLimits)
+            val inactive = com.example.data.effectiveCategoryLimits(storedLimits).keys - limits.keys
+            if (inactive.isNotEmpty()) {
+                onFinished("Clear inactive limits in Category Spend Limits before changing currency. " +
+                    com.example.util.Formatters.formatList(inactive.toList()))
+                return@launch
+            }
             val amounts = newAmounts ?: run {
                 val rate = app.exchangeRates.currentRate(source, target)
+                if (!isCurrent()) return@launch
                 if (rate == null) {
-                    _syncFeedback.value = "Could not load the exchange rate. Try again or enter new amounts."
-                    onFinished(false)
+                    onFinished("Couldn’t load the exchange rate. Check your connection and try again, or enter new amounts.")
                     return@launch
                 }
-                (listOf(_monthlySalary.value, _monthlyBudget.value, _savingsGoal.value) +
-                    limits.toSortedMap().values).map { value -> kotlin.math.round(value * rate * 100) / 100 }
+                val originals = listOf(_monthlySalary.value, _monthlyBudget.value, _savingsGoal.value) +
+                    limits.toSortedMap().values
+                originals.map { value ->
+                    val converted = kotlin.math.round(value * rate * 100) / 100
+                    if (value > 0 && converted == 0.0) {
+                        onFinished("A target or limit rounds to zero in $target. Choose Enter new amounts.")
+                        return@launch
+                    }
+                    converted
+                }
             }
-            if (preferences.currency != source || amounts.size != 3 + limits.size ||
-                amounts.any { !it.isFinite() || it < 0 || it > com.example.util.InputValidation.MAX_FINANCIAL_AMOUNT }) {
-                _syncFeedback.value = "Currency settings changed or the new amounts are out of range. Try again."
-                onFinished(false)
+            if (!isCurrent()) return@launch
+            if (settingsBlockedByRestore() || preferences.currency != source || preferences.getAllCategoryLimits() != storedLimits ||
+                amounts.size != 3 + limits.size) {
+                onFinished("Your targets or limits changed. Cancel and reopen Change currency.")
+                return@launch
+            }
+            if (amounts.any { !it.isFinite() || it < 0 || it > com.example.util.InputValidation.MAX_FINANCIAL_AMOUNT }) {
+                val maximum = com.example.util.InputValidation.maximumLabel(target)
+                onFinished(if (newAmounts == null) "Conversion is outside the range of 0 to $maximum. Choose Enter new amounts."
+                    else "Enter amounts from 0 to $maximum and try again.")
                 return@launch
             }
             preferences.restoreVaultSettings(target, amounts[0], amounts[1], amounts[2], emptyList(),
-                limits.keys.sorted().zip(amounts.drop(3)).toMap())
+                limits.keys.sorted().zip(amounts.drop(3)).toMap(), replaceMatchingLimits = true)
             refreshPreferencesFromStore()
             app.refreshDisplayAmounts()
-            onFinished(true)
+            onFinished(null)
         }
     }
 
-    fun updateApiKey(key: String) {
-        com.example.ai.CloudRetryControl.retry()
+    fun updateApiKey(key: String): Boolean {
         val trimmed = key.trim()
         preferences.openRouterApiKey = trimmed
+        if (preferences.openRouterApiKey != trimmed) return false
+        com.example.ai.CloudRetryControl.retry()
         _openRouterApiKey.value = trimmed
-        _syncFeedback.value = if (trimmed.isNotBlank()) "OpenRouter API Key saved" else "API Key cleared"
+        _syncFeedback.value = if (trimmed.isNotBlank()) "OpenRouter API key saved" else "API key cleared"
+        return true
     }
 
-    fun updateCategoryLimits(limits: Map<String, Double>) {
-        for (cat in com.example.ai.OpenRouterCategorizer.KNOWN_CATEGORIES) {
-            val limit = limits[cat] ?: 0.0
-            preferences.setCategoryLimit(cat, limit)
-        }
+    private fun alertFeedback(allowed: Boolean, saved: String) =
+        if (allowed) saved else "Preference saved. Notifications are off in Android."
+
+    fun updateCategoryLimits(limits: Map<String, Double>, alertsAllowed: Boolean = true) {
+        if (settingsBlockedByRestore()) return
+        preferences.setCategoryLimits(limits)
         _categoryLimits.value = preferences.getAllCategoryLimits()
-        _syncFeedback.value = "Category spend limits updated"
+        _syncFeedback.value = alertFeedback(alertsAllowed, "Category spend limits updated")
     }
 
-    fun setCategoryLimit(category: String, limit: Double) {
+    fun setCategoryLimit(category: String, limit: Double, alertsAllowed: Boolean = true) {
+        if (settingsBlockedByRestore()) return
         val sanitized = limit.coerceAtLeast(0.0)
         preferences.setCategoryLimit(category, sanitized)
         _categoryLimits.value = preferences.getAllCategoryLimits()
         _syncFeedback.value = if (sanitized > 0.0) {
-            "$category limit saved"
+            alertFeedback(alertsAllowed, "$category limit saved")
         } else {
             "$category limit removed"
+        }
+    }
+
+    private fun launchRuleSave(action: FeedbackAction = FeedbackAction.EDIT_TRANSACTION, save: suspend () -> Unit) = launchLedgerEdit(action) {
+        try { save() } catch (_: com.example.data.TransactionChanged) {
+            _syncFeedback.value = "Transaction changed or removed. Nothing saved. Check Ledger and try again."
+        } catch (_: com.example.data.RuleChanged) {
+            _syncFeedback.value = "Rule changed. Nothing saved. Review the rule and try again."
         }
     }
 
@@ -808,10 +956,12 @@ class ExpenseViewModel(
         expenseId: Long,
         category: String,
         alias: String? = null,
-        saveAsRule: Boolean = true
+        saveAsRule: Boolean = true,
+        reviewed: com.example.data.ReviewedRule? = null,
+        expected: ExpenseEntity? = null
     ) {
-        viewModelScope.launch {
-            val matchedMerchant = repository.assignCategory(expenseId, category, alias, saveAsRule)
+        launchRuleSave {
+            val matchedMerchant = repository.assignCategory(expenseId, category, alias, saveAsRule, reviewed, expected)
             _syncFeedback.value = if (matchedMerchant != null) {
                 "Rule saved: '$matchedMerchant' categorized as '$category'"
             } else {
@@ -820,8 +970,8 @@ class ExpenseViewModel(
         }
     }
 
-    fun addMerchantRule(pattern: String, category: String, alias: String = "", isRegex: Boolean = false) {
-        viewModelScope.launch {
+    fun addMerchantRule(pattern: String, category: String, alias: String = "", isRegex: Boolean = false, reviewed: com.example.data.ReviewedRule? = null) {
+        launchRuleSave(FeedbackAction.EDIT_RULE) {
             val rule = MerchantRuleEntity(
                 merchantPattern = pattern.trim(),
                 assignedCategory = category.trim(),
@@ -829,43 +979,46 @@ class ExpenseViewModel(
                 isRegex = isRegex,
                 createdAt = System.currentTimeMillis()
             )
-            repository.insertMerchantRule(rule)
-            _syncFeedback.value = "Auto-rule added for '$pattern' -> $category"
+            repository.insertMerchantRule(rule, reviewed)
+            _syncFeedback.value = "Rule saved for $pattern · $category"
         }
     }
 
     fun deleteMerchantRule(id: Long) {
-        viewModelScope.launch {
+        launchLedgerEdit(FeedbackAction.EDIT_RULE) {
             repository.deleteMerchantRule(id)
             _syncFeedback.value = "Rule deleted"
         }
     }
 
     fun updateMerchantName(expenseId: Long, newMerchant: String) {
-        viewModelScope.launch {
+        launchLedgerEdit {
             repository.updateMerchantName(expenseId, newMerchant)
             _syncFeedback.value = "Merchant updated to '$newMerchant'"
         }
     }
 
     fun selectAccountFilter(account: String?) {
-        _selectedAccountFilter.value = if (_selectedAccountFilter.value == account) null else account
+        _selectedAccountFilter.value = if (_selectedAccountFilter.value.equals(account, ignoreCase = true)) null else account
     }
 
     suspend fun previewManualSms(body: String): com.example.sms.ParsedSms? {
         val parser = com.example.sms.SmsParser
-        if (parser.isSensitiveSms(body)) return null
+        if (parser.isSensitiveSms(body) || parser.rejectPayment(body) || parser.reviewAmountError(body) != null) return null
+        val local = parser.parse(body)
+        if (local?.isRefund == true) return local
         val key = preferences.openRouterApiKey
         val cloud = if (key.isBlank()) null else com.example.ai.OpenRouterCategorizer.parseSmsTransaction(
             body, apiKey = key, model = preferences.openRouterModel
         )
-        if (cloud == null) return parser.parse(body)?.takeIf { it.isExpense }
-        if (!cloud.isExpense || !cloud.amount.isFinite() || cloud.amount <= 0) return null
-        val preferredName = parser.preferredPayee(cloud.merchant, parser.parse(body)?.title)
+        if (cloud?.isRefund == true && local?.isExpense == true) return local
+        if (cloud == null || !com.example.service.ExpenseProcessingHelper.isValidAiAmount(cloud.amount, body, cloud.currency)) return local?.takeIf { it.isExpense }
+        if ((!cloud.isExpense && !cloud.isRefund) || !cloud.amount.isFinite() || cloud.amount <= 0) return null
+        val preferredName = parser.preferredPayee(cloud.merchant, local?.title)
         val name = if (cloud.type == ExpenseType.P2P) parser.transferPayee(preferredName, body) else preferredName
         return com.example.sms.ParsedSms(
             cloud.amount, cloud.currency, cloud.type, name, cloud.accountInfo,
-            cloud.category, true, body, parsedTimestamp = parser.extractDateTime(body)
+            cloud.category, cloud.isExpense, body, isRefund = cloud.isRefund, parsedTimestamp = parser.extractDateTime(body)
         )
     }
 
@@ -875,35 +1028,85 @@ class ExpenseViewModel(
         category: String,
         type: ExpenseType,
         accountInfo: String,
-        parsed: com.example.sms.ParsedSms? = null
+        parsed: com.example.sms.ParsedSms? = null,
+        confirmation: com.example.data.ManualEntryConflict? = null
     ) {
+        val fields = manualEntry.reviewFields ?: return
+        fields.conflict = null
+        fields.submitting = true
         viewModelScope.launch {
-            repository.addManualExpense(
-                amount, merchant, category, type, accountInfo,
-                parsed?.parsedTimestamp ?: System.currentTimeMillis(),
-                parsed?.currency?.ifBlank { preferences.currency } ?: preferences.currency
-            )
-            _syncFeedback.value = "Added $merchant (${preferences.currency}$amount)"
+            val saved = try {
+                repository.addManualExpense(
+                    amount, merchant, category, type, accountInfo,
+                    confirmation?.draft?.timestamp ?: parsed?.parsedTimestamp ?: System.currentTimeMillis(),
+                    parsed?.currency?.ifBlank { preferences.currency } ?: preferences.currency,
+                    confirmedConflict = confirmation?.existing
+                )
+            } catch (conflict: com.example.data.ManualEntryConflict) {
+                fields.conflict = conflict
+                return@launch
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                fields.saveError = "Couldn’t confirm the save. Check Ledger before trying again."
+                return@launch
+            } finally {
+                fields.submitting = false
+            }
+            if (manualEntry.reviewFields !== fields) return@launch
+            if (parsed != null) manualEntry.smsDraft = null
+            manualEntry.parsedManualSms = null
+            manualEntry.reviewFields = null
+            manualEntry.showManualAddDialog = false
+            selectMonth(saved.monthKey)
+            val pending = !saved.hasDisplayAmount(preferences.currency)
+            val recordedCurrency = saved.sourceCurrency ?: saved.currency
+            val label = if (pending) {
+                com.example.data.ExchangeRates.code(recordedCurrency)
+                    .takeIf { it.isNotEmpty() }?.plus(" ") ?: recordedCurrency
+            } else recordedCurrency
+            val recordedAmount = com.example.util.Formatters.formatCurrency(saved.sourceAmount ?: saved.amount, label)
+            val conversionStatus = if (pending) " · Conversion pending" else ""
+            _syncFeedback.value = "Added ${saved.merchantOrRecipient} ($recordedAmount)$conversionStatus"
         }
     }
 
     fun getLegacyRefundPurchases(refund: ExpenseEntity, onResult: (List<ExpenseEntity>) -> Unit) {
-        viewModelScope.launch { onResult(repository.getLegacyRefundPurchases(refund)) }
+        viewModelScope.launch {
+            ledgerOperation(FeedbackAction.DELETE_TRANSACTIONS, "Couldn’t load purchases. Reopen the refund and try again.") {
+                repository.getLegacyRefundPurchases(refund)
+            }?.let(onResult)
+        }
     }
 
     fun deleteExpenses(
         ids: List<Long>,
         legacyPurchase: ExpenseEntity? = null,
+        duplicateKeepId: Long? = null,
+        duplicatePrimaryId: Long? = duplicateKeepId,
+        reviewedRefund: ExpenseEntity? = null,
         onDeleted: ((List<ExpenseEntity>) -> Unit)? = null
     ) {
         if (ids.isEmpty()) return
+        clearActionError(FeedbackAction.DELETE_TRANSACTIONS)
         viewModelScope.launch {
             try {
-                val deleted = repository.deleteExpenses(ids, legacyPurchase)
+                val deleted = ledgerOperation(FeedbackAction.DELETE_TRANSACTIONS,
+                    "Couldn’t delete the selected transactions. Check Ledger and try again.") {
+                    repository.deleteExpenses(ids, legacyPurchase, duplicateKeepId,
+                        duplicatePrimaryId = duplicatePrimaryId, reviewedRefund = reviewedRefund)
+                } ?: return@launch
                 if (onDeleted != null) onDeleted(deleted)
-                else _syncFeedback.value = "Deleted ${deleted.size} transaction(s)"
+                else _syncFeedback.value = getApplication<Application>().resources.getQuantityString(
+                    R.plurals.deleted_transactions, deleted.size, deleted.size
+                )
+            } catch (e: ExpenseRepository.RefundPurchaseRequired) {
+                _actionError.value = ActionError(FeedbackAction.DELETE_TRANSACTIONS,
+                    "Delete the refund dated ${com.example.util.Formatters.formatDate(e.refund.timestamp, "yMMMd")} separately. Tap Delete, choose its original purchase and confirm. Then retry this deletion.", e.refund)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: IllegalStateException) {
-                _syncFeedback.value = e.message ?: "Unable to delete transactions."
+                _actionError.value = ActionError(FeedbackAction.DELETE_TRANSACTIONS, "Could not delete the selected transactions. Select them and try again.")
             }
         }
     }
@@ -911,74 +1114,109 @@ class ExpenseViewModel(
     fun restoreExpenses(expenses: List<ExpenseEntity>) {
         if (expenses.isEmpty()) return
         viewModelScope.launch {
-            repository.insertExpenses(expenses)
-            _syncFeedback.value = "Restored ${expenses.size} transaction${if (expenses.size == 1) "" else "s"}"
+            val count = try {
+                ledgerOperation(FeedbackAction.DELETE_TRANSACTIONS,
+                    "Couldn’t undo the deletion. Check available storage and retry.",
+                    retryUndo = { restoreExpenses(expenses) }) {
+                    repository.insertExpenses(expenses)
+                } ?: return@launch
+            } catch (_: ExpenseRepository.UndoRefundConflict) {
+                _actionError.value = ActionError(FeedbackAction.DELETE_TRANSACTIONS,
+                    "Nothing restored. The purchase changed. Check its refund amount in Ledger.")
+                return@launch
+            }
+            _syncFeedback.value = if (count == expenses.size) {
+                getApplication<Application>().resources.getQuantityString(R.plurals.restored_selection, count, count)
+            } else "Restored $count of ${expenses.size}. Check Ledger for missing transactions."
         }
     }
 
     fun getExpensesByIds(ids: List<Long>, onResult: (List<ExpenseEntity>) -> Unit) {
         viewModelScope.launch {
-            onResult(getExpensesByIds(ids))
+            readTransactions(ids)?.let(onResult)
         }
     }
 
-    suspend fun getExpensesByIds(ids: List<Long>): List<ExpenseEntity> = repository.getExpensesByIds(ids)
+    private suspend fun readTransactions(ids: List<Long>) =
+        ledgerOperation(FeedbackAction.DELETE_TRANSACTIONS, "Couldn’t load the transactions. Check Ledger and try again.") {
+            repository.getExpensesByIds(ids)
+        }
+
+    suspend fun getExpensesByIds(ids: List<Long>): List<ExpenseEntity> = readTransactions(ids).orEmpty()
 
     fun resolveUnknownTransfer(
         expenseId: Long,
         isSelf: Boolean,
         displayName: String,
         matchPattern: String,
-        saveRule: Boolean
+        saveRule: Boolean,
+        reviewed: com.example.data.ReviewedRule? = null,
+        expected: ExpenseEntity? = null
     ) {
-        viewModelScope.launch {
-            repository.resolveUnknownTransfer(expenseId, isSelf, displayName, matchPattern, saveRule)
+        launchRuleSave {
+            val ruleSaved = repository.resolveUnknownTransfer(expenseId, isSelf, displayName, matchPattern, saveRule, reviewed, expected)
             _syncFeedback.value = if (isSelf) {
-                if (saveRule) "Marked as Self Transfer & saved rule" else "Marked as Self Transfer"
+                if (ruleSaved) "Marked as Self and saved a rule for matching SMS" else "Marked as Self Transfer"
             } else {
-                if (saveRule) "Saved '$displayName' & rule for future transfers" else "Updated recipient to '$displayName'"
+                if (ruleSaved) "Saved $displayName and a rule for matching SMS" else "Updated recipient to '$displayName'"
             }
         }
     }
 
     fun reconcileRecurringBill(
-        billMerchant: String,
-        billCategory: String,
+        bill: PredictedRecurringBill,
         expense: ExpenseEntity,
-        saveAliasRule: Boolean
+        saveAliasRule: Boolean,
+        reviewed: com.example.data.ReviewedRule? = null
     ) {
-        viewModelScope.launch {
-            repository.reconcileRecurringBill(billMerchant, billCategory, expense, saveAliasRule)
-            _syncFeedback.value = "Reconciled '$billMerchant' with transaction"
-        }
-    }
-
-    fun updateRefundSettlement(expenseId: Long, settlementAmount: Double) {
-        viewModelScope.launch {
-            repository.setRefundedAmount(expenseId, settlementAmount.coerceAtLeast(0.0))
-            _syncFeedback.value = if (settlementAmount > 0.0) {
-                "Settlement/Refund of ${currency.value}${String.format(Locale.US, "%,.2f", settlementAmount)} recorded"
+        launchRuleSave(FeedbackAction.RECONCILE) {
+            if (repository.reconcileRecurringBill(bill.expenseId, expense, saveAliasRule, reviewed, bill)) {
+                _syncFeedback.value = "Linked payment to ${bill.displayName} and marked it recurring"
             } else {
-                "Settlement/Refund cleared"
+                _actionError.value = ActionError(FeedbackAction.RECONCILE,
+                    "Could not reconcile '${bill.displayName}'. Reopen Reconcile and choose an available transaction.")
             }
         }
     }
 
-    fun clearAll() {
+    suspend fun linkedRefundMinimum(expense: ExpenseEntity) = repository.linkedRefundMinimum(expense)
+
+    fun updateRefundSettlement(reviewed: ExpenseEntity, settlementAmount: Double, minimum: Double) {
+        launchLedgerEdit(FeedbackAction.REFUND) {
+            val saved = repository.setRefundedAmount(reviewed, settlementAmount.coerceAtLeast(0.0), minimum)
+            if (saved == null) {
+                _actionError.value = ActionError(FeedbackAction.REFUND, "The purchase or its refunds changed. Nothing saved. Reopen the purchase in Ledger to review the latest amounts.")
+                return@launchLedgerEdit
+            }
+            _syncFeedback.value = if (saved > 0.0) {
+                "Refund saved · ${com.example.util.Formatters.formatCurrency(saved, currency.value)}"
+            } else {
+                "Refund cleared"
+            }
+        }
+    }
+
+    fun clearAll(approved: Set<String>) {
+        clearActionError(FeedbackAction.DELETE_TRANSACTIONS)
         viewModelScope.launch {
-            repository.clearAll()
-            _syncFeedback.value = "All expenses cleared"
+            val erased = ledgerOperation(FeedbackAction.DELETE_TRANSACTIONS,
+                "Couldn’t erase all transactions. Check Ledger and try again.") {
+                repository.clearAll(approved)
+            } ?: return@launch
+            _syncFeedback.value = if (erased) "All transactions erased"
+                else "Transactions changed. Nothing erased. Review the new count and try again."
         }
     }
 
     fun setBiometricLockEnabled(enabled: Boolean) {
+        clearActionError(FeedbackAction.APP_LOCK)
         if (enabled && !com.example.security.AppSecurityManager.canAuthenticate(getApplication())) {
-            _syncFeedback.value = "Set up a device screen lock or biometric and try again."
+            _actionError.value = ActionError(FeedbackAction.APP_LOCK, "Set up a device screen lock or biometric and try again.")
             return
         }
         preferences.isBiometricLockEnabled = enabled
         _isBiometricLockEnabled.value = enabled
-        _syncFeedback.value = if (enabled) "Biometric Lock enabled" else "Biometric Lock disabled"
+        _syncFeedback.value = if (enabled) "Vault Lock on" else "Vault Lock off"
     }
 
     fun setPrivacyShieldEnabled(enabled: Boolean) {
@@ -1036,36 +1274,37 @@ class ExpenseViewModel(
         _isGlobalSearch.value = enabled
     }
 
-    fun toggleVelocityAlerts(enabled: Boolean) {
+    fun toggleVelocityAlerts(enabled: Boolean, alertsAllowed: Boolean = true) {
         preferences.isVelocityAlertsEnabled = enabled
         _isVelocityAlertsEnabled.value = enabled
-        _syncFeedback.value = if (enabled) "Proactive spend velocity alerts enabled" else "Velocity alerts disabled"
+        _syncFeedback.value = if (enabled) alertFeedback(alertsAllowed, "Budget pace alerts enabled") else "Budget pace alerts disabled"
     }
 
-    fun toggleAnomalyAlerts(enabled: Boolean) {
+    fun toggleAnomalyAlerts(enabled: Boolean, alertsAllowed: Boolean = true) {
         preferences.isAnomalyAlertsEnabled = enabled
         _isAnomalyAlertsEnabled.value = enabled
-        _syncFeedback.value = if (enabled) "High-value spend anomaly alerts enabled" else "Anomaly alerts disabled"
+        _syncFeedback.value = if (enabled) alertFeedback(alertsAllowed, "Spike alerts enabled") else "Spike alerts disabled"
     }
 
-    fun toggleWeeklyDigest(enabled: Boolean) {
+    fun toggleWeeklyDigest(enabled: Boolean, alertsAllowed: Boolean = true) {
         preferences.isWeeklyDigestEnabled = enabled
         _isWeeklyDigestEnabled.value = enabled
         if (enabled) {
             com.example.service.WeeklySpendDigestWorker.schedule(getApplication())
-            _syncFeedback.value = "Sunday evening spend digest enabled"
+            _syncFeedback.value = alertFeedback(alertsAllowed, "Weekly digest enabled")
         } else {
             com.example.service.WeeklySpendDigestWorker.cancel(getApplication())
-            _syncFeedback.value = "Sunday evening spend digest disabled"
+            _syncFeedback.value = "Weekly digest disabled"
         }
     }
 
     fun toggleRecurring(expenseId: Long, isRecurring: Boolean) {
-        viewModelScope.launch {
+        launchLedgerEdit {
+            val expense = repository.getExpensesByIds(listOf(expenseId)).singleOrNull() ?: return@launchLedgerEdit
+            if (isRecurring && !expense.canStartRecurring(_currency.value)) return@launchLedgerEdit
             repository.updateIsRecurring(expenseId, isRecurring)
             if (isRecurring) {
-                val expense = allExpenses.value.find { it.id == expenseId }
-                expense?.let {
+                expense.let {
                     val m = it.merchantOrRecipient.trim()
                     if (_ignoredRecurringMerchants.value.any { ign -> ign.equals(m, ignoreCase = true) }) {
                         preferences.removeIgnoredRecurringMerchant(m)
@@ -1079,37 +1318,77 @@ class ExpenseViewModel(
     }
 
     fun toggleRecurringForMerchant(merchant: String, isRecurring: Boolean) {
-        viewModelScope.launch {
-            repository.updateIsRecurringForMerchant(merchant, isRecurring)
+        launchLedgerEdit(FeedbackAction.MERCHANT_RECURRING) {
+            if (repository.updateIsRecurringForMerchant(merchant, isRecurring) == 0) {
+                _actionError.value = ActionError(FeedbackAction.MERCHANT_RECURRING, "No eligible payments. Check the merchant’s transactions.")
+                return@launchLedgerEdit
+            }
             if (isRecurring) {
                 if (_ignoredRecurringMerchants.value.any { ign -> ign.equals(merchant.trim(), ignoreCase = true) }) {
                     preferences.removeIgnoredRecurringMerchant(merchant.trim())
                     _ignoredRecurringMerchants.value = preferences.getIgnoredRecurringMerchants()
                 }
             }
-            _syncFeedback.value = if (isRecurring) "Marked all '$merchant' recurring" else "Unmarked all '$merchant' recurring"
+            _syncFeedback.value = if (isRecurring) "Marked eligible '$merchant' payments recurring" else "Unmarked all '$merchant' recurring"
             LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
         }
     }
 
-    fun removeRecurringBill(bill: PredictedRecurringBill) {
-        viewModelScope.launch {
+    fun removeRecurringBill(bill: PredictedRecurringBill, selectedMonthKey: String) {
+        launchLedgerEdit {
             repository.stopRecurringBills(bill.historyIds.ifEmpty { listOf(bill.expenseId) })
-            _syncFeedback.value = "Stopped the recurring bill for '${bill.merchant}'"
+            _syncFeedback.value = if (selectedMonthKey < currentDefaultMonth.value) {
+                "Removed tracking for '${bill.displayName}' through ${ExpenseEntity.formatMonthDisplay(selectedMonthKey)}"
+            } else {
+                "Stopped the recurring bill for '${bill.displayName}'"
+            }
             LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
         }
     }
 
-    fun deleteMonthData(monthKey: String) {
+    private val _monthRemoval = MutableStateFlow<ExpenseRepository.MonthRemoval?>(null)
+    val monthRemoval = _monthRemoval.asStateFlow()
+
+    fun requestMonthRemoval(monthKey: String) {
+        viewModelScope.launch {
+            _monthRemoval.value = ledgerOperation(FeedbackAction.DELETE_MONTH,
+                "Couldn’t load this month. Select it and try again.") {
+                repository.previewMonthRemoval(monthKey)
+            }?.takeIf { it.rows.isNotEmpty() }
+        }
+    }
+
+    fun dismissMonthRemoval() {
+        _monthRemoval.value = null
+    }
+
+    fun deleteMonthData(preview: ExpenseRepository.MonthRemoval) {
+        if (!_monthRemoval.compareAndSet(preview, null)) return
+        val monthKey = preview.monthKey
+        clearActionError(FeedbackAction.DELETE_MONTH)
         viewModelScope.launch {
             try {
-                val count = repository.deleteExpensesForMonth(monthKey)
-                _syncFeedback.value = "Deleted $count transactions for ${ExpenseEntity.formatMonthDisplay(monthKey)}"
+                val count = ledgerOperation(FeedbackAction.DELETE_MONTH,
+                    "Couldn’t delete this month. Check Ledger and try again.") {
+                    repository.deleteExpenses(preview.rows.map { it.id }, expectedMonth = preview).size
+                } ?: return@launch
+                val deleted = getApplication<Application>().resources.getQuantityString(
+                    R.plurals.deleted_transactions, count, count
+                )
+                _syncFeedback.value = "$deleted for ${ExpenseEntity.formatMonthDisplay(monthKey)}"
                 if (_selectedMonthKey.value == monthKey) {
                     _selectedMonthKey.value = currentDefaultMonth.value
                 }
+            } catch (e: ExpenseRepository.MonthChanged) {
+                _monthRemoval.value = e.latest.takeIf { it.rows.isNotEmpty() }
+                _actionError.value = ActionError(FeedbackAction.DELETE_MONTH, "Transactions changed. Review the month again before deleting.")
+            } catch (e: ExpenseRepository.RefundPurchaseRequired) {
+                _actionError.value = ActionError(FeedbackAction.DELETE_MONTH,
+                    "Delete the refund dated ${com.example.util.Formatters.formatDate(e.refund.timestamp, "yMMMd")} separately. Tap Delete, choose its original purchase and confirm. Then retry this deletion.", e.refund)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: IllegalStateException) {
-                _syncFeedback.value = e.message ?: "Unable to delete transactions."
+                _actionError.value = ActionError(FeedbackAction.DELETE_MONTH, "Could not delete this month. Select it and try again.")
             }
         }
     }
@@ -1134,17 +1413,28 @@ class ExpenseViewModel(
         _isWeeklyDigestEnabled.value = preferences.isWeeklyDigestEnabled
     }
 
-    fun saveInstrumentRule(rule: InstrumentRuleEntity, onComplete: ((InstrumentRuleEntity) -> Unit)? = null) {
+    fun saveInstrumentRule(
+        rule: InstrumentRuleEntity, original: InstrumentRuleEntity, matches: List<InstrumentRuleEntity>,
+        onComplete: (String?) -> Unit
+    ) {
         viewModelScope.launch {
-            val saved = repository.saveAndClubInstrumentRule(rule)
+            val saved = try {
+                repository.saveAndClubInstrumentRule(rule, original, matches)
+            } catch (_: com.example.data.RuleChanged) {
+                onComplete("Instrument rules changed. Reopen Payment Instruments and review the latest rules.")
+                return@launch
+            } catch (_: android.database.sqlite.SQLiteException) {
+                onComplete("Couldn’t save the instrument. Try again.")
+                return@launch
+            }
             _syncFeedback.value = "Instrument '${saved.canonicalName}' saved"
-            onComplete?.invoke(saved)
+            onComplete(null)
             LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
         }
     }
 
     fun deleteInstrumentRule(id: Long) {
-        viewModelScope.launch {
+        launchLedgerEdit(FeedbackAction.EDIT_RULE) {
             repository.deleteInstrumentRule(id)
             _syncFeedback.value = "Instrument rule deleted"
             LiveExpenditureNotificationService.updateLiveExpenditure(getApplication())
@@ -1165,3 +1455,6 @@ class ExpenseViewModel(
         }
     }
 }
+
+internal fun activeCurrencyLimits(limits: Map<String, Double>) =
+    com.example.data.effectiveCategoryLimits(limits).filterKeys(ExpenseEntity.Companion::isSpendCategory).toSortedMap()

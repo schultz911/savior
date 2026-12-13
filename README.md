@@ -7,7 +7,7 @@ Local-first SMS expense tracker for Android.
 [![Platform](https://img.shields.io/badge/Platform-Android_7.0+_(API_24--36)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Room](https://img.shields.io/badge/Room_DB-v11_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
+[![Room](https://img.shields.io/badge/Room_DB-v15_(KSP)-4285F4?logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--GCM_+_Android_Keystore-success)](#security-and-cryptography)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Android CI & Guardrails](https://github.com/schultz911/savior/actions/workflows/ci.yml/badge.svg?branch=main)](#building-and-testing)
@@ -28,6 +28,19 @@ Savior stores your ledger on your device. Savior reads transactional SMS message
 
 Categorization runs in three tiers: optional OpenRouter classification with your own API key, then on-device AICore when available and local rules as fallback. OpenRouter receives eligible bank alerts in full, including the sender and any account details or payment references in the message.
 
+<!-- AUTO-GENERATED: working-tree -->
+### Current checkout
+
+This checkout declares version 3.1.6 (code 48) and uses [Room schema 15](app/schemas/com.example.data.AppDatabase/15.json). Check the tag and signer before installing a published APK.
+
+- Ledger and Analytics show future transactions but wait until their recorded time to count them. Converted spend is provisional when some values are pending. Spending is unavailable when all eligible values are pending.
+- The Live bar shows monthly spending. Safe daily spend reserves unpaid bills. Reconcile can link a payment from another account to one bill. Category alerts distinguish nearing, reaching and exceeding a limit. A conflicting category action opens rule review before replacement.
+- Review checks pasted SMS locally first. It returns locally recognized refunds before contacting OpenRouter. With a configured key, other eligible messages can go to OpenRouter in full. Exchange-rate requests use the currency pair and date independently of AI settings.
+- Save creates a local snapshot on this device. Use an encrypted Vault to move the ledger. Excel exports are unencrypted and include hidden transactions, account details and saved messages.
+
+See the [glossary](GLOSSARY.md), [data map](docs/CODEMAPS/data.md) and [recovery runbook](docs/RUNBOOK.md).
+<!-- END AUTO-GENERATED: working-tree -->
+
 ## Features
 
 ### Real-time SMS processing
@@ -44,9 +57,8 @@ Categorization runs in three tiers: optional OpenRouter classification with your
 
 ### Hybrid AI categorization
 
-- Tier 1 (local deterministic engine): classifies messages using compiled regexes, merchant memory, and custom user rules. Runs offline in under 1 ms.
-- Tier 2 (on-device AICore): uses hardware NPU models (`com.google.android.aicore` or `com.samsung.android.rubin.app`) on compatible Pixel and Samsung devices.
-- Tier 3 (cloud LLM via OpenRouter): opt-in first parser for eligible financial SMS using `anthropic/claude-haiku-5.5` (or a model you pick). Includes circuit breakers, rate-limit cooldowns, and saved merchant rules that take precedence on insertion.
+- Incoming alerts and inbox scans start with local eligibility checks. With an API key configured, Savior may send eligible messages and their sender to OpenRouter, even for known merchants.
+- If cloud parsing is unavailable, Savior tries enabled system inference when a compatible text service is available, then local parsing. Saved rules take precedence when the transaction is recorded.
 
 ### Instruments and liquidity
 
@@ -120,7 +132,7 @@ graph TD
 
     subgraph DataLayer ["3. STORAGE & SECURITY"]
         Rules --> Repo
-        Repo --> RoomDB[(Room SQLite DB v11)]
+        Repo --> RoomDB[(Room SQLite DB v15)]
         Repo --> Prefs[ExpensePreferences]
         RoomDB -. Keystore .- SnapSec[SnapshotSecretStore]
         RoomDB -. Backup/Restore .- Vault[AES-256-GCM Backup Vault]
@@ -146,13 +158,13 @@ Root screens in `MainActivity.kt` isolate high-frequency `allExpenses` updates f
 
 ## AI categorization
 
-| Tier | Engine | Latency | Network | Behavior |
-| :--- | :--- | :--- | :--- | :--- |
-| Tier 1 | Deterministic local engine | `< 1 ms` | None | Matches compiled regexes, custom merchant rules, and saved category memory. |
-| Tier 2 | On-device AICore | `~ 150 ms` | None | Runs NPU models (`com.google.android.aicore` or `com.samsung.android.rubin.app`) on supported hardware. |
-| Tier 3 | Cloud OpenRouter LLM | `~ 600 ms` | HTTPS | Sends the full text and sender of eligible bank SMS to `anthropic/claude-haiku-5.5` (or your chosen model) via OpenRouter. |
+| Path | Processing order | Data leaving the device |
+| --- | --- | --- |
+| Incoming and scanned SMS | Local checks, optional OpenRouter, optional system inference, then local parsing. Merchant rules apply during insertion. | OpenRouter can receive the full eligible message and sender, including references and account details. |
+| Pasted SMS | Review checks for sensitive content and invalid amounts before any configured cloud request. Without a key, Review parses locally. | OpenRouter may receive the pasted text when configured. |
+| Currency conversion | Exchange rates are looked up separately from classification. | The currency pair and date can be sent without an AI key. |
 
-Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during batch scans, enforce cooldown timers on rate limits, and cache resolved merchants in SQLite so future messages stay on Tier 1.
+A saved merchant rule affects the recorded result. It does not prevent a cloud request. Settings reports the last processing outcome separately from the configured service. A phone model alone cannot establish that system inference ran.
 
 ## Security and cryptography
 
@@ -162,7 +174,7 @@ Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during bat
 ├─────────────────────────────────────────────────────────────┤
 │   [ Biometric Lock Screen: Fingerprint / Face / PIN ]       │
 ├─────────────────────────────────────────────────────────────┤
-│   Room Database (v11)  │   Device Snapshot Secret            │
+│   Room Database (v15)  │   Device Snapshot Secret            │
 │   (SQLite on Flash)   │   (Android Keystore Hardware Key)   │
 ├───────────────────────┴─────────────────────────────────────┤
 │   Encrypted Vault Export:                                   │
@@ -182,10 +194,11 @@ Cloud requests stop on invalid API keys or repeated 4xx/5xx responses during bat
 ```text
 savior/
 ├── .github/workflows/ci.yml               # CI guardrails, unit tests, lint, Roborazzi, APKs
+├── .github/workflows/emulator.yml         # Shared API 24, 30, 33 and 36 checks
 ├── .github/workflows/release.yml          # Tag-triggered signed GitHub Release + SHA256SUMS
 ├── .githooks/pre-commit                   # Local Zero-Hex, Zero-Emoji, and link guardrails
 ├── app/
-│   ├── schemas/                           # Exported Room DB schemas (v11)
+│   ├── schemas/                           # Exported Room DB schemas (v15)
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── AndroidManifest.xml        # Permissions, services, receivers, queries
@@ -194,24 +207,31 @@ savior/
 │   │   │   │   ├── InternalNotificationRouterActivity.kt # Non-exported notification trampoline
 │   │   │   │   ├── SpendTrackerApplication.kt # App lifecycle and WorkManager setup
 │   │   │   │   ├── ai/                    # AICore, OpenRouter client/categorizer, session guard
-│   │   │   │   ├── data/                  # Room v11 DB, entities, DAOs, repository, prefs
-│   │   │   │   ├── engine/                # SpendLedger and RecurringDetectionEngine
-│   │   │   │   ├── receiver/              # BootReceiver, CategoryActionReceiver, SmsReceiver
+│   │   │   │   ├── data/                  # Room v15 DB, entities, DAOs, repository, exchange rates, deletion history, prefs
+│   │   │   │   ├── engine/                # SpendLedger, LedgerAnalyticsCalculator, RecurringDetectionEngine
+│   │   │   │   ├── receiver/              # Boot, category actions, SmsReceiver and IncomingSmsWorker
 │   │   │   │   ├── security/              # AppSecurityManager and SnapshotSecretStore
-│   │   │   │   ├── service/               # Alerts, HUD service, WorkManager workers
+│   │   │   │   ├── service/               # Alerts, Live bar and WorkManager workers
 │   │   │   │   ├── sms/                   # SmsParser, SmsReader, ParsedSms, sample data
 │   │   │   │   ├── ui/
 │   │   │   │   │   ├── ExpenseViewModel.kt
-│   │   │   │   │   ├── components/        # Cards, charts, analytics, settings & action sheets
+│   │   │   │   │   ├── LedgerProjection.kt   # Shared clock for future entries and refunds
+│   │   │   │   │   ├── components/        # LedgerEntries, TransactionSheets, charts and notification routing
+│   │   │   │   │   ├── models/            # MonthAnalytics and IntelligenceModels
 │   │   │   │   │   └── theme/             # Color.kt (Light/Dark LocalSavioColors), Type.kt, Theme.kt
 │   │   │   │   └── util/                  # Backup vaults, Excel export, Formatters, InputValidation, InstrumentResolver
 │   │   │   └── res/                       # Fonts (Host Grotesk), drawables, mipmaps, themes
 │   │   ├── test/                          # JVM, Robolectric, and Roborazzi tests
-│   │   └── androidTest/                   # Android and Compose instrumented tests
-│   └── build.gradle.kts                   # App module build config (v3.1.5 / versionCode 47)
+│   │   ├── androidTest/                   # Android and Compose instrumented tests
+│   │   ├── androidTestRelease/            # Optimized launch and Vault test
+│   │   └── optimizedSmoke/                # Test-only Vault probe and R8 rules
+│   ├── gradle.lockfile                    # Locked release runtime dependencies
+│   └── build.gradle.kts                   # App module build config (v3.1.6 / versionCode 48)
 ├── docs/
 │   ├── CODEMAPS/                          # Token-lean architecture, UI, data, dependency maps
 │   ├── adr/                               # Architecture Decision Records (0001-0003)
+│   ├── CONTRIBUTING.md                    # Setup and test commands
+│   ├── RUNBOOK.md                         # Signing, release and recovery
 │   └── OPTIMIZATION_LOG.md                # Archived optimization and sanitization log
 ├── gradle/libs.versions.toml              # Dependency version catalog
 ├── AGENTS.md                              # Repo navigation index and guardrails
@@ -247,6 +267,9 @@ cd savior
 | `KEYSTORE_PATH` | For a locally signed release | Absolute path to the release upload keystore. | `/absolute/path/to/my-upload-key.jks` |
 | `STORE_PASSWORD` | When `KEYSTORE_PATH` is set | Password for the release upload keystore. | `your-keystore-password` |
 | `KEY_PASSWORD` | When `KEYSTORE_PATH` is set | Password for the `upload` key alias. | `your-upload-key-password` |
+| `KEYSTORE_B64` | GitHub release workflow only | Base64 encoding of the upload keystore. The runner decodes it and sets `KEYSTORE_PATH`. | GitHub Actions secret |
+
+Gradle reads exported environment variables. It does not load `.env` automatically. Leave the signing variables unset for debug builds, unsigned releases and the optimized smoke test. If you set `KEYSTORE_PATH`, Gradle checks the file and requires both passwords during configuration. Keep signing material out of Git.
 <!-- END AUTO-GENERATED: env-vars -->
 
 To create a local signing configuration, copy the template, fill in the values, and export them from your shell before running Gradle.
@@ -263,11 +286,17 @@ OpenRouter API keys can be entered directly inside the app under Settings > AI C
 | Command | Purpose |
 | --- | --- |
 | `./gradlew testDebugUnitTest` | Run JVM and Robolectric tests in `app/src/test/`. |
-| `./gradlew verifyRoborazziDebug` | Compare Compose screenshot baselines. |
+| `./gradlew verifyRoborazziDebug` | Compare Compose screens with the images in `app/src/test/screenshots/`. |
 | `./gradlew lintDebug` | Run Android Lint. |
 | `./gradlew assembleDebug` | Build the debug APK in `app/build/outputs/apk/debug/`. |
 | `./gradlew assembleRelease` | Build the optimized release APK in `app/build/outputs/apk/release/`. Defaults to unsigned without signing configuration. |
-| `./gradlew connectedDebugAndroidTest` | Run instrumented tests in `app/src/androidTest/` on a device or emulator. |
+| `./gradlew connectedDebugAndroidTest` | Run the full debug suite on a disposable Android 16 emulator. Tests can clear app data. |
+| `./gradlew -PoptimizedSmoke=true connectedReleaseAndroidTest` | Unset `KEYSTORE_PATH` first. The debug-signed `.smoke` app launches and restores a synthetic Vault into a second in-memory Room database. Outputs go to `app/build/optimizedSmoke/`. |
+| `./gradlew testDebugUnitTest --tests com.example.InterfaceStateRegressionTest` | Check transaction labels, conversion coverage, percentages, refund notices and bill matching. |
+| `./gradlew assembleDebugAndroidTest` | Build the instrumentation APK without launching a device. |
+| `./gradlew testDebugUnitTest --tests com.example.SchemaMigrationTest` | Upgrade exported Room schemas 7 through 14 and check row preservation and query plans. |
+| `bash .github/check-emulator.sh` | With `adb` on your path, check that a disposable emulator has booted and its foreground window is stable. |
+| `bash .githooks/pre-commit` | Check Compose colors, notification symbols and local links in the four root documents listed in the hook. |
 <!-- END AUTO-GENERATED: commands -->
 
 On Windows PowerShell, replace `./gradlew` with `.\gradlew.bat`.
@@ -313,7 +342,6 @@ adb install -r app-release.apk
 | `READ_SMS` | Core | Imports historical transactions during first launch or manual sync. |
 | `POST_NOTIFICATIONS` | Alerts and HUD | Shows budget alerts, duplicate warnings, and the live expenditure HUD. |
 | `RECEIVE_BOOT_COMPLETED` | Background sync | Restores the live HUD and recurring bill checks after reboot. |
-| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Optional | Prevents OEM battery managers from stopping real-time alerts. |
 | `INTERNET` | Optional | Used for reference exchange rates and OpenRouter parsing when configured. |
 
 Savior does not request contacts, broad external storage, microphone, location, or broad package visibility queries.

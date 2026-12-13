@@ -1,17 +1,25 @@
 package com.example.ui.components
 
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.imePadding
@@ -25,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Category
 import com.example.sms.SmsParser
 import androidx.compose.material.icons.filled.Close
@@ -41,7 +50,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,11 +62,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
+import android.content.ClipData
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,7 +86,6 @@ import com.example.ui.theme.SavioBlacklistRed
 import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
-import com.example.ui.theme.SavioForestInk
 import com.example.ui.theme.SavioGoldNotes
 import com.example.ui.theme.SavioGoldNotesBg
 import com.example.ui.theme.SavioGoldNotesBorder
@@ -89,19 +99,17 @@ import com.example.ui.theme.SavioSpendRose
 import com.example.ui.theme.SavioSpendRoseBg
 import com.example.ui.theme.SavioSpendRoseBorder
 import com.example.ui.theme.savioOutlinedTextFieldColors
-import java.util.Date
 
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun TransactionDetailBottomSheet(
     expense: ExpenseEntity,
-    formattedAmount: String,
+    displayCurrency: String,
+    conversionPending: Boolean,
     formattedDate: String,
     isBlacklisted: Boolean,
-    categoryIcon: ImageVector,
     typeColor: Color,
-    typeBg: Color,
     onDismiss: () -> Unit,
     onChangeCategory: () -> Unit,
     onToggleBlacklist: () -> Unit,
@@ -115,16 +123,19 @@ internal fun TransactionDetailBottomSheet(
     onOpenRefundSettlementDialog: () -> Unit = {}
 ) {
     val repository = (LocalContext.current.applicationContext as? com.example.SpendTrackerApplication)?.repository
-    val renameScope = rememberCoroutineScope()
+    val review = rememberRuleReview()
+    val sheetScope = rememberCoroutineScope()
     var renamePreview by remember(expense.id) { mutableStateOf<Pair<String, Set<Long>>?>(null) }
     var editingRenameRule by remember(expense.id) { mutableStateOf(false) }
     var renameCategory by remember(expense.id) { mutableStateOf(expense.category) }
     var renameError by remember { mutableStateOf(false) }
     var savingRenameRule by remember { mutableStateOf(false) }
-    val clipboardManager = LocalClipboardManager.current
-    var copiedToClipboard by remember { mutableStateOf(false) }
     var showEditMerchantDialog by remember { mutableStateOf(false) }
     var editedMerchantName by remember(expense.merchantOrRecipient) { mutableStateOf(expense.merchantOrRecipient) }
+    ProtectNotificationDraft(
+        showEditMerchantDialog && (editedMerchantName != expense.merchantOrRecipient ||
+            editingRenameRule && renameCategory != expense.category)
+    )
     var isRecurringState by remember(expense.id, expense.isRecurring) { mutableStateOf(expense.isRecurring) }
     var isExcludedState by remember(expense.id, expense.isExcluded) { mutableStateOf(expense.isExcluded) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -162,11 +173,13 @@ internal fun TransactionDetailBottomSheet(
             .imePadding()
             .testTag("transaction_details_bottom_drawer")
     ) {
+        val detailsScroll = rememberScrollState()
         Column(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(detailsScroll)
         ) {
             // Alabaster Hero Header: Merchant + Date/Category + Prominent Amount + Close
             Row(
@@ -177,39 +190,35 @@ internal fun TransactionDetailBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = expense.merchantOrRecipient,
+                        modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 19.sp,
                             letterSpacing = (-0.3).sp,
                             textDecoration = if (isIgnored) TextDecoration.LineThrough else TextDecoration.None
                         ),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         color = if (isIgnored) SavioBlacklistMuted else SavioSlateDark
                     )
 
                     Spacer(modifier = Modifier.height(5.dp))
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = formattedDate,
+                            modifier = Modifier.align(Alignment.CenterVertically),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                             color = SavioSlateMuted,
                             maxLines = 1
-                        )
-                        Text(
-                            text = "·",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SavioSlateMuted
                         )
                         Surface(
                             shape = RoundedCornerShape(7.dp),
                             color = SavioEmeraldContainer,
                             border = androidx.compose.foundation.BorderStroke(1.dp, SavioEmeraldBorder),
                             modifier = Modifier
+                                .align(Alignment.CenterVertically)
                                 .clip(RoundedCornerShape(7.dp))
                                 .clickable { onChangeCategory() }
                         ) {
@@ -220,8 +229,6 @@ internal fun TransactionDetailBottomSheet(
                                     fontSize = 11.sp
                                 ),
                                 color = com.example.ui.theme.SavioAccentText,
-                                maxLines = 1,
-                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
@@ -229,7 +236,8 @@ internal fun TransactionDetailBottomSheet(
                             Surface(
                                 shape = RoundedCornerShape(7.dp),
                                 color = SavioBlacklistBg,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, SavioSpendRoseBorder)
+                                border = androidx.compose.foundation.BorderStroke(1.dp, SavioSpendRoseBorder),
+                                modifier = Modifier.align(Alignment.CenterVertically)
                             ) {
                                 Text(
                                     text = if (isExcludedState) "Excluded" else "Blacklisted",
@@ -248,18 +256,34 @@ internal fun TransactionDetailBottomSheet(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Text(
-                        text = formattedAmount,
+                    val original = expense.sourceCurrency ?: expense.currency
+                    AdaptiveAmount(
+                        label = "Transaction amount",
+                        amount = when {
+                            conversionPending -> expense.sourceAmount ?: expense.amount
+                            expense.isRefundOrReversal -> expense.amount
+                            else -> -expense.amount
+                        },
+                        currency = if (conversionPending) {
+                            com.example.data.ExchangeRates.code(original).ifBlank { original } + " "
+                        } else displayCurrency,
+                        showPositiveSign = !conversionPending && expense.isRefundOrReversal,
+                        chipBackground = GlassBackground,
                         style = MaterialTheme.typography.headlineMedium.copy(
+                            textDirection = TextDirection.Ltr,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 30.sp,
                             letterSpacing = (-0.6).sp,
                             fontFeatureSettings = "tnum",
                             textDecoration = if (isIgnored || expense.isFullyRefunded) TextDecoration.LineThrough else TextDecoration.None
                         ),
-                        color = if (isIgnored || expense.isFullyRefunded) SavioBlacklistMuted else typeColor
+                        ink = if (isIgnored || expense.isFullyRefunded) SavioBlacklistMuted else typeColor
                     )
-                    if (expense.refundedAmount > 0.0) {
+                    if (conversionPending) Text("Conversion pending", style = MaterialTheme.typography.bodySmall)
+                    if (conversionPending && !expense.isRefundOrReversal) {
+                        Text("Refund available after conversion.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (!conversionPending && expense.refundedAmount > 0.0) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (expense.isFullyRefunded) {
@@ -317,22 +341,23 @@ internal fun TransactionDetailBottomSheet(
                         .weight(1f)
                         .testTag("detail_action_category")
                 )
-                DetailQuickActionTile(
-                    icon = Icons.Default.EventRepeat,
-                    label = if (isRecurringState) "Recurring" else "Bill",
+                if (onToggleRecurring != null) DetailQuickActionTile(
+                    icon = if (isRecurringState) Icons.Default.Check else Icons.Default.EventRepeat,
+                    label = "Recurring",
                     isActive = isRecurringState,
+                    isToggle = true,
                     onClick = {
                         isRecurringState = !isRecurringState
-                        onToggleRecurring?.invoke()
+                        onToggleRecurring()
                     },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("detail_action_recurring")
                 )
-                if (!expense.isRefundOrReversal && expense.amount > 0.0) {
+                if (!conversionPending && !expense.isRefundOrReversal && expense.amount > 0.0) {
                     DetailQuickActionTile(
                         icon = Icons.AutoMirrored.Filled.CallSplit,
-                        label = if (expense.refundedAmount > 0.0) "Settled" else "Refund",
+                        label = if (expense.refundedAmount > 0.0) "Edit refund" else "Refund",
                         isActive = expense.refundedAmount > 0.0,
                         onClick = onOpenRefundSettlementDialog,
                         modifier = Modifier
@@ -379,9 +404,11 @@ internal fun TransactionDetailBottomSheet(
                                 ),
                                 color = SavioSlateMuted
                             )
+                            Spacer(Modifier.width(8.dp))
                             Row(
+                                modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.End)
                             ) {
                                 Text(
                                     text = expense.accountInfo.ifBlank { "Unidentified" },
@@ -390,8 +417,8 @@ internal fun TransactionDetailBottomSheet(
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = SavioSlateDark,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 if (isInstrumentUnregistered && onRegisterInstrument != null) {
                                     Surface(
@@ -399,8 +426,9 @@ internal fun TransactionDetailBottomSheet(
                                         color = SavioGoldNotesBg,
                                         border = androidx.compose.foundation.BorderStroke(1.dp, SavioGoldNotesBorder),
                                         modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .clip(RoundedCornerShape(7.dp))
-                                            .clickable { onRegisterInstrument() }
+                                            .clickable(role = Role.Button) { onRegisterInstrument() }
                                             .testTag("detail_register_instrument")
                                     ) {
                                         Text(
@@ -452,7 +480,7 @@ internal fun TransactionDetailBottomSheet(
                                             editedMerchantName = expense.merchantOrRecipient
                                             showEditMerchantDialog = true
                                         }
-                                        .testTag("detail_rename_merchant")
+                                        .testTag("detail_rename_merchant").minimumInteractiveComponentSize()
                                 ) {
                                     Text(
                                         text = "Rename",
@@ -476,7 +504,7 @@ internal fun TransactionDetailBottomSheet(
                                                 editedMerchantName = targetName
                                                 onEditMerchant(expense.id, targetName)
                                             }
-                                            .testTag("detail_undo_merchant")
+                                            .testTag("detail_undo_merchant").minimumInteractiveComponentSize()
                                     ) {
                                         Text(
                                             text = "Undo",
@@ -504,12 +532,19 @@ internal fun TransactionDetailBottomSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .testTag("detail_exclude_switch")
+                                .toggleable(isExcludedState, role = Role.Switch) {
+                                    isExcludedState = it
+                                    onToggleExclude()
+                                }
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Exclude from spend",
+                                text = if (expense.isCreditCardBill || expense.isSelfTransfer)
+                                    "Manual exclusion\nTurn off to clear this mark." else "Exclude from spend",
+                                modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -518,201 +553,100 @@ internal fun TransactionDetailBottomSheet(
                             )
                             Switch(
                                 checked = isExcludedState,
-                                onCheckedChange = {
-                                    isExcludedState = it
-                                    onToggleExclude()
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = GlassCardBg,
-                                    checkedTrackColor = SavioSpendRose,
-                                    uncheckedThumbColor = GlassCardBg,
-                                    uncheckedTrackColor = GlassCardBorder,
-                                    uncheckedBorderColor = GlassCardBorder
-                                ),
-                                modifier = Modifier
-                                    .semantics { contentDescription = "Exclude from spend" }
-                                    .testTag("detail_exclude_switch")
+                                onCheckedChange = null,
+                                colors = savioSwitchColors(checkedTrack = SavioSpendRose, darkCheckedTrack = SavioSpendRose),
+                                modifier = Modifier.height(48.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Always-Visible Original SMS Monospace Quote
             if (expense.rawBody.isNotBlank()) {
                 Spacer(modifier = Modifier.height(14.dp))
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = GlassSurfaceTranslucent,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            val originLabel = buildString {
-                                append("SMS")
-                                if (expense.sender.isNotBlank()) {
-                                    append(" · ")
-                                    append(expense.sender)
-                                }
-                                append(" · #")
-                                append(expense.id)
-                            }
-                            Text(
-                                text = originLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                ),
-                                color = SavioSlateMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(7.dp),
-                                color = GlassCardBg,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .clickable {
-                                        clipboardManager.setText(AnnotatedString(expense.rawBody))
-                                        copiedToClipboard = true
-                                    }
-                            ) {
-                                Text(
-                                    text = if (copiedToClipboard) "Copied" else "Copy",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = com.example.ui.theme.SavioAccentText,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(7.dp))
-
-                        Text(
-                            text = expense.rawBody,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.5.sp,
-                                lineHeight = 17.sp
-                            ),
-                            color = SavioSlateBody
-                        )
-                    }
-                }
+                TransactionSource(expense)
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Quiet Danger Footer with 2-Step Inline Delete Confirmation
-            if (confirmDelete) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onToggleBlacklist,
+                    modifier = Modifier
+                        .weight(1.35f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (isBlacklisted) SavioEmeraldBorder else GlassCardBorder
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (isBlacklisted) SavioEmeraldContainer else GlassCardBg
+                    )
                 ) {
-                    OutlinedButton(
-                        onClick = { confirmDelete = false },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder)
-                    ) {
-                        Text(
-                            text = "Cancel",
-                            color = SavioSlateBody,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            confirmDelete = false
-                            onDelete()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("detail_confirm_delete_button"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SavioSpendRose,
-                            contentColor = SavioForestInk
-                        )
-                    ) {
-                        Text(
-                            text = "Confirm Delete",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                    }
+                    Text(
+                        text = if (isBlacklisted) "Unblacklist merchant" else "Blacklist merchant",
+                        color = if (isBlacklisted) com.example.ui.theme.SavioAccentText else SavioSlateBody,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        maxLines = 1
+                    )
                 }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onToggleBlacklist,
-                        modifier = Modifier
-                            .weight(1.35f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (isBlacklisted) SavioEmeraldBorder else GlassCardBorder
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (isBlacklisted) SavioEmeraldContainer else GlassCardBg
-                        )
-                    ) {
-                        Text(
-                            text = if (isBlacklisted) "Unblacklist Merchant" else "Blacklist Merchant",
-                            color = if (isBlacklisted) com.example.ui.theme.SavioAccentText else SavioSlateBody,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp,
-                            maxLines = 1
-                        )
-                    }
 
-                    OutlinedButton(
-                        onClick = { confirmDelete = true },
-                        modifier = Modifier
-                            .weight(0.85f)
-                            .height(48.dp)
-                            .testTag("detail_delete_button"),
-                        shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, SavioSpendRoseBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = SavioSpendRoseBg
-                        )
-                    ) {
-                        Text(
-                            text = "Delete",
-                            color = SavioSpendRose,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp
-                        )
-                    }
+                OutlinedButton(
+                    onClick = { confirmDelete = true },
+                    modifier = Modifier
+                        .weight(0.85f)
+                        .height(48.dp)
+                        .testTag("detail_delete_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, SavioSpendRoseBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = SavioSpendRoseBg
+                    )
+                ) {
+                    Text(
+                        text = "Delete",
+                        color = SavioSpendRose,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
         }
 
+        if (detailsScroll.canScrollForward) {
+            Text(
+                "Scroll for more",
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = SavioSlateMuted
+            )
+        }
+
+        if (confirmDelete) {
+            SavioDeleteConfirmation(
+                title = "Delete transaction?",
+                deletingIds = setOf(expense.id),
+                message = "Remove this transaction from your ledger.",
+                details = { DeletePurchasePreview(expense, formattedDate, formatTransactionAmount(expense, displayCurrency)) },
+                confirmLabel = "Delete transaction",
+                onDismiss = { confirmDelete = false },
+                onConfirm = {
+                    confirmDelete = false
+                    onDelete()
+                }
+            )
+        }
+
         if (showEditMerchantDialog) {
+            var missingMerchantName by remember { mutableStateOf(false) }
+            val merchantNameCorrection = "Enter a merchant name."
             LaunchedEffect(expense.id) {
                 editingRenameRule = false
                 renameCategory = expense.category
@@ -729,77 +663,104 @@ internal fun TransactionDetailBottomSheet(
                     )
                 },
                 text = {
-                    Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                        Text(
-                            text = if (editingRenameRule) {
-                                val preview = renamePreview
-                                if (preview == null) "This transaction has no reliable match for a rule."
-                                else "Match: ${com.example.data.MerchantRenameRule.label(preview.first)}. Apply the name and category to ${preview.second.size} existing transactions and future matches."
-                            } else "This changes the name on this transaction.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SavioSlateMuted
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        OutlinedTextField(
-                            value = editedMerchantName,
-                            onValueChange = { editedMerchantName = it },
-                            label = { Text("Merchant Name") },
-                            placeholder = { Text("e.g. Swiggy") },
-                            singleLine = true,
-                            shape = SavioInputShape,
-                            colors = savioOutlinedTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (editingRenameRule) {
-                            Spacer(Modifier.height(12.dp))
-                            Text("Category", style = MaterialTheme.typography.labelLarge, color = SavioSlateDark)
-                            Spacer(Modifier.height(6.dp))
-                            CategoryPills(
-                                categories = (listOf(expense.category) +
-                                    com.example.ai.OpenRouterCategorizer.KNOWN_CATEGORIES)
-                                    .filter(String::isNotBlank)
-                                    .distinctBy { it.lowercase() },
-                                selected = renameCategory,
-                                enabled = !savingRenameRule,
-                                onSelect = { renameCategory = it }
+                    val renameScroll = rememberScrollState()
+                    Column {
+                        Column(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(renameScroll)) {
+                            Text(
+                                text = if (editingRenameRule) {
+                                    val preview = renamePreview
+                                    if (preview == null) "This transaction has no reliable match for a rule."
+                                    else androidx.compose.ui.res.pluralStringResource(
+                                        com.example.R.plurals.rename_matches,
+                                        preview.second.size,
+                                        com.example.data.MerchantRenameRule.describe(preview.first),
+                                        preview.second.size
+                                    )
+                                } else "This changes the name on this transaction.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SavioSlateMuted
                             )
-                            if (renameError) Text("The rule could not be saved. Review the updated matches and try again.")
-                            TextButton(onClick = { editingRenameRule = false }) { Text("This transaction only") }
-                        } else if (renamePreview != null) {
-                            TextButton(onClick = { editingRenameRule = true }) { Text("Set a matching rule") }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            OutlinedTextField(
+                                value = editedMerchantName,
+                                onValueChange = {
+                                    editedMerchantName = it
+                                    if (it.isNotBlank()) missingMerchantName = false
+                                },
+                                isError = missingMerchantName,
+                                supportingText = {
+                                    Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                                        if (missingMerchantName) Text(merchantNameCorrection, color = SavioSpendRose)
+                                    }
+                                },
+                                label = { Text("Merchant name") },
+                                placeholder = { Text("e.g. Swiggy") },
+                                singleLine = true,
+                                shape = SavioInputShape,
+                                colors = savioOutlinedTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth().semantics {
+                                    if (missingMerchantName) error(merchantNameCorrection)
+                                }
+                            )
+                            if (editingRenameRule) {
+                                Spacer(Modifier.height(12.dp))
+                                Text("Category", style = MaterialTheme.typography.labelLarge, color = SavioSlateDark)
+                                Spacer(Modifier.height(6.dp))
+                                CategoryPills(
+                                    categories = (listOf(expense.category) +
+                                        com.example.ai.OpenRouterCategorizer.KNOWN_CATEGORIES)
+                                        .filter(String::isNotBlank)
+                                        .distinctBy { it.lowercase() },
+                                    selected = renameCategory,
+                                    enabled = !savingRenameRule,
+                                    onSelect = { renameCategory = it }
+                                )
+                                if (renameError) Text("The rule could not be saved. Review the updated matches and try again.")
+                            } else if (renamePreview != null) {
+                                TextButton(onClick = { editingRenameRule = true }) { Text("Set a matching rule") }
+                            }
+                        }
+                        if (renameScroll.canScrollForward) Text("Scroll for more", style = MaterialTheme.typography.labelSmall)
+                        if (editingRenameRule) {
+                            TextButton(enabled = !savingRenameRule, onClick = { editingRenameRule = false }) { Text("This transaction only") }
                         }
                     }
                 },
                 confirmButton = {
                     Button(
-                        enabled = !savingRenameRule && editedMerchantName.isNotBlank() &&
-                            (!editingRenameRule || renamePreview != null),
+                        enabled = !savingRenameRule && (!editingRenameRule || renamePreview != null),
                         onClick = {
+                            val alias = editedMerchantName.trim()
+                            if (alias.isEmpty()) {
+                                missingMerchantName = true
+                                return@Button
+                            }
                             if (editingRenameRule) {
                                 val preview = renamePreview ?: return@Button
-                                val alias = editedMerchantName.trim()
                                 val category = renameCategory
-                                savingRenameRule = true
-                                renameScope.launch {
-                                    try {
-                                        if (repository?.applyMerchantRename(expense.id, alias, category, preview) == true) {
-                                            showEditMerchantDialog = false
-                                        } else {
-                                            renamePreview = repository?.previewMerchantRename(expense.id)
+                                review.merchant(preview.first, category, alias) { reviewed ->
+                                    savingRenameRule = true
+                                    sheetScope.launch {
+                                        try {
+                                            if (repository?.applyMerchantRename(expense.id, alias, category, preview, reviewed) == true) {
+                                                showEditMerchantDialog = false
+                                            } else {
+                                                renamePreview = repository?.previewMerchantRename(expense.id)
+                                                renameError = true
+                                            }
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
                                             renameError = true
+                                        } finally {
+                                            savingRenameRule = false
                                         }
-                                    } catch (e: kotlinx.coroutines.CancellationException) {
-                                        throw e
-                                    } catch (_: Exception) {
-                                        renameError = true
-                                    } finally {
-                                        savingRenameRule = false
                                     }
                                 }
-                            } else if (editedMerchantName.isNotBlank()) {
+                            } else {
                                 onEditMerchant?.invoke(
                                     expense.id,
-                                    editedMerchantName.trim()
+                                    alias
                                 )
                                 showEditMerchantDialog = false
                             }
@@ -810,7 +771,7 @@ internal fun TransactionDetailBottomSheet(
                         ),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text(if (editingRenameRule) "Save & Apply Rule" else "Save")
+                        Text(if (editingRenameRule) "Save & apply rule" else "Save")
                     }
                 },
                 dismissButton = {
@@ -819,9 +780,10 @@ internal fun TransactionDetailBottomSheet(
                             TextButton(
                                 onClick = {
                                     editedMerchantName = originalParsedMerchant!!
+                                    missingMerchantName = false
                                 }
                             ) {
-                                Text("Reset to Original", color = com.example.ui.theme.SavioAccentText)
+                                Text("Reset to original", color = com.example.ui.theme.SavioAccentText)
                             }
                         }
                         TextButton(onClick = { showEditMerchantDialog = false }) {
@@ -842,7 +804,8 @@ private fun DetailQuickActionTile(
     label: String,
     isActive: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isToggle: Boolean = false
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -853,7 +816,10 @@ private fun DetailQuickActionTile(
         ),
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .then(
+                if (isToggle) Modifier.toggleable(isActive, role = Role.Switch) { onClick() }
+                else Modifier.clickable(onClick = onClick)
+            )
     ) {
         Column(
             modifier = Modifier
@@ -882,3 +848,82 @@ private fun DetailQuickActionTile(
     }
 }
 
+@Composable
+private fun TransactionSource(expense: ExpenseEntity) {
+    val clipboard = LocalClipboard.current
+    val sheetScope = rememberCoroutineScope()
+    var copiedToClipboard by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = GlassSurfaceTranslucent,
+        border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val originLabel = buildString {
+                    val generated = expense.sender == "Manual" && expense.rawBody.startsWith("Manual Entry:")
+                    append(if (generated) "Entry summary" else "SMS")
+                    if (!generated && expense.sender.isNotBlank()) {
+                        append(" · ")
+                        append(expense.sender)
+                    }
+                    append(" · #")
+                    append(expense.id)
+                }
+                Text(
+                    text = originLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    ),
+                    color = SavioSlateMuted,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = GlassCardBg,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable {
+                            sheetScope.launch {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("SMS", expense.rawBody)))
+                                copiedToClipboard = true
+                            }
+                        }
+                ) {
+                    Text(
+                        text = if (copiedToClipboard) "Copied" else "Copy",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = com.example.ui.theme.SavioAccentText,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(7.dp))
+
+            Text(
+                text = expense.rawBody,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
+                    textDirection = TextDirection.Content
+                ),
+                color = SavioSlateBody
+            )
+        }
+    }
+}

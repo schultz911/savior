@@ -4,16 +4,42 @@ import com.example.data.ExpenseEntity
 import com.example.ui.SafeSpendPacing
 import com.example.ui.models.DailyBurnDownData
 import com.example.ui.models.DaySpendPoint
-import com.example.ui.models.MonthAnalytics
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Locale
+
+// Preserve the recorded month when travel shifts a transaction across midnight.
+internal fun Calendar.recordedDay(timestamp: Long, monthKey: String): Int {
+    timeInMillis = timestamp
+    val day = get(Calendar.DAY_OF_MONTH)
+    if (monthKey.length != 7) return day
+    val year = monthKey.take(4).toIntOrNull() ?: return day
+    val month = monthKey.takeLast(2).toIntOrNull() ?: return day
+    val localMonth = get(Calendar.YEAR) * 12 + get(Calendar.MONTH)
+    return when (year * 12 + month - 1) {
+        localMonth + 1 -> 1
+        localMonth - 1 -> {
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, -1)
+            getActualMaximum(Calendar.DAY_OF_MONTH)
+        }
+        else -> day
+    }
+}
 
 /**
  * Pure analytics and budget-pacing computations extracted from ExpenseViewModel
- * so month-boundary math, burn-down curves, and 12-month history are independently testable.
+ * so month-boundary math and burn-down curves are independently testable.
  */
 object LedgerAnalyticsCalculator {
+
+    data class Allowance(val daily: Double, val remaining: Double, val reserved: Double)
+
+    fun safeDailyAllowance(
+        budget: Double, spent: Double, bills: List<PredictedRecurringBill>, daysRemaining: Int
+    ): Allowance {
+        val reserved = bills.filterNot { it.isPaidThisMonth }.sumOf { it.expectedAmount }
+        val remaining = com.example.util.Formatters.currencyDifference(budget, spent + reserved).coerceAtLeast(0.0)
+        return Allowance(if (budget > 0) remaining / daysRemaining.coerceAtLeast(1) else 0.0, remaining, reserved)
+    }
 
     fun computeSafeSpendPacing(
         expenses: List<ExpenseEntity>,
@@ -44,9 +70,7 @@ object LedgerAnalyticsCalculator {
             normalizedBlacklist
         )
 
-        val upcomingRecurring = recurring.filter { !it.isPaidThisMonth }.sumOf { it.expectedAmount }
-        val remainingDiscretionary = (budget - currentSpent - upcomingRecurring).coerceAtLeast(0.0)
-        val safeDaily = if (budget > 0) remainingDiscretionary / daysRemaining else 0.0
+        val (safeDaily, remainingDiscretionary, upcomingRecurring) = safeDailyAllowance(budget, currentSpent, recurring, daysRemaining)
 
         val status = SpendLedger.classifyBudgetPacing(
             totalSpend = currentSpent,
@@ -74,7 +98,8 @@ object LedgerAnalyticsCalculator {
         blacklisted: Set<String>,
         monthKey: String,
         currentMonthKey: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        recurring: List<PredictedRecurringBill> = emptyList()
     ): DailyBurnDownData {
         val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
         val isCurrentMonth = monthKey == currentMonthKey
@@ -87,8 +112,7 @@ object LedgerAnalyticsCalculator {
             if (exp.isExcluded || exp.isSelfTransfer || exp.isCreditCardBill ||
                 SpendLedger.isBlacklisted(exp.merchantOrRecipient, normalizedBlacklist)
             ) continue
-            expCal.timeInMillis = exp.timestamp
-            val day = expCal.get(Calendar.DAY_OF_MONTH)
+            val day = expCal.recordedDay(exp.timestamp, monthKey)
             daySpendMap[day] = (daySpendMap[day] ?: 0.0) + exp.effectiveSpendAmount
         }
 
@@ -112,7 +136,9 @@ object LedgerAnalyticsCalculator {
         val clampedCumulative = runningCumulative.coerceAtLeast(0.0)
         val burnRate = if (currentDay > 0) clampedCumulative / currentDay else 0.0
         val projected = burnRate * daysInMonth
-        val overPaced = budget > 0 && clampedCumulative > (targetDailySlope * currentDay)
+        val spent = SpendLedger.summarizeNetSpend(expenses, normalizedBlacklist)
+        val allowance = safeDailyAllowance(budget, spent, recurring, daysInMonth - currentDay + 1)
+        val status = SpendLedger.classifyBudgetPacing(spent, budget, allowance.daily, currentDay, daysInMonth)
 
         return DailyBurnDownData(
             points = points,
@@ -121,69 +147,10 @@ object LedgerAnalyticsCalculator {
             currentCumulativeSpend = clampedCumulative,
             monthlyBudget = budget,
             projectedMonthEndSpend = projected,
-            isOverPaced = overPaced,
-            currentBurnRatePerDay = burnRate
+            pacingStatus = status,
+            currentBurnRatePerDay = burnRate,
+            monthKey = monthKey
         )
-    }
-
-    fun computeLast12MonthsAnalytics(
-        expenses: List<ExpenseEntity>,
-        salary: Double,
-        blacklisted: Set<String>,
-        nowMillis: Long = System.currentTimeMillis()
-    ): List<MonthAnalytics> {
-        val calendar = Calendar.getInstance().apply { timeInMillis = nowMillis }
-        val sdfKey = SimpleDateFormat("yyyy-MM", Locale.US)
-        val sdfFull = SimpleDateFormat("MMM yyyy", Locale.US)
-        val sdfShort = SimpleDateFormat("MMM", Locale.US)
-
-        val spendByMonth = mutableMapOf<String, Double>()
-        val hasDataMonthKeys = mutableSetOf<String>()
-        val normalizedBlacklist = SpendLedger.normalizeBlacklist(blacklisted)
-
-        for (exp in expenses) {
-            hasDataMonthKeys.add(exp.monthKey)
-            if (exp.isExcluded || exp.isSelfTransfer || exp.isCreditCardBill ||
-                SpendLedger.isBlacklisted(exp.merchantOrRecipient, normalizedBlacklist)
-            ) continue
-            spendByMonth[exp.monthKey] = (spendByMonth[exp.monthKey] ?: 0.0) + exp.effectiveSpendAmount
-        }
-
-        val months = mutableListOf<MonthAnalytics>()
-        val loopCal = Calendar.getInstance()
-        for (i in 11 downTo 0) {
-            loopCal.time = calendar.time
-            loopCal.add(Calendar.MONTH, -i)
-            val monthKey = sdfKey.format(loopCal.time)
-            val fullLabel = sdfFull.format(loopCal.time)
-            val shortLabel = sdfShort.format(loopCal.time)
-            val year = loopCal.get(Calendar.YEAR)
-            val monthNum = loopCal.get(Calendar.MONTH) + 1
-
-            val totalSpent = (spendByMonth[monthKey] ?: 0.0).coerceAtLeast(0.0)
-            val savedAmount = salary - totalSpent
-            val isOverspent = totalSpent > salary
-            val rate = if (salary > 0) (savedAmount / salary) * 100.0 else 0.0
-
-            months.add(
-                MonthAnalytics(
-                    monthKey = monthKey,
-                    monthLabel = fullLabel,
-                    shortLabel = shortLabel,
-                    year = year,
-                    monthNumber = monthNum,
-                    totalSpent = totalSpent,
-                    salary = salary,
-                    savedAmount = savedAmount,
-                    isOverspent = isOverspent,
-                    savingsRate = rate
-                )
-            )
-        }
-        val monthsWithData = months.filter { m ->
-            m.totalSpent > 0.0 || hasDataMonthKeys.contains(m.monthKey)
-        }
-        return if (monthsWithData.isNotEmpty()) monthsWithData else months.takeLast(1)
     }
 
     private fun resolveMonthDays(

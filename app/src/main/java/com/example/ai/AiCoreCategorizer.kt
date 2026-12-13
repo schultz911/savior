@@ -1,7 +1,6 @@
 package com.example.ai
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.annotation.VisibleForTesting
@@ -11,23 +10,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
 
-/**
- * On-Device Android AICore / Gemini Nano Categorizer (Tier 2 Intelligence).
- * Leverages on-device Gemini Nano via the Android AICore system service (API 34+)
- * without sending financial SMS data over the network and requiring zero external API keys.
- * 
- * If AICore is not present (e.g. non-flagship devices or devices < Android 14),
- * it seamlessly and gracefully yields to Tier 3 (SmsParser.kt).
- */
+/** Optional system inference. A model name or an installed package cannot establish capability. */
 object AiCoreCategorizer {
     private const val TAG = "AiCoreCategorizer"
-    const val AICORE_PACKAGE_NAME = "com.google.android.aicore"
-    val AICORE_CANDIDATE_PACKAGES = listOf(
-        "com.google.android.aicore",
-        "com.google.android.apps.aicore",
-        "com.samsung.android.rubin.app",
-        "com.samsung.android.aicore"
-    )
 
     private val _lastUsedSystemInference = kotlinx.coroutines.flow.MutableStateFlow(false)
     val lastUsedSystemInference: kotlinx.coroutines.flow.StateFlow<Boolean> = _lastUsedSystemInference
@@ -49,64 +34,39 @@ object AiCoreCategorizer {
     fun isSupportedDevice(context: Context): Boolean {
         testAvailabilityOverride?.let { return it }
 
-        // Hardware / OS version gate: AICore is natively integrated on Android 14+ (API 34+)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            return false
-        }
+        return systemInference(context) != null
+    }
 
-        // Check for AICore system packages across Google Pixel, Samsung Galaxy, and other OEMs
-        val pm = context.packageManager
-        for (pkg in AICORE_CANDIDATE_PACKAGES) {
+    private fun systemInference(context: Context): ((String) -> String?)? {
+        if (Build.VERSION.SDK_INT < 34) return null
+        return try {
+            inferenceAdapter(context.getSystemService("aicore") ?: return null)
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    // Accept only a public synchronous text API. Never stringify asynchronous handles as results.
+    internal fun inferenceAdapter(service: Any): ((String) -> String?)? {
+        val method = service.javaClass.methods.filter {
+            it.name in listOf("infer", "generate") && it.returnType == String::class.java &&
+                it.parameterTypes.contentEquals(arrayOf(String::class.java)) &&
+                java.lang.reflect.Modifier.isPublic(it.declaringClass.modifiers) &&
+                !java.lang.reflect.Modifier.isStatic(it.modifiers)
+        }.minByOrNull { it.name } ?: return null
+        return { prompt ->
             try {
-                val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0L))
-                } else {
-                    @Suppress("DEPRECATION")
-                    pm.getPackageInfo(pkg, 0)
-                }
-                if (packageInfo != null) {
-                    return true
-                }
-            } catch (_: PackageManager.NameNotFoundException) {
-                // Try next candidate package
-            } catch (e: Exception) {
-                Log.d(TAG, "Check for $pkg failed: ${e.message}")
+                (method.invoke(service, prompt) as? String)?.takeIf { it.isNotBlank() }
+            } catch (e: java.lang.reflect.InvocationTargetException) {
+                val cause = e.cause
+                if (cause is kotlinx.coroutines.CancellationException || cause is Error) throw cause
+                null
+            } catch (_: IllegalAccessException) {
+                null
             }
         }
-
-        // Hardware heuristics for known flagship devices shipping with on-device NPU AI Core
-        if (isAiCoreHardwareDevice()) {
-            return true
-        }
-
-        return false
     }
 
-    /**
-     * Checks if the device hardware is known to ship with built-in On-Device AI / Gemini Nano.
-     */
-    fun isAiCoreHardwareDevice(): Boolean {
-        val manufacturer = Build.MANUFACTURER.lowercase(Locale.US)
-        val model = Build.MODEL.lowercase(Locale.US)
-        val hardware = Build.HARDWARE.lowercase(Locale.US)
-
-        // Google Pixel with Tensor G3 or Tensor G4 (Pixel 8, 8 Pro, 8a, 9, 9 Pro, 9 Pro XL, 9 Pro Fold)
-        val isPixelAi = manufacturer.contains("google") &&
-            (model.contains("pixel 8") || model.contains("pixel 9") || model.contains("fold") ||
-             hardware.contains("zuma") || hardware.contains("ripcurrent"))
-
-        // Samsung Galaxy S24 / S25 / Z Fold 6 / Z Flip 6 family with Galaxy AI / Gemini Nano
-        val isSamsungAi = manufacturer.contains("samsung") &&
-            (model.contains("s24") || model.contains("s25") || model.contains("sm-s92") ||
-             model.contains("sm-s93") || model.contains("sm-f95") || model.contains("sm-f74"))
-
-        return isPixelAi || isSamsungAi
-    }
-
-    /**
-     * Parses and validates an incoming SMS using on-device Gemini Nano.
-     * Extracts classification, type, amount, currency, merchant, account, and category.
-     */
     suspend fun parseSmsTransaction(
         context: Context,
         rawText: String,
@@ -134,12 +94,14 @@ object AiCoreCategorizer {
             val jsonStr = rawOutput.substring(startIdx, endIdx + 1)
             val json = JSONObject(jsonStr)
 
-            val classification = json.optString("classification", "OTHER").trim().uppercase(Locale.US)
+            val classification = json.optString("classification", "").trim().uppercase(Locale.US)
             val isRefund = classification == "REFUND" || classification == "REVERSAL"
             val isExpense = when (classification) {
                 "MERCHANT", "SPEND", "DEBIT", "PURCHASE", "P2P", "TRANSFER", "SELF", "CREDIT_CARD" -> true
                 else -> false
             }
+
+            if (!isExpense && !isRefund && classification !in nonTransactionLabels) return@withContext null
 
             val type = when (classification) {
                 "MERCHANT", "SPEND", "DEBIT", "PURCHASE" -> ExpenseType.MERCHANT
@@ -149,21 +111,12 @@ object AiCoreCategorizer {
                 else -> ExpenseType.MERCHANT
             }
 
-            val rawAmount = json.opt("amount")
-            val amount = when (rawAmount) {
-                is Number -> rawAmount.toDouble().takeIf { it.isFinite() } ?: 0.0
-                is String -> rawAmount.replace(",", "").replace("₹", "").replace("$", "")
-                    .replace("€", "").replace("£", "")
-                    .replace(Regex("(?i)\\b(?:rs\\.?|inr|usd|eur|gbp|cad|aud)\\b"), "")
-                    .trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
-                else -> 0.0
-            }
-            _lastUsedSystemInference.value = usedSystem
-
+            val amount = parsedAiAmount(json.opt("amount"))
             if ((isExpense || isRefund) && amount <= 0.0) {
                 return@withContext null
             }
 
+            _lastUsedSystemInference.value = usedSystem
             if (isRefund && amount > 0.0) {
                 val rawCurrency = json.optString("currency", "₹").ifBlank { "₹" }
                 val currency = if (rawCurrency.equals("INR", ignoreCase = true)) "₹" else rawCurrency
@@ -248,8 +201,10 @@ object AiCoreCategorizer {
                 isAiClassified = usedSystem,
                 rawText = cleanText
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "AICore SMS parse failed, falling back to local parser: ${e.message}", e)
+            Log.e(TAG, "AICore SMS parse failed, falling back to local parser: ${e.javaClass.simpleName}")
             null
         }
     }
@@ -299,7 +254,6 @@ object AiCoreCategorizer {
             }
 
             val json = JSONObject(rawOutput.substring(startIdx, endIdx + 1))
-            _lastUsedSystemInference.value = usedSystem
             val cat = json.optString("category", "UNKNOWN").trim()
             val conf = json.optDouble("confidence", 0.9).toFloat()
 
@@ -308,6 +262,7 @@ object AiCoreCategorizer {
             } else {
                 OpenRouterCategorizer.normalizeCategory(cat, merchant, rawText)
             }
+            _lastUsedSystemInference.value = usedSystem && resolvedCategory != "UNKNOWN"
             CategorizationResult(
                 category = resolvedCategory,
                 isAiClassified = usedSystem,
@@ -316,7 +271,7 @@ object AiCoreCategorizer {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "AICore categorization failed: ${e.message}", e)
+            Log.e(TAG, "AICore categorization failed: ${e.javaClass.simpleName}")
             CategorizationResult("UNKNOWN", false, 0f, e.message)
         }
     }
@@ -359,34 +314,18 @@ object AiCoreCategorizer {
         rawText: String,
         senderOrMerchant: String
     ): Pair<String, Boolean>? {
+        _lastUsedSystemInference.value = false
         testInferenceProvider?.let { provider ->
             return provider.invoke(rawText, senderOrMerchant)?.let { it to true }
         }
 
-        // 1. Try system-level AICore IPC if exposed on device
-        val systemResult = runSystemAiCoreInference(context, prompt)
+        val systemResult = systemInference(context)?.invoke(prompt)
         if (systemResult != null) {
             return systemResult to true
         }
 
-        // 2. High-precision On-Device Semantic NLP Inference
-        // When running on an AICore-capable device, extract transaction semantics directly
-        // on-device without network egress, generating structured JSON.
+        // This deterministic fallback is local parsing, never confirmed system inference.
         return runOnDeviceSemanticInference(prompt, rawText, senderOrMerchant)?.let { it to false }
-    }
-
-    private fun runSystemAiCoreInference(context: Context, prompt: String): String? {
-        return try {
-            val service = context.getSystemService("aicore")
-            if (service != null) {
-                val method = service.javaClass.methods.firstOrNull {
-                    it.name.contains("infer", ignoreCase = true) || it.name.contains("generate", ignoreCase = true)
-                }
-                method?.invoke(service, prompt)?.toString()
-            } else null
-        } catch (_: Throwable) {
-            null
-        }
     }
 
     private fun runOnDeviceSemanticInference(

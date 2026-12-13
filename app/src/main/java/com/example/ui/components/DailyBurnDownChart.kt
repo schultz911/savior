@@ -1,14 +1,18 @@
 package com.example.ui.components
 
+import com.example.engine.SpendLedger.ConversionCoverage
+import androidx.compose.ui.semantics.heading
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,21 +31,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.models.DailyBurnDownData
@@ -59,32 +67,26 @@ import com.example.ui.theme.SavioSpendRoseBorder
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.ceil
-import kotlin.math.round
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DailyBurnDownChart(
     burnDownData: DailyBurnDownData,
     currency: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    revealMonth: String = "",
+    conversionCoverage: ConversionCoverage = ConversionCoverage.COMPLETE
 ) {
     val numberFormatter = remember {
-        NumberFormat.getNumberInstance(Locale.US).apply {
+        NumberFormat.getNumberInstance(Locale.getDefault()).apply {
             minimumFractionDigits = 0
-            maximumFractionDigits = 0
+            maximumFractionDigits = 2
         }
     }
 
-    fun formatCompact(value: Double): String {
-        val absVal = kotlin.math.abs(value)
-        return when {
-            absVal >= 100000.0 -> "${currency}${String.format(Locale.US, "%.1fL", absVal / 100000.0)}"
-            absVal >= 1000.0 -> "${currency}${round(absVal / 1000.0).toInt()}k"
-            absVal > 0.0 -> "${currency}${absVal.toInt()}"
-            else -> "${currency}0"
-        }
-    }
-
-    val isOverPaced = burnDownData.isOverPaced
+    val status = burnDownData.pacingStatus
+    val isOverPaced = status != com.example.ui.PacingStatus.ON_TRACK
     val accentColor = if (isOverPaced) SavioSpendRose else com.example.ui.theme.SavioAccentText
     val statusBg = if (isOverPaced) SavioSpendRoseBg else SavioEmeraldContainer
     val statusBorder = if (isOverPaced) SavioSpendRoseBorder else SavioEmeraldBorder
@@ -95,6 +97,7 @@ fun DailyBurnDownChart(
     val projectedEnd = burnDownData.projectedMonthEndSpend
     val daysInMonth = burnDownData.daysInMonth.coerceAtLeast(28)
     val currentDay = burnDownData.currentDay.coerceIn(1, daysInMonth)
+    val hasProjection = currentDay < daysInMonth
     val points = burnDownData.points
 
     val maxVal = remember(budget, projectedEnd, points) {
@@ -102,17 +105,18 @@ fun DailyBurnDownChart(
         val rawMax = maxOf(
             budget,
             projectedEnd,
-            peakCumulative * 1.15,
-            1000.0
+            peakCumulative * 1.15
         )
-        val step = if (rawMax >= 20000.0) 10000.0 else if (rawMax >= 5000.0) 2000.0 else 500.0
-        ceil(rawMax / step) * step
+        velocityAxisCeiling(rawMax)
     }
 
     val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
-    val progressAnim = remember { Animatable(if (isReducedMotion) 1f else 0f) }
-    LaunchedEffect(burnDownData, isReducedMotion) {
-        if (isReducedMotion) {
+    val progressAnim = remember(revealMonth) { Animatable(if (isReducedMotion) 1f else 0f) }
+    var revealStarted by remember(revealMonth) { mutableStateOf(false) }
+    LaunchedEffect(revealMonth, points, isReducedMotion) {
+        val reveal = !revealStarted && !isReducedMotion && points.size > 1
+        revealStarted = true
+        if (!reveal) {
             progressAnim.snapTo(1f)
         } else {
             progressAnim.snapTo(0f)
@@ -124,7 +128,8 @@ fun DailyBurnDownChart(
     }
 
     val dashProjection = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
-    val dashBudget = remember { PathEffect.dashPathEffect(floatArrayOf(7f, 7f), 0f) }
+    val dashBudget = remember { PathEffect.dashPathEffect(floatArrayOf(16f, 4f), 0f) }
+    val dashPace = remember { PathEffect.dashPathEffect(floatArrayOf(2f, 4f), 0f) }
     val dashCursor = remember { PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f) }
 
     Card(
@@ -145,6 +150,7 @@ fun DailyBurnDownChart(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Spend Velocity",
+                        modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
@@ -152,18 +158,22 @@ fun DailyBurnDownChart(
                         color = SavioSlateDark
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (budget > 0.0) {
-                            "Day $currentDay of $daysInMonth · $currency${numberFormatter.format(budget)} budget"
-                        } else {
-                            "Day $currentDay of $daysInMonth pacing"
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = SavioSlateMuted
+                    val detailStyle = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp, fontFeatureSettings = "tnum"
                     )
+                    val dayLabel = "Day $currentDay of $daysInMonth"
+                    if (budget > 0.0) {
+                        FlowRow {
+                            Text("$dayLabel · ", style = detailStyle, color = SavioSlateMuted)
+                            AdaptiveAmount(
+                                label = "Monthly budget", amount = budget, currency = currency,
+                                style = detailStyle, ink = SavioSlateMuted, chipBackground = SavioEmeraldContainer,
+                                displaySuffix = " budget", exactSuffix = ""
+                            )
+                        }
+                    } else {
+                        Text("$dayLabel pacing", style = detailStyle, color = SavioSlateMuted)
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -175,9 +185,12 @@ fun DailyBurnDownChart(
                 ) {
                     Text(
                         text = when {
+                            conversionCoverage == ConversionCoverage.UNAVAILABLE -> "Pace unavailable"
                             budget <= 0.0 -> "No monthly budget"
-                            isOverPaced -> "▲ Over-Paced"
-                            else -> "▼ On Track"
+                            burnDownData.reservePending -> "Pace unavailable"
+                            conversionCoverage == ConversionCoverage.PARTIAL -> "Provisional · ${status.label}"
+                            isOverPaced -> "▲ ${status.label}"
+                            else -> "▼ ${status.label}"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
@@ -191,8 +204,32 @@ fun DailyBurnDownChart(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            if (conversionCoverage == ConversionCoverage.UNAVAILABLE) {
+                Text("Spending pace will appear after conversion.",
+                    style = MaterialTheme.typography.bodySmall, color = SavioSlateMuted)
+                return@Column
+            }
+            if (conversionCoverage == ConversionCoverage.PARTIAL) {
+                Text("Based on converted spend only. Figures are provisional.",
+                    style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+            }
+
             // Trajectory Curve Plot with Y-Axis Ticks + X-Axis Day Markers
             val plotHeightDp = 136.dp
+            val topTick = formatChartAxisAmount(maxVal, currency)
+            val zeroTick = "${currency}0"
+            val budgetTick = formatChartAxisAmount(budget, currency)
+            val showBudgetTick = budget > 0.0 && budget < maxVal * 0.88 && budget > maxVal * 0.14
+            val axisStyle = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+                textDirection = TextDirection.Ltr
+            )
+            val axisWidth = chartAxisWidth(
+                listOfNotNull(topTick, zeroTick, budgetTick.takeIf { showBudgetTick }),
+                axisStyle
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
@@ -200,31 +237,23 @@ fun DailyBurnDownChart(
                 // Y-Axis Ticks
                 Box(
                     modifier = Modifier
-                        .width(42.dp)
+                        .width(axisWidth)
                         .height(plotHeightDp)
                         .padding(end = 6.dp)
                 ) {
                     Text(
-                        text = formatCompact(maxVal),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        ),
+                        text = topTick,
+                        style = axisStyle,
                         color = SavioSlateSubtle,
                         maxLines = 1,
                         modifier = Modifier.align(Alignment.TopEnd)
                     )
 
-                    if (budget > 0.0 && budget < maxVal * 0.88 && budget > maxVal * 0.14) {
+                    if (showBudgetTick) {
                         val budgetFractionFromTop = (1.0 - (budget / maxVal)).toFloat().coerceIn(0.12f, 0.82f)
                         Text(
-                            text = formatCompact(budget),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
+                            text = budgetTick,
+                            style = axisStyle,
                             color = SavioSlateMuted,
                             maxLines = 1,
                             modifier = Modifier
@@ -234,12 +263,8 @@ fun DailyBurnDownChart(
                     }
 
                     Text(
-                        text = "${currency}0",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        ),
+                        text = zeroTick,
+                        style = axisStyle,
                         color = SavioSlateSubtle,
                         maxLines = 1,
                         modifier = Modifier.align(Alignment.BottomEnd)
@@ -254,14 +279,14 @@ fun DailyBurnDownChart(
                             .height(plotHeightDp)
                     ) {
                         val chartSummary = if (budget > 0.0) {
-                            val pace = if (isOverPaced) "over-paced" else "on track"
-                            "Daily spend trajectory chart, day $currentDay of $daysInMonth, $pace against $currency${numberFormatter.format(budget)} budget"
+                            val pace = if (burnDownData.reservePending) "Pace unavailable" else status.label
+                            "Daily spend trajectory chart, day $currentDay of $daysInMonth, $pace against $currency${numberFormatter.format(com.example.util.Formatters.currencyValue(budget))} budget"
                         } else {
                             "Daily spend trajectory chart, day $currentDay of $daysInMonth, no monthly budget"
                         }
                         val chartBorderSubtle = GlassCardBorderSubtle
                         val chartBorder = GlassCardBorder
-                        val chartSubtleInk = SavioSlateSubtle
+                        val budgetGuideInk = SavioSlateMuted
                         val chartCardBg = GlassCardBg
                         Canvas(
                             modifier = Modifier
@@ -271,7 +296,7 @@ fun DailyBurnDownChart(
                         ) {
                             val w = size.width
                             val h = size.height
-                            val maxF = maxVal.toFloat().coerceAtLeast(1f)
+                            val maxF = maxVal.toFloat()
                             val anim = progressAnim.value
 
                             fun xOf(day: Int): Float =
@@ -298,18 +323,18 @@ fun DailyBurnDownChart(
                             if (budget > 0.0) {
                                 val budgetY = yOf(budget)
                                 drawLine(
-                                    color = chartBorder,
+                                    color = budgetGuideInk,
                                     start = Offset(0f, budgetY),
                                     end = Offset(w, budgetY),
-                                    strokeWidth = 1.2.dp.toPx(),
+                                    strokeWidth = 1.8.dp.toPx(),
                                     pathEffect = dashBudget
                                 )
                                 drawLine(
-                                    color = chartSubtleInk.copy(alpha = 0.65f),
+                                    color = budgetGuideInk,
                                     start = Offset(xOf(1), yOf(budget / daysInMonth.coerceAtLeast(1))),
                                     end = Offset(xOf(daysInMonth), budgetY),
-                                    strokeWidth = 1.3.dp.toPx(),
-                                    pathEffect = dashBudget
+                                    strokeWidth = 1.8.dp.toPx(),
+                                    pathEffect = dashPace
                                 )
                             }
 
@@ -319,7 +344,7 @@ fun DailyBurnDownChart(
                                 val fillPath = Path()
 
                                 val firstX = xOf(points.first().dayOfMonth)
-                                val firstY = yOf(points.first().cumulativeSpend * anim)
+                                val firstY = yOf(points.first().cumulativeSpend)
 
                                 curvePath.moveTo(firstX, firstY)
                                 fillPath.moveTo(firstX, h)
@@ -329,9 +354,9 @@ fun DailyBurnDownChart(
                                     val p0 = points[i]
                                     val p1 = points[i + 1]
                                     val x0 = xOf(p0.dayOfMonth)
-                                    val y0 = yOf(p0.cumulativeSpend * anim)
+                                    val y0 = yOf(p0.cumulativeSpend)
                                     val x1 = xOf(p1.dayOfMonth)
-                                    val y1 = yOf(p1.cumulativeSpend * anim)
+                                    val y1 = yOf(p1.cumulativeSpend)
                                     val cx = (x0 + x1) / 2f
                                     curvePath.cubicTo(cx, y0, cx, y1, x1, y1)
                                     fillPath.cubicTo(cx, y0, cx, y1, x1, y1)
@@ -339,15 +364,15 @@ fun DailyBurnDownChart(
 
                                 val lastPt = points.last()
                                 val lastX = xOf(lastPt.dayOfMonth)
-                                val lastY = yOf(lastPt.cumulativeSpend * anim)
+                                val lastY = yOf(lastPt.cumulativeSpend)
 
                                 fillPath.lineTo(lastX, h)
                                 fillPath.close()
 
                                 // Dotted extrapolated projection from Today -> Day 31
-                                if (lastPt.dayOfMonth < daysInMonth && projectedEnd > 0.0) {
+                                if (anim >= 1f && hasProjection && lastPt.dayOfMonth < daysInMonth && projectedEnd > 0.0) {
                                     val projX = xOf(daysInMonth)
-                                    val projY = yOf(projectedEnd * anim)
+                                    val projY = yOf(projectedEnd)
                                     drawLine(
                                         color = accentColor.copy(alpha = 0.72f),
                                         start = Offset(lastX, lastY),
@@ -369,47 +394,51 @@ fun DailyBurnDownChart(
                                     )
                                 }
 
-                                // Soft gradient fill beneath actual curve
-                                drawPath(
-                                    path = fillPath,
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            accentColor.copy(alpha = 0.22f),
-                                            accentColor.copy(alpha = 0.01f)
-                                        ),
-                                        startY = 0f,
-                                        endY = h
+                                clipRect(right = firstX + (lastX - firstX) * anim + if (anim >= 1f) 4.dp.toPx() else 0f) {
+                                    // Soft gradient fill beneath actual curve
+                                    drawPath(
+                                        path = fillPath,
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                accentColor.copy(alpha = 0.22f),
+                                                accentColor.copy(alpha = 0.01f)
+                                            ),
+                                            startY = 0f,
+                                            endY = h
+                                        )
                                     )
-                                )
 
-                                // Actual spend curve stroke
-                                drawPath(
-                                    path = curvePath,
-                                    color = accentColor,
-                                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
-                                )
+                                    // Actual spend curve stroke
+                                    drawPath(
+                                        path = curvePath,
+                                        color = accentColor,
+                                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                }
 
-                                // Subtle vertical cursor from active day to baseline
-                                drawLine(
-                                    color = accentColor.copy(alpha = 0.32f),
-                                    start = Offset(lastX, lastY),
-                                    end = Offset(lastX, h),
-                                    strokeWidth = 1.dp.toPx(),
-                                    pathEffect = dashCursor
-                                )
+                                if (anim >= 1f) {
+                                    // Subtle vertical cursor from active day to baseline
+                                    drawLine(
+                                        color = accentColor.copy(alpha = 0.32f),
+                                        start = Offset(lastX, lastY),
+                                        end = Offset(lastX, h),
+                                        strokeWidth = 1.dp.toPx(),
+                                        pathEffect = dashCursor
+                                    )
 
-                                // Ringed active day marker
-                                drawCircle(
-                                    color = chartCardBg,
-                                    radius = 5.5.dp.toPx(),
-                                    center = Offset(lastX, lastY)
-                                )
-                                drawCircle(
-                                    color = accentColor,
-                                    radius = 4.5.dp.toPx(),
-                                    center = Offset(lastX, lastY),
-                                    style = Stroke(width = 2.4.dp.toPx())
-                                )
+                                    // Ringed active day marker
+                                    drawCircle(
+                                        color = chartCardBg,
+                                        radius = 5.5.dp.toPx(),
+                                        center = Offset(lastX, lastY)
+                                    )
+                                    drawCircle(
+                                        color = accentColor,
+                                        radius = 4.5.dp.toPx(),
+                                        center = Offset(lastX, lastY),
+                                        style = Stroke(width = 2.4.dp.toPx())
+                                    )
+                                }
                             }
                         }
                     }
@@ -417,106 +446,23 @@ fun DailyBurnDownChart(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     // X-Axis Day Markers
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Day 1",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = SavioSlateSubtle
-                        )
-                        if (currentDay in 3..(daysInMonth - 2)) {
-                            Text(
-                                text = "Day $currentDay",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = accentColor
-                            )
-                        }
-                        Text(
-                            text = "Day $daysInMonth",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = SavioSlateSubtle
-                        )
-                    }
+                    SpendDayAxis(daysInMonth, currentDay, accentColor)
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Minimal Chart Legend
-            Row(
+            val guideInk = SavioSlateMuted
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .width(12.dp)
-                            .height(2.5.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(accentColor)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Actual",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = SavioSlateMuted
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "┄┄",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = accentColor
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Projected",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = SavioSlateMuted
-                    )
-                }
-
+                VelocityLegendItem("Actual", accentColor)
+                if (hasProjection && projectedEnd > 0.0) VelocityLegendItem("Projected", accentColor, dashProjection)
                 if (budget > 0.0) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "┄┄",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = SavioSlateSubtle
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Ideal pace",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = SavioSlateMuted
-                        )
-                    }
+                    VelocityLegendItem("Budget ceiling", guideInk, dashBudget)
+                    VelocityLegendItem("Ideal pace", guideInk, dashPace)
                 }
             }
 
@@ -524,74 +470,127 @@ fun DailyBurnDownChart(
             HorizontalDivider(thickness = 1.dp, color = GlassCardBorderSubtle)
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Hairline-Separated 3-Column Metrics Footer
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Spent",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = SavioSlateMuted
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val spacing = 4.dp
+                val metricCount = if (hasProjection) 3 else 2
+                val columnWidth = (maxWidth - spacing * (metricCount - 1)) / metricCount
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    VelocityMetric("Spent", currentSpend, currency, SavioSlateDark, columnWidth, Alignment.Start)
+                    VelocityMetric(
+                        "Average per day", burnDownData.currentBurnRatePerDay, currency, accentColor,
+                        columnWidth, if (hasProjection) Alignment.CenterHorizontally else Alignment.End
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "$currency${numberFormatter.format(currentSpend)}",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = SavioSlateDark
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "Burn rate",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = SavioSlateMuted
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "$currency${numberFormatter.format(burnDownData.currentBurnRatePerDay)}/d",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = accentColor,
-                        textAlign = TextAlign.Center
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Text(
-                        text = "Projected",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = SavioSlateMuted
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "$currency${numberFormatter.format(projectedEnd)}",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = if (budget > 0.0 && projectedEnd > budget) SavioSpendRose else SavioSlateDark,
-                        textAlign = TextAlign.End
+                    if (hasProjection) VelocityMetric(
+                        "Projected", projectedEnd, currency,
+                        if (budget > 0.0 && com.example.util.Formatters.currencyDifference(projectedEnd, budget) > 0.0) SavioSpendRose else SavioSlateDark,
+                        columnWidth, Alignment.End
                     )
                 }
             }
         }
     }
+}
+
+
+@Composable
+private fun VelocityLegendItem(
+    label: String,
+    ink: androidx.compose.ui.graphics.Color,
+    dash: PathEffect? = null
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(Modifier.width(20.dp).height(4.dp)) {
+            drawLine(
+                color = ink,
+                start = Offset(0f, center.y),
+                end = Offset(size.width, center.y),
+                strokeWidth = 1.8.dp.toPx(),
+                pathEffect = dash
+            )
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+    }
+}
+
+@Composable
+private fun VelocityMetric(
+    label: String,
+    value: Double,
+    currency: String,
+    ink: androidx.compose.ui.graphics.Color,
+    width: androidx.compose.ui.unit.Dp,
+    alignment: Alignment.Horizontal
+) {
+    val style = MaterialTheme.typography.titleSmall.copy(
+        fontSize = 14.sp,
+        fontWeight = FontWeight.ExtraBold,
+        fontFeatureSettings = "tnum",
+        textDirection = TextDirection.Ltr
+    )
+    Column(Modifier.width(width), horizontalAlignment = alignment) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+        Spacer(Modifier.height(2.dp))
+        AdaptiveAmount(
+            label = label,
+            amount = value,
+            currency = currency,
+            style = style,
+            ink = ink,
+            chipBackground = com.example.ui.theme.GlassBackgroundMesh
+        )
+    }
+}
+
+@Composable
+private fun SpendDayAxis(daysInMonth: Int, currentDay: Int, accent: androidx.compose.ui.graphics.Color) {
+    val days = if (currentDay in 3..(daysInMonth - 2)) listOf(1, currentDay, daysInMonth)
+    else listOf(1, daysInMonth)
+
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            days.forEach { day ->
+                val active = day == currentDay && days.size == 3
+                Text(
+                    text = "Day $day",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                        fontFeatureSettings = "tnum",
+                        textDirection = TextDirection.Ltr
+                    ),
+                    color = if (active) accent else SavioSlateSubtle
+                )
+            }
+        }
+    ) { measurables, constraints ->
+        val labels = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
+        val width = constraints.maxWidth
+        val inset = 4.dp.toPx()
+        val positions = labels.mapIndexed { i, label ->
+            val fraction = (days[i] - 1).toFloat() / (daysInMonth - 1)
+            val center = inset + fraction * (width - 2 * inset)
+            (center - label.width / 2f).roundToInt().coerceIn(0, width - label.width)
+        }
+        val moveMiddle = labels.size == 3 &&
+            (positions[0] + labels[0].width > positions[1] ||
+                positions[1] + labels[1].width > positions[2])
+        val lineHeight = labels.maxOf { it.height }
+        layout(width, if (moveMiddle) 2 * lineHeight else lineHeight) {
+            labels.forEachIndexed { i, label ->
+                label.place(positions[i], if (moveMiddle && i == 1) lineHeight else 0)
+            }
+        }
+    }
+}
+
+internal fun velocityAxisCeiling(peak: Double): Double {
+    if (peak <= 0.0) return 1000.0
+    val step = when {
+        peak >= 20000.0 -> 10000.0
+        peak >= 5000.0 -> 2000.0
+        peak >= 1000.0 -> 500.0
+        else -> (Math.pow(10.0, kotlin.math.floor(kotlin.math.log10(peak))) / 2).coerceAtLeast(0.01)
+    }
+    return ceil(peak / step) * step
 }

@@ -15,14 +15,11 @@ class SmsReceiver : BroadcastReceiver() {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
 
         val pendingResult = goAsync()
-        val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
-        if (messages.isNullOrEmpty()) {
-            pendingResult.finish()
-            return
-        }
-
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                // Decode inside the broadcast lifetime. A malformed part invalidates the whole message.
+                val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+                if (messages.isNullOrEmpty() || messages.any { it == null }) return@launch
                 val parts = messages.map { msg ->
                     SmsPart(
                         sender = msg.displayOriginatingAddress ?: msg.originatingAddress ?: "",
@@ -55,37 +52,41 @@ class SmsReceiver : BroadcastReceiver() {
 
     data class SmsPart(val sender: String, val body: String, val timestamp: Long)
 
-    /**
-     * Queries the SMS inbox to find the telephony row ID for the just-received message.
-     * Searches within a ±10 second window of [timestamp] from [sender].
-     * Returns 0L if not yet committed or permissions are missing.
-     */
-    internal fun resolveSmsId(context: Context, sender: String, body: String, timestamp: Long): Long {
+    data class InboxMatch(val id: Long, val timestamp: Long)
+
+    // Use the same date as subsequent inbox scans only for a unique match.
+    internal fun resolveInboxMatch(context: Context, sender: String, body: String, timestamp: Long): InboxMatch? {
         return try {
             val windowMs = 60_000L
             val cursor = context.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.DATE),
-                "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} <= ?",
-                arrayOf(sender, (timestamp - windowMs).toString(), (timestamp + windowMs).toString()),
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.DATE_SENT),
+                "${Telephony.Sms.ADDRESS} = ? AND (${Telephony.Sms.DATE_SENT} = ? OR ${Telephony.Sms.DATE} BETWEEN ? AND ?)",
+                arrayOf(sender, timestamp.toString(), (timestamp - windowMs).toString(), (timestamp + windowMs).toString()),
                 "${Telephony.Sms.DATE} DESC"
             )
             cursor?.use {
                 val idIdx = it.getColumnIndexOrThrow(Telephony.Sms._ID)
                 val bodyIdx = it.getColumnIndexOrThrow(Telephony.Sms.BODY)
-                var matchedId = 0L
+                val sentIdx = it.getColumnIndex(Telephony.Sms.DATE_SENT)
+                val dateIdx = it.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                val expected = body.trim()
+                var match: InboxMatch? = null
                 while (it.moveToNext()) {
-                    val rowBody = it.getString(bodyIdx)?.trim().orEmpty()
-                    if (rowBody == body) {
-                        if (matchedId != 0L) return@use 0L // Ambiguous duplicate in window
-                        matchedId = it.getLong(idIdx)
+                    // DATE_SENT comes from the PDU. A prior identical charge can already be
+                    // in the inbox while the current broadcast is still being delivered.
+                    val sent = if (sentIdx >= 0) it.getLong(sentIdx) else 0L
+                    if (sent > 0L && sent != timestamp) continue
+                    if (it.getString(bodyIdx)?.trim() == expected) {
+                        if (match != null) return@use null // Ambiguous duplicate in window
+                        match = InboxMatch(it.getLong(idIdx), it.getLong(dateIdx))
                     }
                 }
-                matchedId
-            } ?: 0L
+                match
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "resolveSmsId failed: ${e.message}")
-            0L
+            Log.w(TAG, "resolveInboxMatch failed: ${e.message}")
+            null
         }
     }
 

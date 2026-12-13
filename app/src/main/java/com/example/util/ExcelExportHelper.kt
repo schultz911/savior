@@ -5,6 +5,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.data.ExpenseEntity
+import com.example.service.logCompletion
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
@@ -14,27 +15,66 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.asStateFlow
 
+class ExportCleanupWorker(context: Context, params: androidx.work.WorkerParameters) :
+    androidx.work.Worker(context, params) {
+    override fun doWork(): Result =
+        if (ExcelExportHelper.pruneExports(applicationContext)) Result.success() else Result.retry()
+}
+
 object ExcelExportHelper {
+    private const val RETENTION_MS = 300_000L
+
+    internal fun pruneExports(context: Context, now: Long = System.currentTimeMillis()): Boolean {
+        val directory = File(context.cacheDir, "exports")
+        val files = directory.listFiles() ?: return !directory.exists()
+        var success = true
+        for (file in files) {
+            if (file.isFile && file.lastModified() <= now - RETENTION_MS && !file.delete()) success = false
+        }
+        return success
+    }
+
 
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
     private val inProgress = java.util.concurrent.atomic.AtomicBoolean(false)
     private val _isExporting = kotlinx.coroutines.flow.MutableStateFlow(false)
     val isExporting: kotlinx.coroutines.flow.StateFlow<Boolean> = _isExporting.asStateFlow()
+    private val _failure = kotlinx.coroutines.flow.MutableStateFlow<ExportFailure?>(null)
+    val failure = _failure.asStateFlow()
+
+    enum class ExportFailure { WRITE_FILE, OPEN_SHARESHEET }
+
+    fun dismissFailure() {
+        _failure.value = null
+    }
 
     fun exportExpensesToExcel(context: Context, expenses: List<ExpenseEntity>) {
         if (!inProgress.compareAndSet(false, true)) return
         _isExporting.value = true
+        dismissFailure()
         val appContext = context.applicationContext
         scope.launch {
             try {
                 val file = createExportFile(appContext, expenses)
+                val cleanup = androidx.work.OneTimeWorkRequestBuilder<ExportCleanupWorker>()
+                    .setInitialDelay(RETENTION_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    .build()
+                androidx.work.WorkManager.getInstance(appContext).enqueue(cleanup)
+                    .logCompletion("Schedule export cleanup")
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    shareExport(appContext, file, expenses.size)
+                    try {
+                        shareExport(appContext, file, expenses.size)
+                    } catch (error: kotlinx.coroutines.CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        file.delete()
+                        _failure.value = ExportFailure.OPEN_SHARESHEET
+                    }
                 }
-            } catch (e: Exception) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    Toast.makeText(appContext, "Error exporting: " + e.localizedMessage, Toast.LENGTH_LONG).show()
-                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _failure.value = ExportFailure.WRITE_FILE
             } finally {
                 inProgress.set(false)
                 _isExporting.value = false
@@ -46,23 +86,18 @@ object ExcelExportHelper {
         var partial: File? = null
         try {
             val exportDir = File(context.cacheDir, "exports")
-            if (!exportDir.exists()) {
-                exportDir.mkdirs()
-            } else {
-                // Prune stale unencrypted export files older than 5 minutes
-                val cutoff = System.currentTimeMillis() - 300_000L
-                exportDir.listFiles()?.forEach { old ->
-                    if (old.isFile && old.lastModified() < cutoff) old.delete()
-                }
-            }
+            if (!exportDir.exists()) exportDir.mkdirs() else pruneExports(context)
+            val now = System.currentTimeMillis()
+            val preferences = com.example.data.ExpensePreferences(context)
+            val target = preferences.currency
 
             val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
-            val fileName = "Savior_Expenses_${dateFormat.format(Date())}_${java.util.UUID.randomUUID().toString().take(8)}.xls"
+            val fileName = "Savior_Transactions_${dateFormat.format(Date())}_${java.util.UUID.randomUUID().toString().take(8)}.xls"
             val file = File(exportDir, fileName)
             partial = file
 
             val blacklist = com.example.engine.SpendLedger.normalizeBlacklist(
-                com.example.data.ExpensePreferences(context).getBlacklistedMerchants()
+                preferences.getBlacklistedMerchants()
             )
             val sdfDate = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             val sdfTime = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -91,7 +126,7 @@ object ExcelExportHelper {
                     w.write("""   <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>"""); w.newLine()
                     w.write("""  </Style>"""); w.newLine()
                     w.write(""" </Styles>"""); w.newLine()
-                    w.write(""" <Worksheet ss:Name="Expenses">"""); w.newLine()
+                    w.write(""" <Worksheet ss:Name="Transactions">"""); w.newLine()
                     w.write("""  <Table>"""); w.newLine()
 
                     // Headers
@@ -106,19 +141,22 @@ object ExcelExportHelper {
                     w.write("""    <Cell><Data ss:Type="String">Account / Source</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Month Key</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Sender</Data></Cell>"""); w.newLine()
-                    w.write("""    <Cell><Data ss:Type="String">Raw SMS</Data></Cell>"""); w.newLine()
+                    w.write("""    <Cell><Data ss:Type="String">SMS or entry summary</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Original Amount</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Original Currency</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Conversion Status</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Refunded Amount</Data></Cell>"""); w.newLine()
-                    w.write("""    <Cell><Data ss:Type="String">Reversal</Data></Cell>"""); w.newLine()
+                    w.write("""    <Cell><Data ss:Type="String">Refund or reversal</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Excluded from Spend</Data></Cell>"""); w.newLine()
                     w.write("""    <Cell><Data ss:Type="String">Net Spend</Data></Cell>"""); w.newLine()
+                    w.write("""    <Cell><Data ss:Type="String">Timing</Data></Cell>"""); w.newLine()
                     w.write("""   </Row>"""); w.newLine()
 
                     // Rows — streamed one at a time, never buffered in memory
                     val reusableDate = Date()
                     for (item in expenses) {
+                        val pending = !item.hasDisplayAmount(target)
+                        val future = item.timestamp > now
                         reusableDate.time = item.timestamp
                         val dateStr = sdfDate.format(reusableDate)
                         val timeStr = sdfTime.format(reusableDate)
@@ -138,10 +176,10 @@ object ExcelExportHelper {
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanMerchant</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanType</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanCategory</Data></Cell>"""); w.newLine()
-                        if (item.isConversionPending) {
+                        if (pending) {
                             w.write("<Cell/>")
                         } else {
-                            w.write("""    <Cell ss:StyleID="Amount"><Data ss:Type="Number">${String.format(Locale.US, "%.2f", item.amount)}</Data></Cell>""")
+                            w.write("""    <Cell ss:StyleID="Amount"><Data ss:Type="Number">${Formatters.currencyValue(item.amount).toPlainString()}</Data></Cell>""")
                         }
                         w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanCurrency</Data></Cell>"""); w.newLine()
@@ -149,16 +187,17 @@ object ExcelExportHelper {
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanMonthKey</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanSender</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">$cleanBody</Data></Cell>"""); w.newLine()
-                        w.write("""    <Cell ss:StyleID="Amount"><Data ss:Type="Number">${String.format(Locale.US, "%.2f", item.sourceAmount ?: item.amount)}</Data></Cell>"""); w.newLine()
+                        w.write("""    <Cell ss:StyleID="Amount"><Data ss:Type="Number">${Formatters.currencyValue(item.sourceAmount ?: item.amount).toPlainString()}</Data></Cell>"""); w.newLine()
                         w.write("""    <Cell ss:StyleID="Text"><Data ss:Type="String">${sanitizeCellText(item.sourceCurrency ?: item.currency)}</Data></Cell>"""); w.newLine()
-                        w.write(if (item.isConversionPending) """<Cell><Data ss:Type="String">Pending</Data></Cell>""" else "<Cell/>")
+                        w.write(if (pending) """<Cell><Data ss:Type="String">Pending</Data></Cell>""" else "<Cell/>")
                         val excluded = item.isExcluded || item.refundPurchaseId != null || item.isSelfTransfer || item.isCreditCardBill ||
                             com.example.engine.SpendLedger.isBlacklisted(item.merchantOrRecipient, blacklist)
                         val netSpend = if (excluded) 0.0 else item.effectiveSpendAmount
-                        w.write("""<Cell><Data ss:Type="Number">${item.refundedAmount}</Data></Cell>""")
+                        w.write(if (pending) "<Cell/>" else """<Cell ss:StyleID="Amount"><Data ss:Type="Number">${Formatters.currencyValue(item.refundedAmount).toPlainString()}</Data></Cell>""")
                         w.write("""<Cell><Data ss:Type="Boolean">${if (item.isRefundOrReversal) 1 else 0}</Data></Cell>""")
                         w.write("""<Cell><Data ss:Type="Boolean">${if (excluded) 1 else 0}</Data></Cell>""")
-                        w.write(if (item.isConversionPending) "<Cell/>" else """<Cell><Data ss:Type="Number">$netSpend</Data></Cell>""")
+                        w.write(if (pending || future) "<Cell/>" else """<Cell ss:StyleID="Amount"><Data ss:Type="Number">${Formatters.currencyValue(netSpend).toPlainString()}</Data></Cell>""")
+                        w.write(if (future) """<Cell><Data ss:Type="String">Future dated</Data></Cell>""" else "<Cell/>")
                         w.newLine()
                         w.write("""   </Row>"""); w.newLine()
                     }
@@ -186,18 +225,18 @@ object ExcelExportHelper {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/vnd.ms-excel"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "Savio₹ Expenses Export")
-                putExtra(Intent.EXTRA_TEXT, "Exported ${count} transactions from Savio₹.")
+                putExtra(Intent.EXTRA_SUBJECT, "Savio₹ transactions export")
+                putExtra(Intent.EXTRA_TEXT, context.resources.getQuantityString(com.example.R.plurals.excel_shared, count, count))
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
 
-            val chooser = Intent.createChooser(shareIntent, "Export Expenses to Excel (.XLS)").apply {
+            val chooser = Intent.createChooser(shareIntent, "Export transactions to Excel (.XLS)").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
 
-            Toast.makeText(context, "Exported ${count} transactions to ${file.name}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.resources.getQuantityString(com.example.R.plurals.excel_exported, count, count, file.name), Toast.LENGTH_SHORT).show()
     }
 
     /** Neutralizes spreadsheet formula injection (=, +, -, @, tab, CR) and escapes XML entities. */

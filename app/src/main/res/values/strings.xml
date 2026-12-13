@@ -1,7 +1,191 @@
 <resources>
     <string name="app_name">Savio₹</string>
-    <string name="shortcut_add_cash_short">Log Cash</string>
-    <string name="shortcut_add_cash_long">1-Tap Cash Spend</string>
+    <string name="shortcut_add_cash_short">Log cash</string>
+    <string name="shortcut_add_cash_long">Log cash</string>
     <string name="shortcut_sync_sms_short">Sync SMS</string>
-    <string name="shortcut_sync_sms_long">Sync SMS Inbox</string>
+    <string name="shortcut_sync_sms_long">Sync SMS inbox</string>
+    <plurals name="settings_instrument_cards">
+        <item quantity="one">%d card</item>
+        <item quantity="other">%d cards</item>
+    </plurals>
+    <plurals name="settings_instrument_accounts">
+        <item quantity="one">%d account</item>
+        <item quantity="other">%d accounts</item>
+    </plurals>
+    <plurals name="recurring_bills_paid">
+        <item quantity="one">%d bill paid</item>
+        <item quantity="other">%d bills paid</item>
+    </plurals>
+    <plurals name="recurring_bills_pending">
+        <item quantity="one">%d bill pending</item>
+        <item quantity="other">%d bills pending</item>
+    </plurals>
+    <plurals name="analytics_months_with_transactions">
+        <item quantity="one">%d month with transactions</item>
+        <item quantity="other">%d months with transactions</item>
+    </plurals>
+    <plurals name="duplicate_delete_count">
+        <item quantity="one">This will delete %d other transaction.</item>
+        <item quantity="other">This will delete %d other transactions.</item>
+    </plurals>
+    <plurals name="deleted_transactions">
+        <item quantity="one">Deleted %d transaction</item>
+        <item quantity="other">Deleted %d transactions</item>
+    </plurals>
+    <plurals name="imported_sms_transactions">
+        <item quantity="one">Imported %d transaction from SMS.</item>
+        <item quantity="other">Imported %d transactions from SMS.</item>
+    </plurals>
+    <plurals name="pending_conversion_transactions">
+        <item quantity="one">%d transaction pending conversion</item>
+        <item quantity="other">%d transactions pending conversion</item>
+    </plurals>
+    <plurals name="browse_instruments">
+        <item quantity="one">%1$d instrument · Scroll to browse</item>
+        <item quantity="other">%1$d instruments · Scroll to browse</item>
+    </plurals>
+    <plurals name="digest_top">
+        <item quantity="one">%1$d transaction · Top category %2$s (%3$s)</item>
+        <item quantity="other">%1$d transactions · Top category %2$s (%3$s)</item>
+    </plurals>
+    <plurals name="digest_net">
+        <item quantity="one">%1$d transaction · %2$s net after refunds</item>
+        <item quantity="other">%1$d transactions · %2$s net after refunds</item>
+    </plurals>
+    <plurals name="digest_empty">
+        <item quantity="one">No spend logged · %1$d day left in %2$s</item>
+        <item quantity="other">No spend logged · %1$d days left in %2$s</item>
+    </plurals>
+    <plurals name="digest_left">
+        <item quantity="one">%1$d day left in %2$s</item>
+        <item quantity="other">%1$d days left in %2$s</item>
+    </plurals>
+    <plurals name="surplus_months">
+        <item quantity="one">%1$d/%2$d surplus month</item>
+        <item quantity="other">%1$d/%2$d surplus months</item>
+    </plurals>
+    <plurals name="demo_transactions">
+        <item quantity="one">%1$d transaction from earlier versions</item>
+        <item quantity="other">%1$d transactions from earlier versions</item>
+    </plurals>
+    <plurals name="vault_saved">
+        <item quantity="one">Vault backup saved (%1$d transaction encrypted).</item>
+        <item quantity="other">Vault backup saved (%1$d transactions encrypted).</item>
+    </plurals>
+    <plurals name="vault_restored">
+        <item quantity="one">Added %1$d transaction from Vault.</item>
+        <item quantity="other">Added %1$d transactions from Vault.</item>
+    </plurals>
+    <plurals name="rescan_result">
+        <item quantity="one">Removed %1$d transaction and imported %2$d from SMS for %3$s.</item>
+        <item quantity="other">Removed %1$d transactions and imported %2$d from SMS for %3$s.</item>
+    </plurals>
+    <plurals name="restore_remove_title">
+        <item quantity="one">Restore and remove %1$d transaction?</item>
+        <item quantity="other">Restore and remove %1$d transactions?</item>
+    </plurals>
+    <plurals name="excel_shared">
+        <item quantity="one">Exported %1$d transaction from Savio₹.</item>
+        <item quantity="other">Exported %1$d transactions from Savio₹.</item>
+    </plurals>
+    <plurals name="excel_exported">
+        <item quantity="one">Exported %1$d transaction to %2$s</item>
+        <item quantity="other">Exported %1$d transactions to %2$s</item>
+    </plurals>
+    <plurals name="snapshot_restored">
+        <item quantity="one">Added %1$d transaction from the snapshot dated %2$s.</item>
+        <item quantity="other">Added %1$d transactions from the snapshot dated %2$s.</item>
+    </plurals>
+    <plurals name="rename_matches">
+        <item quantity="one">Match: %1$s. Apply the name and category to %2$d existing transaction and future matches.</item>
+        <item quantity="other">Match: %1$s. Apply the name and category to %2$d existing transactions and future matches.</item>
+    </plurals>
+    <plurals name="rescan_scope">
+        <item quantity="one">%1$s has %2$d transaction.</item>
+        <item quantity="other">%1$s has %2$d transactions.</item>
+    </plurals>
+    <plurals name="delete_month_scope">
+        <item quantity="one">Permanently delete the only transaction.</item>
+        <item quantity="other">Permanently delete all %d transactions.</item>
+    </plurals>
+    <plurals name="delete_selection">
+        <item quantity="one">Delete %d transaction?</item>
+        <item quantity="other">Delete %d transactions?</item>
+    </plurals>
+    <plurals name="remove_selection">
+        <item quantity="one">Remove the selected transaction from your ledger.</item>
+        <item quantity="other">Remove the selected transactions from your ledger.</item>
+    </plurals>
+    <plurals name="restored_selection">
+        <item quantity="one">Restored %d transaction</item>
+        <item quantity="other">Restored %d transactions</item>
+    </plurals>
+    <plurals name="rule_count">
+        <item quantity="one">%d rule</item>
+        <item quantity="other">%d rules</item>
+    </plurals>
+    <plurals name="marker_count">
+        <item quantity="one">%d marker</item>
+        <item quantity="other">%d markers</item>
+    </plurals>
+    <plurals name="txn_count">
+        <item quantity="one">%d txn</item>
+        <item quantity="other">%d txns</item>
+    </plurals>
+    <plurals name="category_filter_hint">
+        <item quantity="one">%d category · tap ring or row to filter</item>
+        <item quantity="other">%d categories · tap ring or row to filter</item>
+    </plurals>
+    <plurals name="delete_action">
+        <item quantity="one">Delete transaction</item>
+        <item quantity="other">Delete %d transactions</item>
+    </plurals>
+    <plurals name="erase_scope">
+        <item quantity="one">This permanently removes 1 transaction from your local ledger.</item>
+        <item quantity="other">This permanently removes all %d transactions from your local ledger.</item>
+    </plurals>
+    <plurals name="demo_scope">
+        <item quantity="one">Remove 1 demo transaction from your ledger.</item>
+        <item quantity="other">Remove %d demo transactions from your ledger.</item>
+    </plurals>
+    <plurals name="pending_subtotal">
+        <item quantity="one">Subtotal · %d transaction pending conversion</item>
+        <item quantity="other">Subtotal · %d transactions pending conversion</item>
+    </plurals>
+    <plurals name="month_count">
+        <item quantity="one">%d month</item>
+        <item quantity="other">%d months</item>
+    </plurals>
+    <plurals name="bills_pending_conversion">
+        <item quantity="one">%d bill pending conversion</item>
+        <item quantity="other">%d bills pending conversion</item>
+    </plurals>
+    <plurals name="due_in_days">
+        <item quantity="one">Due in %1$d day (%2$s)</item>
+        <item quantity="other">Due in %1$d days (%2$s)</item>
+    </plurals>
+    <plurals name="pace_days_left">
+        <item quantity="one">Safe daily spend %1$s · %2$d day left</item>
+        <item quantity="other">Safe daily spend %1$s · %2$d days left</item>
+    </plurals>
+    <plurals name="hud_pending">
+        <item quantity="one">%1$s · %2$d pending conversion</item>
+        <item quantity="other">%1$s · %2$d pending conversions</item>
+    </plurals>
+    <plurals name="filter_matches">
+        <item quantity="one">%d match</item>
+        <item quantity="other">%d matches</item>
+    </plurals>
+    <plurals name="filter_included">
+        <item quantity="one">%1$d match · %2$d included in spend</item>
+        <item quantity="other">%1$d matches · %2$d included in spend</item>
+    </plurals>
+    <plurals name="txn_pending">
+        <item quantity="one">%1$d txn · %2$d pending</item>
+        <item quantity="other">%1$d txns · %2$d pending</item>
+    </plurals>
+    <plurals name="average_converted_orders">
+        <item quantity="one">Average based on %d converted order</item>
+        <item quantity="other">Average based on %d converted orders</item>
+    </plurals>
 </resources>

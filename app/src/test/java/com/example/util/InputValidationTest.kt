@@ -3,6 +3,7 @@ package com.example.util
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.Locale
 
 class InputValidationTest {
 
@@ -24,6 +25,24 @@ class InputValidationTest {
         assertNull(InputValidation.parseSafeAmount("-Infinity"))
         assertNull(InputValidation.parseSafeAmount("1000000001"))
         assertNull(InputValidation.parseSafeAmount("abc"))
+    }
+
+    @Test
+    fun parseEnteredAmount_preservesLocalizedDecimalsAndRejectsAmbiguousGrouping() {
+        assertEquals(12.34, InputValidation.parseEnteredAmount("12,34", Locale.GERMANY)!!, 0.001)
+        assertEquals(1234.50, InputValidation.parseEnteredAmount("1.234,50", Locale.GERMANY)!!, 0.001)
+        assertEquals(1234.50, InputValidation.parseEnteredAmount("1,234.50", Locale.US)!!, 0.001)
+        assertEquals(12.34, InputValidation.parseEnteredAmount("١٢٫٣٤", Locale.forLanguageTag("ar-EG"))!!, 0.001)
+        assertNull(InputValidation.parseEnteredAmount("12,34", Locale.US))
+        assertNull(InputValidation.parseEnteredAmount("12.34", Locale.GERMANY))
+        assertNull(InputValidation.parseEnteredAmount("−100.25", Locale.US))
+        assertNull(InputValidation.parseEnteredAmount(""))
+        assertNull(InputValidation.parseEnteredAmount("0.004", Locale.US))
+        assertNull(InputValidation.parseEnteredAmount("12,345", Locale.GERMANY))
+        assertEquals(12.345, InputValidation.parseEnteredAmount("12.345", Locale.US, exactAmounts = listOf(12.345))!!, 0.0)
+        assertEquals("12,34", InputValidation.formatEnteredAmount(12.34, Locale.GERMANY))
+        assertEquals("0,00", InputValidation.formatEnteredAmount(0.0, Locale.GERMANY, minimumFractionDigits = 2))
+        assertEquals("0.00", InputValidation.formatEnteredAmount(0.0, Locale.US, minimumFractionDigits = 2))
     }
 
     @Test

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fast local pre-commit guardrails matching .github/workflows/ci.yml.
+# Shared guardrails for local commits, CI and releases.
 # Activate once per clone: git config core.hooksPath .githooks
 set -euo pipefail
 

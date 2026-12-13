@@ -24,7 +24,8 @@ data class InstrumentSpendSummary(
     val instrumentType: InstrumentType,
     val totalSpent: Double,
     val transactionCount: Int,
-    val percentageOfTotal: Double
+    val percentageOfTotal: Double,
+    val selectionKey: String = accountInfo
 )
 
 data class DaySpendPoint(
@@ -41,6 +42,8 @@ data class DailyBurnDownData(
     val currentCumulativeSpend: Double = 0.0,
     val monthlyBudget: Double = 0.0,
     val projectedMonthEndSpend: Double = 0.0,
-    val isOverPaced: Boolean = false,
-    val currentBurnRatePerDay: Double = 0.0
+    val reservePending: Boolean = false,
+    val pacingStatus: com.example.ui.PacingStatus = com.example.ui.PacingStatus.ON_TRACK,
+    val currentBurnRatePerDay: Double = 0.0,
+    val monthKey: String = ""
 )

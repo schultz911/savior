@@ -22,28 +22,32 @@ class QueryReadinessTest {
             val eligible = dao.insertExpense(ExpenseEntity(amount = 500.0, merchantOrRecipient = "Store", timestamp = 1000))
             dao.insertExpense(ExpenseEntity(amount = 200.0, refundedAmount = 200.0, merchantOrRecipient = "Store", timestamp = 2000))
             dao.insertExpense(ExpenseEntity(smsId = 4, amount = 50.0, isReversal = true, sender = "BANK", rawBody = "Refund ref 123", timestamp = 3000))
-            assertEquals(eligible, dao.getRefundCandidatesByMerchant("Store", 50.0, 0, 4000, null).single().id)
-            assertFalse(dao.existsRefundDuplicate(50.0, "Refund ref 456", "BANK", "Other Store", 0, 4000))
-            assertTrue(dao.existsRefundDuplicate(50.0, "Refund ref 123", "BANK", "Store", 0, 4000))
-            assertFalse(dao.existsRefundDuplicate(50.0, "Refund ref 123", "BANK", "Store", 0, 4000, smsId = 5))
+            assertEquals(eligible, dao.getRefundCandidatesByMerchant("Store", 50.0, 0, 4000).single().id)
+            assertFalse(dao.existsRefundDuplicate(50.0, "Refund ref 456", "BANK", 3000))
+            assertTrue(dao.existsRefundDuplicate(50.0, "Refund ref 123", "BANK", 5000))
+            assertFalse(dao.existsRefundDuplicate(50.0, "Refund ref 123", "BANK", 36_003_000))
+            assertFalse(dao.existsRefundDuplicate(50.0, "Refund ref 123", "OTHER", 3000))
+            assertFalse(dao.existsRefundDuplicate(50.0, "Refund ref 123", "BANK", 3000, smsId = 5))
         } finally { db.close() }
     }
 
-    @Test fun rescanReplacementKeepsHistoryManualRowsAndSettlements() = runBlocking {
+    @Test fun restoredMessagesMatchOnlyIdenticalBankAlertsAtTheOriginalTime() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java).build()
         try {
             val dao = db.expenseDao()
-            dao.insertExpenses(listOf(
-                ExpenseEntity(smsId = 1, amount = 100.0, monthKey = "2026-11", timestamp = 1),
-                ExpenseEntity(smsId = 2, amount = 200.0, monthKey = "2026-12", timestamp = 2),
-                ExpenseEntity(amount = 300.0, monthKey = "2026-12", timestamp = 3),
-                ExpenseEntity(smsId = 4, amount = 400.0, refundedAmount = 40.0, monthKey = "2026-12", timestamp = 4),
-                ExpenseEntity(smsId = 5, amount = 40.0, isReversal = true, monthKey = "2026-12", timestamp = 5)
-            ))
-            assertEquals(listOf(2L), dao.getUntouchedInboxExpensesForMonth("2026-12").map { it.smsId })
-            val untouched = dao.getAllExpensesSync().single { it.smsId == 2L }
-            dao.updateMerchantName(untouched.id, "Edited")
-            assertTrue(dao.getUntouchedInboxExpensesForMonth("2026-12").isEmpty())
+            val time = 1_700_000_000_000L
+            val debit = "INR 50 paid at Store"
+            val credit = "INR 50 refunded by Store"
+            dao.insertExpense(ExpenseEntity(smsId = -1, amount = 50.0, sender = "BANK", rawBody = debit, timestamp = time))
+            dao.insertExpense(ExpenseEntity(smsId = -2, amount = 50.0, sender = "BANK", rawBody = credit,
+                merchantOrRecipient = "Store", isReversal = true, timestamp = time + 1))
+            for (smsId in listOf(0L, 123L)) {
+                assertNotNull(dao.duplicateMonth(debit, "BANK", time, smsId))
+                assertNull(dao.duplicateMonth(debit, "BANK", time + 40_000L, smsId))
+                assertTrue(dao.existsRefundDuplicate(50.0, credit, "BANK", time + 1, smsId))
+                assertFalse(dao.existsRefundDuplicate(50.0, credit, "OTHER", time + 1, smsId))
+                assertFalse(dao.existsRefundDuplicate(50.0, credit, "BANK", time + 36_000_000L, smsId))
+            }
         } finally { db.close() }
     }
 

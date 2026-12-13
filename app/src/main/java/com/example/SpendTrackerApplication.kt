@@ -1,14 +1,27 @@
 package com.example
 
 import android.app.Application
+import com.example.data.finishPendingRestore
 import com.example.data.AppDatabase
 import com.example.data.ExpensePreferences
 import com.example.data.ExpenseRepository
 import com.example.service.LiveExpenditureNotificationService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+
+// A failed maintenance step must not cancel the remaining recovery work.
+internal suspend fun runAppTask(name: String, task: suspend () -> Unit) {
+    try {
+        task()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.util.Log.e("SpendTrackerApp", "$name failed", e)
+    }
+}
 
 class SpendTrackerApplication : Application(), androidx.work.Configuration.Provider {
 
@@ -21,9 +34,17 @@ class SpendTrackerApplication : Application(), androidx.work.Configuration.Provi
 
     internal fun refreshDisplayAmounts() {
         appScope.launch {
-            exchangeRates.refresh(database.expenseDao(), preferences)
+            runAppTask("Display amount conversion") {
+                exchangeRates.refresh(database.expenseDao(), preferences)
+            }
+            refreshLiveBarIfEnabled()
+        }
+    }
+
+    private suspend fun refreshLiveBarIfEnabled() {
+        runAppTask("Live bar refresh") {
             if (preferences.isPersistentNotificationEnabled) {
-                LiveExpenditureNotificationService.updateLiveExpenditure(this@SpendTrackerApplication)
+                LiveExpenditureNotificationService.updateLiveExpenditure(this)
             }
         }
     }
@@ -48,6 +69,16 @@ class SpendTrackerApplication : Application(), androidx.work.Configuration.Provi
 
         database = AppDatabase.getDatabase(this)
         preferences = ExpensePreferences(this)
+        if (preferences.restorePending) {
+            // Only an interrupted restore needs to finish before the first reader starts.
+            try {
+                kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                    preferences.finishPendingRestore(database.expenseDao())
+                }
+            } catch (error: Exception) {
+                android.util.Log.e("SpendTrackerApp", "Restore recovery pending", error)
+            }
+        }
         repository = ExpenseRepository(
             this,
             database.expenseDao(),
@@ -62,18 +93,14 @@ class SpendTrackerApplication : Application(), androidx.work.Configuration.Provi
 
         // Defer WorkManager SQLite scheduling and live notification sync off the cold-start main thread
         appScope.launch {
+            runAppTask("Export cleanup") {
+                com.example.util.ExcelExportHelper.pruneExports(this@SpendTrackerApplication)
+            }
             refreshDisplayAmounts()
-            repository.repairUnnamedSmsTransactions()
+            runAppTask("SMS name repair") { repository.repairUnnamedSmsTransactions() }
             com.example.service.SmsCatchUpWorker.schedule(this@SpendTrackerApplication)
             com.example.service.WeeklySpendDigestWorker.schedule(this@SpendTrackerApplication)
-
-            if (preferences.isPersistentNotificationEnabled) {
-                try {
-                    LiveExpenditureNotificationService.updateLiveExpenditure(this@SpendTrackerApplication)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
+            refreshLiveBarIfEnabled()
         }
     }
 }

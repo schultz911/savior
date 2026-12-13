@@ -144,6 +144,19 @@ class SecurityAuditFixesTest {
     }
 
     @Test
+    fun excelNumericCellsUseLedgerPrecision() {
+        val expense = ExpenseEntity(amount = 2000.005, sourceAmount = 12.345, sourceCurrency = "USD")
+        val file = ExcelExportHelper.createExportFile(RuntimeEnvironment.getApplication(), listOf(expense))
+        try {
+            val xml = file.readText()
+            assertEquals(2, xml.split(">2000.00</Data>").size - 1)
+            assertTrue(xml.contains(">12.34</Data>"))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun excelExportEscapesCurrencyAndMonthKeyXml() {
         val context = RuntimeEnvironment.getApplication()
         val expense = ExpenseEntity(

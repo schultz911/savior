@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -373,15 +374,7 @@ class LedgerInstrumentAndBackupTest {
     dao.insertExpense(com.example.data.ExpenseEntity(amount = 300.0, category = "Refund", isReversal = true, timestamp = now - 5000))
     dao.insertExpense(com.example.data.ExpenseEntity(amount = 50000.0, category = "Work Reimbursement", isExcluded = true, timestamp = now - 6000))
 
-    val debits = dao.getRecentDebitAmounts(now - 10000)
-    // Should exclude Self, Reversals, and Excluded items, and be sorted ascending
-    assertEquals(3, debits.size)
-    assertEquals(100.0, debits[0], 0.01)
-    assertEquals(200.0, debits[1], 0.01)
-    assertEquals(500.0, debits[2], 0.01)
-
-    // Compute median
-    val median = debits[debits.size / 2]
+    val median = com.example.engine.SpendLedger.observedMedian(dao.getAllExpensesSync(), "₹", emptySet(), now)!!
     assertEquals(200.0, median, 0.01)
 
     // Verify SpendAlertManager methods execute safely
@@ -481,12 +474,6 @@ class LedgerInstrumentAndBackupTest {
       AiCoreCategorizer.testAvailabilityOverride = null
       AiCoreCategorizer.testInferenceProvider = null
     }
-  }
-
-  @Test
-  fun `test version name is 3_1_5`() {
-    assertEquals("3.1.5", com.example.BuildConfig.VERSION_NAME)
-    assertEquals(47, com.example.BuildConfig.VERSION_CODE)
   }
 
   @Test
@@ -644,20 +631,11 @@ class LedgerInstrumentAndBackupTest {
   }
 
   @Test
-  fun `test ordinal formatting for recurring bill notifications`() {
-    assertEquals("1st", com.example.service.SpendAlertManager.formatOrdinal(1))
-    assertEquals("2nd", com.example.service.SpendAlertManager.formatOrdinal(2))
-    assertEquals("3rd", com.example.service.SpendAlertManager.formatOrdinal(3))
-    assertEquals("4th", com.example.service.SpendAlertManager.formatOrdinal(4))
-    assertEquals("11th", com.example.service.SpendAlertManager.formatOrdinal(11))
-    assertEquals("12th", com.example.service.SpendAlertManager.formatOrdinal(12))
-    assertEquals("13th", com.example.service.SpendAlertManager.formatOrdinal(13))
-    assertEquals("14th", com.example.service.SpendAlertManager.formatOrdinal(14))
-    assertEquals("21st", com.example.service.SpendAlertManager.formatOrdinal(21))
-    assertEquals("22nd", com.example.service.SpendAlertManager.formatOrdinal(22))
-    assertEquals("23rd", com.example.service.SpendAlertManager.formatOrdinal(23))
-    assertEquals("24th", com.example.service.SpendAlertManager.formatOrdinal(24))
-    assertEquals("31st", com.example.service.SpendAlertManager.formatOrdinal(31))
+  fun `bill reminder uses the supplied local date format without changing today`() {
+    val today = java.util.GregorianCalendar(2026, 7, 12)
+    val french = java.text.SimpleDateFormat("d MMM", java.util.Locale.FRANCE)
+    assertEquals("13 août", com.example.service.SpendAlertManager.reminderDate(today, 13, french))
+    assertEquals(12, today.get(java.util.Calendar.DAY_OF_MONTH))
   }
 
   @Test
@@ -796,6 +774,33 @@ class LedgerInstrumentAndBackupTest {
   }
 
   @Test
+  fun `masked cards with the same ending stay separate by issuer`() {
+    val resolver = com.example.util.InstrumentResolver
+    val east = com.example.data.ExpenseEntity(accountInfo = "HDFC Visa XX4823", amount = 1800.0)
+    val west = east.copy(accountInfo = "ICICI Visa XX4823", amount = 2200.0)
+    val unidentified = east.copy(accountInfo = "Visa XX4823")
+    val unlabelledCard = east.copy(accountInfo = "Card XX4823", sender = "VM-HDFCBK")
+    val bankAccount = east.copy(accountInfo = "HDFC A/c XX4823")
+    val expenses = listOf(east, west, unidentified, unlabelledCard, bankAccount)
+    val links = resolver.buildCrossLinkMap(expenses)
+
+    val hdfc = resolver.resolveInstrument(east, links)
+    val icici = resolver.resolveInstrument(west, links)
+    assertEquals("HDFC Card ••4823", hdfc)
+    assertEquals("ICICI Card ••4823", icici)
+    assertEquals("Visa XX4823", resolver.resolveInstrument(unidentified, links))
+    assertEquals(listOf(east, unlabelledCard), expenses.filter { resolver.matchesInstrument(it, hdfc, links) })
+    assertEquals(listOf(west), expenses.filter { resolver.matchesInstrument(it, icici, links) })
+
+    val registered = com.example.data.InstrumentRuleEntity(bankName = "HDFC Bank", cardOrAccountName = "Travel Card", last4 = "4823", markers = "4823")
+    val rules = listOf(registered, registered.copy(bankName = "ICICI", cardOrAccountName = "Rewards Card"))
+    assertEquals("HDFC Bank Travel Card ••4823", resolver.resolveInstrument(east, links, rules))
+    assertEquals("ICICI Card ••4823", resolver.resolveInstrument(west, links, listOf(registered)))
+    assertEquals("Visa XX4823", resolver.resolveInstrument(unidentified, links, rules))
+    assertEquals("HDFC A/c ••4823", resolver.resolveInstrument(bankAccount, links, rules))
+  }
+
+  @Test
   fun `test user instrument rules and regex marker matching`() = runBlocking {
     val rule = com.example.data.InstrumentRuleEntity(
       id = 1L,
@@ -858,7 +863,7 @@ class LedgerInstrumentAndBackupTest {
       last4 = "4821",
       markers = "VM-HDFCBK\n4821"
     )
-    val clubbed = repo.saveAndClubInstrumentRule(inst2)
+    val clubbed = repo.saveAndClubInstrumentRule(inst2, reviewedMatches = listOf(saved1))
 
     // 3. Verify exactly 1 consolidated instrument remains
     val allInDb = dao.getAllInstrumentsSync()
@@ -870,6 +875,27 @@ class LedgerInstrumentAndBackupTest {
     assertTrue("Should contain second marker", markers.contains("VM-HDFCBK"))
     assertTrue("Should contain last4 marker", markers.contains("4821"))
     assertEquals(3, markers.size)
+
+    val otherIssuer = repo.saveAndClubInstrumentRule(inst2.copy(bankName = "ICICI", markers = "ICICI"))
+    val bankAccount = repo.saveAndClubInstrumentRule(inst2.copy(cardOrAccountName = "Bank Account", markers = "checking"))
+    assertEquals(3, dao.getAllInstrumentsSync().size)
+    assertFalse(clubbed.id == otherIssuer.id)
+    assertFalse(clubbed.id == bankAccount.id)
+
+    val unreviewed = runCatching { repo.saveAndClubInstrumentRule(inst2) }
+    assertTrue(unreviewed.exceptionOrNull() is com.example.data.RuleChanged)
+    val changed = runCatching { repo.saveAndClubInstrumentRule(clubbed, saved1, emptyList()) }
+    assertTrue(changed.exceptionOrNull() is com.example.data.RuleChanged)
+    assertEquals(3, dao.getAllInstrumentsSync().size)
+
+    // A deleted edit target must never absorb and delete another saved rule.
+    dao.deleteInstrumentById(otherIssuer.id)
+    val before = dao.getAllInstrumentsSync()
+    val stale = runCatching { repo.saveAndClubInstrumentRule(clubbed.copy(id = otherIssuer.id), otherIssuer, listOf(clubbed)) }
+    assertTrue(stale.exceptionOrNull() is com.example.data.RuleChanged)
+    assertEquals(before, dao.getAllInstrumentsSync())
+    val missing = runCatching { repo.saveAndClubInstrumentRule(otherIssuer) }
+    assertTrue(missing.exceptionOrNull() is com.example.data.RuleChanged)
 
     db.close()
   }
@@ -917,6 +943,8 @@ class LedgerInstrumentAndBackupTest {
     merchantRuleDao.insertRule(com.example.data.MerchantRuleEntity(id = 1L, merchantPattern = "SWIGGY*", assignedCategory = "Food & Dining"))
     instrumentRuleDao.insertInstrument(com.example.data.InstrumentRuleEntity(id = 1L, bankName = "HDFC", cardOrAccountName = "Millennia", last4 = "4821", markers = "HDFC\n4821"))
 
+    instrumentRuleDao.insertInstrument(com.example.data.InstrumentRuleEntity(id = 2L, bankName = "ICICI", cardOrAccountName = "Rewards Card", last4 = "4821"))
+
     val baos = java.io.ByteArrayOutputStream()
     val exportResult = com.example.util.DatabaseBackupHelper.createEncryptedBackup(
       outputStream = baos,
@@ -950,10 +978,10 @@ class LedgerInstrumentAndBackupTest {
     assertEquals(1, expenseDao.getAllExpensesSync().size)
     assertEquals(1, merchantRuleDao.getAllRulesSync().size)
     val restoredInstruments = instrumentRuleDao.getAllInstrumentsSync()
-    assertEquals(1, restoredInstruments.size)
-    assertEquals("HDFC", restoredInstruments[0].bankName)
-    assertEquals("Millennia", restoredInstruments[0].cardOrAccountName)
-    assertEquals("4821", restoredInstruments[0].last4)
+    assertEquals(setOf("HDFC", "ICICI"), restoredInstruments.map { it.bankName }.toSet())
+    assertEquals(2, restoredInstruments.size)
+    assertEquals("Millennia", restoredInstruments.single { it.bankName == "HDFC" }.cardOrAccountName)
+    assertTrue(restoredInstruments.all { it.last4 == "4821" })
 
     db.close()
   }
@@ -965,6 +993,41 @@ class LedgerInstrumentAndBackupTest {
     assertEquals("4821", com.example.util.InstrumentResolver.extractSuffix("Card ending in 4821"))
     assertEquals("XXXX", com.example.util.InstrumentResolver.extractSuffix("A/C ••XXXX"))
     assertEquals("1234", com.example.util.InstrumentResolver.extractSuffix("", "Your HDFC card ending in 1234 was used"))
+    assertEquals("1234", com.example.util.InstrumentResolver.extractSuffix("", "Your HDFC card ending 1234 was used"))
+
+    val east = com.example.data.ExpenseEntity(
+      amount = 1252.75, merchantOrRecipient = "East Payroll", sender = "AD-HDFCBK",
+      accountInfo = "HDFC Bank A/c 2026 Payroll ending XX4823"
+    )
+    val west = east.copy(amount = 850.25, accountInfo = "HDFC Bank A/c 2026 Payroll ending XX9847")
+    val resolver = com.example.util.InstrumentResolver
+    val crossLinks = resolver.buildCrossLinkMap(listOf(east, west))
+    val eastAccount = resolver.resolveInstrument(east, crossLinks)
+    val westAccount = resolver.resolveInstrument(west, crossLinks)
+    assertTrue(eastAccount.endsWith("4823"))
+    assertTrue(westAccount.endsWith("9847"))
+    assertTrue(resolver.matchesInstrument(east, eastAccount, crossLinks))
+    assertFalse(resolver.matchesInstrument(west, eastAccount, crossLinks))
+    assertTrue(resolver.matchesInstrument(west, westAccount, crossLinks))
+    assertFalse(resolver.matchesInstrument(east, westAccount, crossLinks))
+    assertEquals("4821", resolver.extractSuffix("2026 Payroll ending in 4821"))
+
+    val eastVisa = east.copy(accountInfo = "HDFC Bank 2026 Visa 4823")
+    val westVisa = west.copy(accountInfo = "HDFC Bank 2026 Visa 9847")
+    val cardLinks = resolver.buildCrossLinkMap(listOf(eastVisa, westVisa))
+    val eastCard = resolver.resolveInstrument(eastVisa, cardLinks)
+    val westCard = resolver.resolveInstrument(westVisa, cardLinks)
+    assertEquals("HDFC Card ••4823", eastCard)
+    assertEquals("HDFC Card ••9847", westCard)
+    assertTrue(resolver.matchesInstrument(eastVisa, eastCard, cardLinks))
+    assertFalse(resolver.matchesInstrument(westVisa, eastCard, cardLinks))
+    assertEquals("9847", resolver.draftRuleFromAccountInfo(westCard).last4)
+
+    val ambiguous = east.copy(accountInfo = "HDFC Bank 2026 Payroll")
+    val otherAmbiguous = west.copy(accountInfo = "HDFC Bank 2026 Payroll West")
+    assertNull(resolver.extractSuffix(ambiguous.accountInfo))
+    assertEquals(ambiguous.accountInfo, resolver.resolveInstrument(ambiguous))
+    assertFalse(resolver.matchesInstrument(otherAmbiguous, ambiguous.accountInfo))
 
     // 2. Test rule matching
     val rules = listOf(

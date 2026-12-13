@@ -53,9 +53,6 @@ object AppSecurityManager {
     private var isBackgrounded: Boolean = false
 
     @Volatile
-    private var lastActivityResultCompletionTimestamp: Long = 0L
-
-    @Volatile
     private var isPromptActive: Boolean = false
 
     private const val AWAITING_RESULT_TTL_MS = 60_000L
@@ -68,11 +65,12 @@ object AppSecurityManager {
     }
 
     fun onActivityResultCompleted() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        // Android may deliver the result before onStart. Let onStart enforce an expired timeout.
+        if (isAwaitingActivityResult && now - awaitingActivityResultStartedAt >= AWAITING_RESULT_TTL_MS) return
         isAwaitingActivityResult = false
         awaitingActivityResultStartedAt = 0L
         isBackgrounded = false
-        val now = android.os.SystemClock.elapsedRealtime()
-        lastActivityResultCompletionTimestamp = now
         lastBackgroundTimestamp = now
     }
 
@@ -104,6 +102,8 @@ object AppSecurityManager {
 
     fun onAppForegrounded(isBiometricEnabled: Boolean, lockTimeoutSeconds: Int) {
         if (!isBiometricEnabled) {
+            isAwaitingActivityResult = false
+            awaitingActivityResultStartedAt = 0L
             _isLocked.value = false
             return
         }
@@ -112,7 +112,7 @@ object AppSecurityManager {
         val withinAwaitingGrace = isAwaitingActivityResult &&
             awaitingActivityResultStartedAt > 0L &&
             (now - awaitingActivityResultStartedAt) < AWAITING_RESULT_TTL_MS
-        if (withinAwaitingGrace || (lastActivityResultCompletionTimestamp > 0L && now - lastActivityResultCompletionTimestamp < 3000L)) {
+        if (withinAwaitingGrace) {
             // Returning from permission dialog, SAF file picker, or activity result initiated inside app
             isAwaitingActivityResult = false
             awaitingActivityResultStartedAt = 0L
@@ -205,7 +205,7 @@ object AppSecurityManager {
                         ) {
                             onError("Tap 'Unlock Savio₹' to authenticate.")
                         } else {
-                            onError(errString.toString())
+                            onError("$errString Tap Unlock Savio₹ to retry when available, or check your device screen lock.")
                         }
                     }
 
@@ -234,7 +234,7 @@ object AppSecurityManager {
             prompt.authenticate(promptInfoBuilder.build())
         } catch (e: Exception) {
             isPromptActive = false
-            onError(e.localizedMessage ?: "Biometric prompt error")
+            onError("Couldn’t start authentication. Tap Unlock Savio₹ to try again. If this continues, check your device screen lock.")
         }
     }
 }

@@ -1,39 +1,379 @@
-Codemap refresh: 2026-12-10
-Source scanned: 6a9026a (Savior 3.1.5)
-Previous codemap source baseline: c59cd83
-Scan scope: 79 tracked Kotlin app sources, plus the Room schema, Gradle configuration, and CI workflows.
+Codemap refresh 2026-12-14
+Source scanned: e8fbce0 plus local changes and untracked files (3.1.6, code 48).
+Scope: 93 production Kotlin files. The inventory also covers tests, resources, schemas, Gradle, hooks and CI.
+Production Kotlin SHA-256 (sorted path, NUL, bytes, NUL): 06b3f979deeaee8be6fdc0f8a3723b616fa0660692a0ac955a4c4cce1116848a
 
-Codemap changes from HEAD, counting a replacement once:
-- architecture.md: 8%
-- data.md: 7%
-- dependencies.md: 13%
-- ui.md: 22%
-
-Source changes since the previous scan (A added, M modified, D removed):
-M	app/build.gradle.kts
-A	app/src/androidTest/java/com/example/LedgerInteractionsTest.kt
-M	app/src/main/java/com/example/MainActivity.kt
+Production audit follow-up on 2026-12-14
+14 Kotlin files changed since the earlier scan today. No additions, removals or dependency changes.
+Unknown model labels trigger fallback. Live matching checks sent times and retries while the inbox updates. Message comparison ignores surrounding whitespace. A failed inbox scan no longer skips bill reminders.
+architecture.md 4/42 (9.5%), data.md 6/42 (14.3%), dependencies.md 0/33 (0.0%), ui.md 0/31 (0.0%)
+M	app/src/androidTest/java/com/example/SaviorE2eTest.kt
+M	app/src/main/java/com/example/ai/AiCoreCategorizer.kt
+M	app/src/main/java/com/example/ai/OpenRouterCategorizer.kt
+M	app/src/main/java/com/example/data/ExpenseDao.kt
+M	app/src/main/java/com/example/receiver/IncomingSmsWorker.kt
+M	app/src/main/java/com/example/receiver/SmsReceiver.kt
+M	app/src/main/java/com/example/service/ExpenseProcessingHelper.kt
+M	app/src/main/java/com/example/service/LiveExpenditureNotificationService.kt
+M	app/src/main/java/com/example/service/SmsCatchUpWorker.kt
 M	app/src/main/java/com/example/ui/ExpenseViewModel.kt
+M	app/src/test/java/com/example/AiCategorizerTest.kt
+M	app/src/test/java/com/example/LedgerWorkerTest.kt
+M	app/src/test/java/com/example/ProductionAuditFixesTest.kt
+M	app/src/test/java/com/example/SmsParserAndRefundTest.kt
+
+Changes since the 2026-12-13 report (3.1.5, 82 Kotlin files, Room 12)
+The previous report predates the 3.1.6 map edits. It saved one aggregate hash.
+A and D compare paths with HEAD plus the previous report's additions.
+M estimates changes from modification times after the report. A timestamp alone cannot prove a content change.
+Added 41, modified 85, removed 0.
+
+Map differences against the working copies before this refresh
+Changed lines divided by the longer file, counting replacements once and including headers.
+architecture.md: 10/41 = 24.4%
+data.md: 12/42 = 28.6%
+dependencies.md: 6/33 = 18.2%
+ui.md: 7/31 = 22.6%
+
+Architecture
+Room 13 records Vault aliases and pending settings. Versions 14 and 15 index refunds, month history and recurring transactions.
+LedgerProjection shares due times. LedgerEntries and ExpenseFilter.matches serve both tabs. TransactionSheets, NotificationNavigation and RestoreCoordinator handle sheet state and routing.
+IncomingSmsWorker resolves inbox matches. No new exported components or backend routes.
+Release checks cover four API levels, a debug-signed optimized Vault test, version ordering and the signing certificate.
+
+Dependencies
+work-runtime 2.10.0 replaces work-runtime-ktx. Removed room-ktx and roborazzi-junit-rule.
+Lifecycle 2.8.7 to 2.9.4. AndroidX Test core 1.6.1 and runner 1.6.2 to 1.7.0.
+No new external service. Gradle now pins the wrapper checksum and locks the release runtime.
+Markdown last committed 90+ days ago: none
+
+Estimated source changes
+A	.github/check-emulator.sh
+A	.github/check-release-version.sh
+A	.github/workflows/emulator.yml
+A	app/gradle.lockfile
+A	app/schemas/com.example.data.AppDatabase/13.json
+A	app/schemas/com.example.data.AppDatabase/14.json
+A	app/schemas/com.example.data.AppDatabase/15.json
+A	app/src/androidTestRelease/java/com/example/OptimizedSmokeTest.kt
+A	app/src/androidTestRelease/test.pro
+A	app/src/main/java/com/example/ai/AiAmount.kt
+A	app/src/main/java/com/example/data/PendingRestore.kt
+A	app/src/main/java/com/example/data/VaultAlias.kt
+A	app/src/main/java/com/example/ui/LedgerProjection.kt
+A	app/src/main/java/com/example/ui/components/LedgerEntries.kt
+A	app/src/main/java/com/example/ui/components/NotificationNavigation.kt
+A	app/src/main/java/com/example/ui/components/RestoreCoordinator.kt
+A	app/src/main/java/com/example/ui/components/TransactionSheets.kt
+A	app/src/main/java/com/example/util/VaultIdentities.kt
+A	app/src/main/java/com/example/util/VaultPayload.kt
+A	app/src/main/java/com/example/util/VaultSmsIndex.kt
+A	app/src/optimizedSmoke/java/com/example/VaultProbe.kt
+A	app/src/optimizedSmoke/probe.pro
+A	app/src/test/java/com/example/AlertDeliveryTest.kt
+A	app/src/test/java/com/example/ExpenseFilterTest.kt
+A	app/src/test/java/com/example/LedgerEntriesTest.kt
+A	app/src/test/java/com/example/LedgerProjectionTest.kt
+A	app/src/test/java/com/example/LedgerWorkerTest.kt
+A	app/src/test/java/com/example/RestoreRecoveryTest.kt
+A	app/src/test/java/com/example/SchemaMigrationTest.kt
+A	app/src/test/java/com/example/SurfaceScreenshotTest.kt
+A	app/src/test/screenshots/analytics_dark.png
+A	app/src/test/screenshots/analytics_light.png
+A	app/src/test/screenshots/details_dark.png
+A	app/src/test/screenshots/details_light.png
+A	app/src/test/screenshots/ledger_dark.png
+A	app/src/test/screenshots/ledger_light.png
+A	app/src/test/screenshots/refund_dark.png
+A	app/src/test/screenshots/refund_light.png
+A	app/src/test/screenshots/targets_dark.png
+A	app/src/test/screenshots/targets_light.png
+A	settings-gradle.lockfile
+M	.githooks/pre-commit
+M	.github/workflows/ci.yml
+M	.github/workflows/release.yml
+M	app/build.gradle.kts
+M	app/src/androidTest/java/com/example/LedgerInteractionsTest.kt
+M	app/src/androidTest/java/com/example/NotificationRoutingTest.kt
+M	app/src/androidTest/java/com/example/SaviorE2eTest.kt
+M	app/src/main/AndroidManifest.xml
+M	app/src/main/java/com/example/MainActivity.kt
+M	app/src/main/java/com/example/SpendTrackerApplication.kt
+M	app/src/main/java/com/example/ai/AiCoreCategorizer.kt
+M	app/src/main/java/com/example/ai/OpenRouterCategorizer.kt
+M	app/src/main/java/com/example/data/AppDatabase.kt
+M	app/src/main/java/com/example/data/ExchangeRates.kt
+M	app/src/main/java/com/example/data/ExpenseDao.kt
+M	app/src/main/java/com/example/data/ExpenseEntity.kt
+M	app/src/main/java/com/example/data/ExpensePreferences.kt
+M	app/src/main/java/com/example/data/ExpenseRepository.kt
+M	app/src/main/java/com/example/data/InstrumentRuleDao.kt
+M	app/src/main/java/com/example/data/InstrumentRuleEntity.kt
+M	app/src/main/java/com/example/data/LedgerDeletion.kt
+M	app/src/main/java/com/example/data/MerchantRuleDao.kt
+M	app/src/main/java/com/example/data/MerchantRuleEntity.kt
+M	app/src/main/java/com/example/engine/LedgerAnalyticsCalculator.kt
+M	app/src/main/java/com/example/engine/RecurringDetectionEngine.kt
+M	app/src/main/java/com/example/engine/SpendLedger.kt
+M	app/src/main/java/com/example/receiver/CategoryActionReceiver.kt
+M	app/src/main/java/com/example/receiver/IncomingSmsWorker.kt
+M	app/src/main/java/com/example/receiver/SmsReceiver.kt
+M	app/src/main/java/com/example/security/AppSecurityManager.kt
+M	app/src/main/java/com/example/service/ExpenseProcessingHelper.kt
+M	app/src/main/java/com/example/service/LiveExpenditureNotificationService.kt
+M	app/src/main/java/com/example/service/NotificationRefreshWorker.kt
+M	app/src/main/java/com/example/service/SmsCatchUpWorker.kt
+M	app/src/main/java/com/example/service/SpendAlertManager.kt
+M	app/src/main/java/com/example/service/WeeklySpendDigestWorker.kt
+M	app/src/main/java/com/example/sms/SmsParser.kt
+M	app/src/main/java/com/example/sms/SmsReader.kt
+M	app/src/main/java/com/example/ui/ExpenseViewModel.kt
+M	app/src/main/java/com/example/ui/components/AnalyticsBarGraphs.kt
 M	app/src/main/java/com/example/ui/components/AssignCategoryDialog.kt
 M	app/src/main/java/com/example/ui/components/CalendarAnalyticsTab.kt
+M	app/src/main/java/com/example/ui/components/DailyBurnDownChart.kt
 M	app/src/main/java/com/example/ui/components/DuplicateSpendResolutionSheet.kt
+M	app/src/main/java/com/example/ui/components/ExpenditureHeroCard.kt
 M	app/src/main/java/com/example/ui/components/InstrumentEditorSheet.kt
+M	app/src/main/java/com/example/ui/components/InstrumentLiquidityCard.kt
 M	app/src/main/java/com/example/ui/components/ManualAddExpenseDialog.kt
 M	app/src/main/java/com/example/ui/components/ManualSmsSheet.kt
 M	app/src/main/java/com/example/ui/components/MerchantDetailSheet.kt
-M	app/src/main/java/com/example/ui/components/PermissionsBanner.kt
 M	app/src/main/java/com/example/ui/components/RecurringCommitmentsSheet.kt
 M	app/src/main/java/com/example/ui/components/RefundSettlementDialog.kt
-A	app/src/main/java/com/example/ui/components/SavioModalBottomSheet.kt
+M	app/src/main/java/com/example/ui/components/RuleReview.kt
+M	app/src/main/java/com/example/ui/components/SavioDeleteConfirmation.kt
+M	app/src/main/java/com/example/ui/components/SavioFloatingBottomBar.kt
+M	app/src/main/java/com/example/ui/components/SavioModalBottomSheet.kt
 M	app/src/main/java/com/example/ui/components/SettingsActionSheets.kt
+M	app/src/main/java/com/example/ui/components/SettingsScreen.kt
+M	app/src/main/java/com/example/ui/components/SpendBreakupPieChartCard.kt
 M	app/src/main/java/com/example/ui/components/TestSmsBottomSheet.kt
 M	app/src/main/java/com/example/ui/components/TransactionDetailSheet.kt
+M	app/src/main/java/com/example/ui/components/TransactionItemCard.kt
 M	app/src/main/java/com/example/ui/components/UnknownTransferSheet.kt
+M	app/src/main/java/com/example/ui/models/IntelligenceModels.kt
+M	app/src/main/java/com/example/ui/theme/Color.kt
+M	app/src/main/java/com/example/util/DatabaseBackupHelper.kt
+M	app/src/main/java/com/example/util/ExcelExportHelper.kt
+M	app/src/main/java/com/example/util/Formatters.kt
+M	app/src/main/java/com/example/util/InstrumentResolver.kt
+M	app/src/test/java/com/example/AiCategorizerTest.kt
+M	app/src/test/java/com/example/AuditHardeningTest.kt
+M	app/src/test/java/com/example/ExportReadinessTest.kt
+M	app/src/test/java/com/example/InterfaceStateRegressionTest.kt
 M	app/src/test/java/com/example/LedgerInstrumentAndBackupTest.kt
+M	app/src/test/java/com/example/NotificationReadinessTest.kt
+M	app/src/test/java/com/example/PonytailAuditFixesTest.kt
 M	app/src/test/java/com/example/ProductionAuditFixesTest.kt
+M	app/src/test/java/com/example/QueryReadinessTest.kt
+M	app/src/test/java/com/example/RecurringInputReadinessTest.kt
+M	app/src/test/java/com/example/SecurityAuditFixesTest.kt
+M	app/src/test/java/com/example/SecurityReadinessTest.kt
+M	app/src/test/java/com/example/SmsParserAndRefundTest.kt
+M	app/src/test/java/com/example/VaultReadinessTest.kt
 M	gradle/libs.versions.toml
+M	gradle/wrapper/gradle-wrapper.properties
 
-Architecture changes: hold-complete reset confirmation, shared category pills, distance-based sheet dismissal, and reversible blacklist visibility.
-Dependencies: Compose BOM 2025.02.00 to 2025.09.01. Material 3 1.4.0 provides the shared sheet thresholds.
-Working tree: uncommitted transaction-card, reconciliation, and instrumentation drafts were excluded from the scan.
-Staleness: no tracked Markdown files are 90 days old.
+Source inventory (SHA-256, path)
+56430091da6b2c756d7ff5a7b3d16fc376077d7af2c19c209ceb1f1d081b8195  .githooks/pre-commit
+d0a36ebb80da53c5f5cdd17626066dacabb3eb7cea20d00d3374637147d2c4a6  .github/check-emulator.sh
+7ff42d614224ef5f5ba98c0e5bf59da0446abeacc25a1151e6f1f2f8754cc76c  .github/check-release-version.sh
+1c18a4a3208c911425660af2d992b86f29864e7ffcf3504b78c5659a17b14c41  .github/workflows/ci.yml
+0eaf4bea8f90677bee7366ae91d6035737b9367ff18d53b32d40939222ea8303  .github/workflows/emulator.yml
+ce682fb7b0aca31d48820a43d34d9ac5cc97d9e48f49fc87fccfc5ef20202d42  .github/workflows/release.yml
+aff3fdce962daf1009295a7d8a059cbd1e377c955a3b221ba44ddf2a82dea228  app/build.gradle.kts
+bbf2baaf5d32bcdd7487565fd7bb4cbfe13ae5d55067ab08cf638e73fce02998  app/gradle.lockfile
+ce2f28fcdc803cde462c23f5c58917ce1b28272a6bce362e4183b283efc2ff5a  app/proguard-rules.pro
+a801cc48a208d95706954188cf87df0b3c31c4f18a7c240df798e16a64bbd3da  app/schemas/com.example.data.AppDatabase/10.json
+317a80305fe35c92d057a4fb418e621e684a4e200f32274769c5343ea484c85f  app/schemas/com.example.data.AppDatabase/11.json
+b4c789f4ed317c73b83c2bd36a0f8037716f82fb27479c040c25b3f85a3a2234  app/schemas/com.example.data.AppDatabase/12.json
+750b243d60170534e6a36f321201d473c325c90ed47f2ecb84e7fe27c8ec32d3  app/schemas/com.example.data.AppDatabase/13.json
+2e4d1993536fced7f60ee27e842b76de648e3243cbcd03815189e5ead0ebb200  app/schemas/com.example.data.AppDatabase/14.json
+72d99c73fc5da41ddff3e4ec50635335f13d10b693be665940d62c7c7249d188  app/schemas/com.example.data.AppDatabase/15.json
+967e1340891da347e7db06473069d577cfb6d93aff5963b314f3e65c21b0da36  app/schemas/com.example.data.AppDatabase/7.json
+51b6f84fb4fcb3c2e89c73a982c0e91218a8ba2fdcb4fb95b3f67216a91f04e5  app/schemas/com.example.data.AppDatabase/8.json
+dac6ddfeabd841946ffcccc78efc5d83bc3ac6c31e539c75bdc12ed8199f6dff  app/schemas/com.example.data.AppDatabase/9.json
+18dd100bb9e1d6c359d2f762cb943d3eed4cbced6ca1fab8d1fd9a24604b60bd  app/src/androidTest/java/com/example/LedgerInteractionsTest.kt
+8cbe9a4a22d9be0bbb98eca39c2c3b6cf75d693aa383a461d323b4efb38e241d  app/src/androidTest/java/com/example/MainActivityLaunchE2eTest.kt
+60ea5fff304edf8ae814cffc86666289df4758705aca46c2428339b79867a34b  app/src/androidTest/java/com/example/NotificationRoutingTest.kt
+40bbf109ce2d3f1765fe4c708588243b93a3a7154af1ea1ab2d502fe909dce6b  app/src/androidTest/java/com/example/SaviorE2eTest.kt
+dbdf435f71763d24926f468f607426985b901f08a0da0321400ef09a0b012121  app/src/androidTest/java/com/example/SnapshotDeviceTest.kt
+40fdbfc14111d1037f4a9e60e81b0d93d1a6882814ca29497392bc73d2e1f57d  app/src/androidTestRelease/java/com/example/OptimizedSmokeTest.kt
+b299c6184747feb0703307b0ba646422cf9accae009d778e965441a7ae5e1a8c  app/src/androidTestRelease/test.pro
+1cf723341deb8758056508d571d589c99dcaaf066cc9e06fa4647d21fa2b6047  app/src/main/AndroidManifest.xml
+43b6d86edc08c345d080632b2b5dada95d7982316479b10f584b83bac0877652  app/src/main/java/com/example/InternalNotificationRouterActivity.kt
+b1f0d213d2a4f7dd6195e7fee73b48c9320704796a0df01be9dcc6d2fe9e14b4  app/src/main/java/com/example/MainActivity.kt
+3616eb188b8487617743815dc45d901eb7f6c2f3f0c1e89238cee1f335518179  app/src/main/java/com/example/SpendTrackerApplication.kt
+a5198e44edc00f473df11e0d7c7cccdf6c15b02e37cacd101a3496389b7f8632  app/src/main/java/com/example/ai/AiAmount.kt
+6332f6b3051d8cd51cca8873000e65c6310960644b490ad7eaaa8913ed15e832  app/src/main/java/com/example/ai/AiCoreCategorizer.kt
+b0f9986c562505045f2e53cc3a2ae3fcc5b07398485ac680d8306ec570aca854  app/src/main/java/com/example/ai/CloudRequestSession.kt
+8b876c2d15faf8d152ca1ba19621d03de2686b2411488f187e638157d467e0aa  app/src/main/java/com/example/ai/OpenRouterCategorizer.kt
+f7000f3b9c0792cf6150020300b55e5b15d2e1a71706698271bf3d5fb9fcd78c  app/src/main/java/com/example/ai/OpenRouterClient.kt
+52016507536403a0c39bafd0b6aa76ab836f6e36392d60db5f0f084fb2b94d2a  app/src/main/java/com/example/data/AppDatabase.kt
+18f1c4d101c8b1fbab78dcfa4114b2acef5b2fdb25d0bcbca9ff5b7b6fe1181c  app/src/main/java/com/example/data/ExchangeRates.kt
+aba8ce89395306d807f6a9d057dbac1d20ff6e880eccff673701d73f61ec1ff5  app/src/main/java/com/example/data/ExpenseDao.kt
+39c202b1524155b25666b23ed337338ac77b8485b49edcd4c0aa79d3db347d16  app/src/main/java/com/example/data/ExpenseEntity.kt
+7a4492555130589e593049869b50549f1cb195b74fecae879c3fcac61638b3f7  app/src/main/java/com/example/data/ExpensePreferences.kt
+3978c8d5caec23eaa6bc858525b7fa1621c40a6537090f9f78321e142fb6588a  app/src/main/java/com/example/data/ExpenseRepository.kt
+0363e97f7db5f6f4b023333460f6724f2d0daef470b205fd77de1b586988340b  app/src/main/java/com/example/data/ExpenseType.kt
+ebbd7637c492d951edb7376efca1a19b3e5c74ee69c493c1e213fbbeafc52002  app/src/main/java/com/example/data/InstrumentRuleDao.kt
+24ce9bb2b24fe473c0898dfbb10ce95a5c827be60325a66f60cbfb1a1e54ccaf  app/src/main/java/com/example/data/InstrumentRuleEntity.kt
+2270c20d302b2aaad8a41d332bb96f8fef577b9e07c7c7b8df82d74398ea105e  app/src/main/java/com/example/data/LedgerDeletion.kt
+09816e8adb5e9c385a054fe7235ea8213a99192919bbbfe29ff4614274847b1f  app/src/main/java/com/example/data/MerchantRenameRule.kt
+bf39409bbb0e5d5265b982d000598e09f8c64bfe7c0c74687b65457862e81693  app/src/main/java/com/example/data/MerchantRuleDao.kt
+41f8d70890f794e9d8fe2c453c1103ca17cbde5c41ac637ced1af205695b1a7b  app/src/main/java/com/example/data/MerchantRuleEntity.kt
+e060069e114de76d31d7de4ab1c194df80e6014e3f66b995a3c8f0f430dd54eb  app/src/main/java/com/example/data/PendingRestore.kt
+bef8edd83c6fce4f0d9224bca0446515cf987e83389bdd172d245c1411d20bfd  app/src/main/java/com/example/data/VaultAlias.kt
+d1918d55d5e4f15e0be793f45e242c7af0e5dd62f4a75ab86c1ad85fa537c19d  app/src/main/java/com/example/engine/LedgerAnalyticsCalculator.kt
+ae6db767d2f68e958a20e85b76edbd8844e30beeb60f6854a7b68b052bddb2b2  app/src/main/java/com/example/engine/RecurringDetectionEngine.kt
+ac9f2172c75507e5be3dce1afa03e067103d592128e701fe73288a1c9e4a9ecd  app/src/main/java/com/example/engine/SpendLedger.kt
+619381b8a55a75fe4faf0682c21cb5839c417377184621b13f8b32f65fc1d574  app/src/main/java/com/example/receiver/BootReceiver.kt
+051c20efafcd4276e14ab3feb39f57e39d6e639fb4cb2806095f7b8e21ce7577  app/src/main/java/com/example/receiver/CategoryActionReceiver.kt
+5d2e376e2058787de66f5e69aa6365051b58b0ad83a1ceddb6b09a7d9928f503  app/src/main/java/com/example/receiver/IncomingSmsWorker.kt
+e35cbbfa7ee2c46f8551e280634dff62af8a490820f824df4ac51bb50efe9acf  app/src/main/java/com/example/receiver/SmsReceiver.kt
+d1da2381a61e33d9515be8de3e90100bd6eacc90159225d89bb58f0f9c3cc4d3  app/src/main/java/com/example/security/AppSecurityManager.kt
+1b0a24906b8c09405f14f318884a1e07f123b6779139d95a51a6813f3f790fae  app/src/main/java/com/example/security/SnapshotSecretStore.kt
+0e9525ac36529404e069e764b7fcd96f5da945a733c64d9f8fdb90e5e91291ab  app/src/main/java/com/example/service/ExpenseProcessingHelper.kt
+a6bfe97e3b550ed28056429f43cf2d7bdfb4f7fe739c131917aa1d719de08084  app/src/main/java/com/example/service/LiveExpenditureNotificationService.kt
+a37679babf1528d42c0e728a99bf1b94f4e58b722ac931fc25b3a1f738bb2f16  app/src/main/java/com/example/service/NotificationRefreshWorker.kt
+5b59fe9cc2e1beebefd094df9d28116045b95e36174f04f7dc093b95d46c81ce  app/src/main/java/com/example/service/SmsCatchUpWorker.kt
+75c859f4e23b62e21c7e3de149889ca3283ebae4942823097385ea00e5f79ba0  app/src/main/java/com/example/service/SpendAlertManager.kt
+a59900883d8d2e17e7ae468174a235b80901abb1ac32ede0c14324f1656d2ea9  app/src/main/java/com/example/service/WeeklySpendDigestWorker.kt
+78284cff7654af923982b90a4051898d6fc163f83184bf74ce7086e0a8aa1df4  app/src/main/java/com/example/sms/ParsedSms.kt
+af18e80fa405ab72d2a0b98f2a93b68ad07430ec8c9801e37acfd2dc11d9b82c  app/src/main/java/com/example/sms/SampleSmsData.kt
+35fc0c4f366cf945eecd59b9c5c5b0b9b55c018a2e7a2e311d9176dc3a7ccd2a  app/src/main/java/com/example/sms/SmsParser.kt
+a89b6623b629fe3313a1f85e9ad14c3818d691622034ec2984d2188f4a8fe112  app/src/main/java/com/example/sms/SmsReader.kt
+f0d7e1a0616ff3c31281c5ec0e37927bf794df1e544a31c4ac48365806b598a8  app/src/main/java/com/example/ui/ExpenseViewModel.kt
+39608a89ef8d2b17bfe04bee0d8bcc2b03ce15f1769528c5e04f51a272a68c22  app/src/main/java/com/example/ui/LedgerProjection.kt
+3a075db3826bef75c8e3d19638e4140ac4ac0903ea36c153480ad39f056a59c0  app/src/main/java/com/example/ui/components/AnalyticsBarGraphs.kt
+6176ba40bdb2185d20fbd631ebe116f0b566557d6263c781f9610542442266e2  app/src/main/java/com/example/ui/components/AssignCategoryDialog.kt
+be8336cacc95f85402ad483c35ceaea9a2b8a6bd4c8e108ced23cb371e9af087  app/src/main/java/com/example/ui/components/BiometricLockOverlay.kt
+04bc9282d85e7489678d4ec42282ff143fdc28b7dae4bf169e72047aabe5fe8f  app/src/main/java/com/example/ui/components/CalendarAnalyticsTab.kt
+1631015ca42cdcd34ee0bb7f262bdd18db9cf11db093838d2f40f6fe73846d19  app/src/main/java/com/example/ui/components/CategoryIcons.kt
+ae95f9d130ea690f2f4b22ed6316c68bd41276ef55335db78d270f05a7ed145d  app/src/main/java/com/example/ui/components/DailyBurnDownChart.kt
+8fd2d1e7de42daa946e749f46c8b24702079b9203948981863d32316ad47fa94  app/src/main/java/com/example/ui/components/DuplicateSpendResolutionSheet.kt
+0451e751494865e8f471dac83ede88a48c906f9c24cb142ae24992626861ff4c  app/src/main/java/com/example/ui/components/ExpenditureHeroCard.kt
+070017f86b9a8c5b45b9fab96fde6b57ed0c4e75f1c45b9e08e4e67831c052ff  app/src/main/java/com/example/ui/components/InstrumentEditorSheet.kt
+9abecb768d3292266853a777fa62239a6b15ef9743fb31d9e5b1398a17e6e76e  app/src/main/java/com/example/ui/components/InstrumentLiquidityCard.kt
+9d4ec137a3577367915f1d317b88ad81cec69897baf3291109308bf86ec8a1be  app/src/main/java/com/example/ui/components/LedgerEntries.kt
+24a6ffcb8f903a36f6090461aaf1098f234460a131b2071c23418617cdf1a24b  app/src/main/java/com/example/ui/components/ManualAddExpenseDialog.kt
+a70b485c20ff1c62543963b1fc89b9e7d515449191b9a9baecbcbafe40251cb5  app/src/main/java/com/example/ui/components/ManualSmsSheet.kt
+d7c9867cb4649f04ac17bfdf845d9f1298dece1018efb046fe039979ae38a627  app/src/main/java/com/example/ui/components/MerchantDetailSheet.kt
+2ef78ade0eef463e87fe850246428bce836ac73b00f5e0900fd469038a702c13  app/src/main/java/com/example/ui/components/MonthSelector.kt
+9f352d8689a9cd2f595c78ee9d69a4d1dfeff4a581b8725a8a61886f5766e5b4  app/src/main/java/com/example/ui/components/NotificationDraftGuard.kt
+a62091ddddaecdba387de2799e94f127c2b70ae40a18268174f1d610c8b38460  app/src/main/java/com/example/ui/components/NotificationNavigation.kt
+560df555dbbf5af9be1a5a4b6cb618ac109834294940d825069da41fc2a97247  app/src/main/java/com/example/ui/components/PermissionsBanner.kt
+788beaa1e4fc4b1628f3cc3f8b617cbf87ff0f2a56cd6340d654be782ff12e0d  app/src/main/java/com/example/ui/components/RecurringCommitmentsSheet.kt
+521bd2b57d6c3114658766f6e2a87fa47966ff36aa83cfaa4db388b8e13bf012  app/src/main/java/com/example/ui/components/RefundSettlementDialog.kt
+874969e57328d48aabc595bc1f2cdd708ac80f31879ce77c9c8be6c3428a0342  app/src/main/java/com/example/ui/components/RestoreCoordinator.kt
+8a512a9181bca647636056c9acb792dc02dc11ac90d5a70567a512f231be89ae  app/src/main/java/com/example/ui/components/RuleReview.kt
+7e69dc41011a16f81de9633101539b83ed67746531523fae1dcdf311036baa69  app/src/main/java/com/example/ui/components/SavioDeleteConfirmation.kt
+198d7c3b78205ab3c150b440784b49e9f10c81959f70d6561cba605b67583fc2  app/src/main/java/com/example/ui/components/SavioFloatingBottomBar.kt
+80b6a1b03255b470d3f51c5c8ee20b31af4220fc78bbe1e7e4cbe273f23a3ae3  app/src/main/java/com/example/ui/components/SavioModalBottomSheet.kt
+442d078183fdeba248e2145285dc0457aaeab0e8e857a8275c7b6b52055dad44  app/src/main/java/com/example/ui/components/SavioPicker.kt
+af5dbba66eaaad52b55ea3cc27fdc77e2cd97edae0a6acee4de077a952228914  app/src/main/java/com/example/ui/components/SavioSplashOverlay.kt
+adad0b6dfc7147a484b9c163b0e83c50e5fe22f30b30c8f5eee378e5d8443415  app/src/main/java/com/example/ui/components/SearchFilterBar.kt
+0a4bc55a4fc13c9e4846934fd3ff43fcc056ffd7faf1b009d8f7073b93bb044d  app/src/main/java/com/example/ui/components/SettingsActionSheets.kt
+b588a3660b1f71a7c3b2b90f27d1171da6076ece26984a167feaeb14604bdbc5  app/src/main/java/com/example/ui/components/SettingsScreen.kt
+2349d5c45bf15576716b211b37d9196fd8571c59b4bcec5835d4c1d52e68220b  app/src/main/java/com/example/ui/components/SpendBreakupPieChartCard.kt
+075c7f38201078c40fbe932835db5752d3b41741ade8ef9fa823fae8e1a18395  app/src/main/java/com/example/ui/components/TestSmsBottomSheet.kt
+3a49402c7e37852b09fda869b1dbb1a8e7e87e8585b16da36ac6d6dbc83a13b6  app/src/main/java/com/example/ui/components/TransactionDetailSheet.kt
+e72c4d34fb850a684821e3c57eddc0d21aa0f98d622faf8cc56261a749ce1fed  app/src/main/java/com/example/ui/components/TransactionItemCard.kt
+18b450e6bf08c957a53393d5fde80153a82f75686a37019d0e1b30be4b616c0f  app/src/main/java/com/example/ui/components/TransactionSheets.kt
+8c748b9a3cff7ae761485692299a709de64a357b4425deecbef0b08c0e3d79b5  app/src/main/java/com/example/ui/components/UnknownTransferSheet.kt
+933bb3f0d0dac1037152e486e61757d70bf1996d0dfa2d04adbeb64a3abc6f53  app/src/main/java/com/example/ui/models/IntelligenceModels.kt
+4d7b7528fb2030901d5920ac1fc4936f651e1c950f7e91f917035a49b05a08c2  app/src/main/java/com/example/ui/models/MonthAnalytics.kt
+df86d3c76211d706b4687c5644b21a5f428c31c5b17c6536500b13d47c95c5b7  app/src/main/java/com/example/ui/theme/Color.kt
+4a333a5a54f323a134a65a6a759213b8699838598194e0706c108a6e28e896e5  app/src/main/java/com/example/ui/theme/Theme.kt
+daecdbdba122479a1aa1d6ad9f427904e56d3194d47f057390840930614aa7c7  app/src/main/java/com/example/ui/theme/Type.kt
+bd50c70408240608ba4e44e61a863048719be264904bc18a7c534adffbde581a  app/src/main/java/com/example/util/DatabaseBackupHelper.kt
+d9785401ef159dba840530490c8aa2ac8bdf08236af4a7e266c96096f56077cb  app/src/main/java/com/example/util/ExcelExportHelper.kt
+8cda9b6a3aa43b44692c7728d9f3fee288f6f9e99177afb34fabf1453bfe5de3  app/src/main/java/com/example/util/Formatters.kt
+1b86cb6d3c363ab0ab6bf304532dd45d291a5f1b4ada5a20086d3a1a7025557b  app/src/main/java/com/example/util/InputValidation.kt
+58429d1dbd24b508c2d13274835c62db4e8c5780f50c961e1430c8998695c4e8  app/src/main/java/com/example/util/InstrumentResolver.kt
+f4a80623453e3756ee9e4b831dff791d38dcb62109bd3e12a2a038ffcb7cf4fc  app/src/main/java/com/example/util/VaultIdentities.kt
+a0c56c1ae3c317b85f54a56c3cc7aa6a0ab5f63f5e83c04d62f4866d2dc393b2  app/src/main/java/com/example/util/VaultPayload.kt
+b6c9336f2e4007dc306053e8dbfadbccc74c1fd0dc1c8a273919d93e7898c3d3  app/src/main/java/com/example/util/VaultSmsIndex.kt
+b06a17502c0020f8946b715c0191c090acbda1f8f0b25cb496ad1e78c5306c51  app/src/main/res/drawable/ic_launcher_background.xml
+796ae7c05a4c858b6ab833b0d3e79a6373db4ab3ec9ceddc9ca9bf3df18ceb51  app/src/main/res/drawable/ic_savio_launcher_foreground.xml
+eedd55684627c4c2fad1b8b4070262f6640522bfd6819ad7810819300774a764  app/src/main/res/drawable/ic_savio_launcher_monochrome.xml
+aaafaa4b7a253b5aa4a0b6409ef5a2a33f97af6b8eb72801f9aeb67b516913a3  app/src/main/res/drawable/ic_savio_logo.xml
+055d8ad2252fc1a6547d053a51db16d6192d506e4a5291881c6596d6f6b5e980  app/src/main/res/drawable/ic_savio_watermark.xml
+7ea2d23345860631c2f83a9611dbcd1fa81b142a7759cc5816d6e0d86cf1cb8f  app/src/main/res/drawable/ic_shortcut_cash.xml
+7695f4c7d4e0a4b8d4b13715e680ff4e55bd577226aba537526b9516c77a6e63  app/src/main/res/drawable/ic_shortcut_sync.xml
+15ecd3a13d9990ba8331267e56c7ed8800e3abe54ad882bd7f070243f0dc3283  app/src/main/res/drawable/ic_stat_rupee.xml
+ca8baac5088cd57fed4106f036d962bd77843cb8b0fc6ed949a5b890a58668f3  app/src/main/res/font/host_grotesk_bold.ttf
+23d29d2955ca3434d679038ebe2883686aae7a59f7d4fb2be2da3d72330a2b18  app/src/main/res/font/host_grotesk_extrabold.ttf
+aa55f8a453cad09482971222544793fdfae3574efb9f4c3ac2956736c590a892  app/src/main/res/font/host_grotesk_medium.ttf
+db8de0fe76f74a3d2f7bd5b6a982909a22d77a252bd6c436395ff1455e3841e3  app/src/main/res/font/host_grotesk_regular.ttf
+9934f051728ff6a87607a7687872b42f145010d2c712e08289879c11b4308aaf  app/src/main/res/font/host_grotesk_semibold.ttf
+731c1afd9350fdd25c2e697200a4462d3e71a14251fd2d1f4748d946c0296d01  app/src/main/res/mipmap-anydpi-v26/ic_savio_launcher.xml
+731c1afd9350fdd25c2e697200a4462d3e71a14251fd2d1f4748d946c0296d01  app/src/main/res/mipmap-anydpi-v26/ic_savio_launcher_round.xml
+936ada198e388ce77c839d95623349a6e351747ab49c67c42618d2e7ca0c9b3f  app/src/main/res/mipmap-hdpi/ic_savio_launcher.png
+c2b0b597b978df0aca9b063424911f66298167fc66234752cec125efca996dda  app/src/main/res/mipmap-hdpi/ic_savio_launcher_round.png
+b21dea546b42701a82acc5d5d4b6924c135b74f311f71f79ac33d3945e0b0a20  app/src/main/res/mipmap-mdpi/ic_savio_launcher.png
+d823a749c21fe267185f2d292c5d5ea36ca7d47ba404ac314b418c96e7f5ae49  app/src/main/res/mipmap-mdpi/ic_savio_launcher_round.png
+afa872954d0c109783cd0e6451d7f01a8744171614e7f2563deedc4edd0d34b6  app/src/main/res/mipmap-xhdpi/ic_savio_launcher.png
+b1c265dda9af4c9abb20aa7d450b5ef9642c3e87ede953652ce68bca0235607b  app/src/main/res/mipmap-xhdpi/ic_savio_launcher_round.png
+b0078c1c97bc3070c933cc63cda4dd08e7ed6639d8db1d0b90d142e92f5010b4  app/src/main/res/mipmap-xxhdpi/ic_savio_launcher.png
+6a038e0592f7676c2e68620b01ec8d08df3542ca7aac61f59169e5b3b6506ab0  app/src/main/res/mipmap-xxhdpi/ic_savio_launcher_round.png
+3a428ef7f98e9467f26e75b44c4a635a6ecd5c73411036f1bc44047de6aa72cf  app/src/main/res/mipmap-xxxhdpi/ic_savio_launcher.png
+2f4be0775e449f32b792c1c66bbf901a09a9597c0052a9d364ef00e562707fce  app/src/main/res/mipmap-xxxhdpi/ic_savio_launcher_round.png
+6ca9e278d5f81de635f519a204eb5d2ff4ae97c7471cfb0f0b5761a6ff7cd1f9  app/src/main/res/values/strings.xml
+03473490f475f8aeea850aa7dee905a0b48dbfaaacd39db515f707cca25b7742  app/src/main/res/values/themes.xml
+cd7b04bd79bc603dd76360194b9c04eadbcb0e24496f2f4a577e10a20c679e49  app/src/main/res/values-v31/themes.xml
+8cec05860e9c1754ec093810eff816d8fee715421cf984caca024a48e3b2cd96  app/src/main/res/xml/backup_rules.xml
+df7bc548e644ef7b4ab4967385729e39cd250a4d0541e55a94b70f5ce249f185  app/src/main/res/xml/data_extraction_rules.xml
+c97a012c149d76ab14ee2bee655f776080f92d7dc2f9b389fb13c7444a76374d  app/src/main/res/xml/file_paths.xml
+eaeed78255ea540a7238d6d0869d7d9b51a6fea146cd5d7105906666b9a50b1b  app/src/main/res/xml/shortcuts.xml
+c30d0caa5fa8410eabe5d7e5089de7b0205479efe34b9f3dffb9f77f9d244ef6  app/src/optimizedSmoke/java/com/example/VaultProbe.kt
+cb357e608ac69574cc19c345ceee429c5a35dbf86f013143106cbb8c612c3039  app/src/optimizedSmoke/probe.pro
+643f9b12199231534fd590c9de02fb940a6be343fb09ce862c1694aaa349ca53  app/src/test/java/com/example/AiCategorizerTest.kt
+a621613b893f33c075c25b30f8e61948821dcb7f1a25c7b37cf14969b8937033  app/src/test/java/com/example/AlertDeliveryTest.kt
+930de4633ef86bd5695f90d46847a7ba8c2a955500314c395a78d597000d5a47  app/src/test/java/com/example/ArchitectureDeepeningTest.kt
+2db190e11bf6eedee30df46e2f6a94cebc1877a4e9bbbd0cd454945e95e9e9c0  app/src/test/java/com/example/AuditHardeningTest.kt
+1d54b7def97eba7056b9e11bd263208f458e8f51214f35f4bf10d88429236835  app/src/test/java/com/example/CloudRequestReadinessTest.kt
+6a4628bb5dd75eb0d710abcecf01e31da72e9812c14f43d1914f4946750b9de5  app/src/test/java/com/example/ExchangeRateTest.kt
+15017a7f562fbebc0b65eb427f7a2ff21886601ad0356c0e15c7ae7f4b50a4df  app/src/test/java/com/example/ExpenseFilterTest.kt
+7cebfc764754b90f8e9ba2bb4ad7e841818df5ab0c30f776abc5cd2aa761e69e  app/src/test/java/com/example/ExportReadinessTest.kt
+13bfb3c0843ec76615856a4d8578ece883f36139e4cb67d43230eb252321e108  app/src/test/java/com/example/GreetingScreenshotTest.kt
+970132edca569ffe41e2fdf1bdeb68a02f19b426c44324ebbcd5948781886e8f  app/src/test/java/com/example/InterfaceStateRegressionTest.kt
+52da15452ca04f138c47069b894fe2fec8124c270fb42f1a93824755de02374e  app/src/test/java/com/example/LedgerEntriesTest.kt
+2e2169c153cf33c4dc3963e36dc31f448fe7890de24ba8e5e3b73e4ce3582536  app/src/test/java/com/example/LedgerInstrumentAndBackupTest.kt
+dd8fc44c5ca3e2a639a69db056f581248edb228583fd4afa73fe2efa7851bd89  app/src/test/java/com/example/LedgerProjectionTest.kt
+cb4f1e34427539ba94cbe452e52e35b1d65dbd6b24c6c0642b290fbb57c85817  app/src/test/java/com/example/LedgerWorkerTest.kt
+97cb3d2875a9ee7fa4cbc6ed82b7dc72837691522c3dc48dc12f8acd3a57e434  app/src/test/java/com/example/LegacySamplesTest.kt
+da906e3ff211b383be5402094dabba29ea944ce894bc21ecbec5e6edf731c04d  app/src/test/java/com/example/NotificationReadinessTest.kt
+f4f20836adabcf6541ca47355579db2837dfc2ecb1291bb4b9bc78d28635310e  app/src/test/java/com/example/PonytailAuditFixesTest.kt
+c8f5286c8c8ee743b5da45cc2b95e60eab3f9a0ba80c102c2853d032ea941939  app/src/test/java/com/example/ProductionAuditFixesTest.kt
+ded0feaaf80c845da36a90725707227dc53926d101c5c0d836ba9d69f6fcfcef  app/src/test/java/com/example/QueryReadinessTest.kt
+2564ddf5e3fe850333ced93de71db7eec723e6d33262f9bb5e3a92dbd25e83d3  app/src/test/java/com/example/RecurringInputReadinessTest.kt
+bcfc2266f977a05764788ac3852008a4967fd9462aff71975776a916f2087f2f  app/src/test/java/com/example/RestoreRecoveryTest.kt
+d1f81f59abb96c204cc090e1a03643d9d8fffbe98c4379353a5bb684db374d0c  app/src/test/java/com/example/SaviorEnhancementsTest.kt
+3b50fa462b1eda88ab5789f0877a1318abd92bdef7617ac5b18b1e7051e92f47  app/src/test/java/com/example/SchemaMigrationTest.kt
+3aee8c0a522dad677bfa67c27bb4ab8015b6c0cf675f101ef76a09f63c492e54  app/src/test/java/com/example/SecurityAuditFixesTest.kt
+81adfa47c5c1d41af0ac22512ec79999a11eaf1d68356a8f3361e024a4ed7c7a  app/src/test/java/com/example/SecurityReadinessTest.kt
+d0bd684c2fa71422b2e2c28027142b0ddcaa257107774f90a4e92a07c7c40b7f  app/src/test/java/com/example/SmsParserAndRefundTest.kt
+df12b20fb1a10cc9186f5113e8ad2af239c18a8b5680747fe6d4bcbe7e3dee72  app/src/test/java/com/example/SnapshotReadinessTest.kt
+69336272fb66f50263b851689e2052eb7c745a13d49a778491fbd51ccaf85d0c  app/src/test/java/com/example/SurfaceScreenshotTest.kt
+9bad73ae988d8dccc335ddcb60ea7f08a248753599b67c77170eeea8ca7ded3a  app/src/test/java/com/example/VaultReadinessTest.kt
+0f2a01e2c23ad413c76c18bed62c6890ec687c87307342e64355c9b645b64813  app/src/test/java/com/example/util/InputValidationTest.kt
+bfe0c623a7369f4795fa2704e378342f754f079aa8a886709f9bf73399d426e5  app/src/test/screenshots/analytics_dark.png
+764d8aa19e0f761cac9e69d5f6fe99c17d3b971c1c6b7fbd8847e9a55442e27c  app/src/test/screenshots/analytics_light.png
+1b4e056760eba9ae2bb0357da59819c2b299d82a64dc912a7fbb8df0b7bfb841  app/src/test/screenshots/details_dark.png
+66c229302e566359366908265f8c6fd3b5d4a36b557a0f99201ed8dfc0199f8d  app/src/test/screenshots/details_light.png
+d3fba4f8099ac593825174f50828e446c72e7896dee92d291b91a912acb83f41  app/src/test/screenshots/greeting.png
+ee0cc80fc2ce73cb03525e859d44c611da10d63744d63f2b152902369ffe8682  app/src/test/screenshots/ledger_dark.png
+a59ac0ae6b0807054102053fa375e16b72ad4153e7d6d00781bf65eefe047abd  app/src/test/screenshots/ledger_light.png
+cb6d0c79ffab0a094d0c8840bc186d67045a5cfa7acb44b10fea57364c4e8c9c  app/src/test/screenshots/refund_dark.png
+e0882943dc47c5911c2201260fa597fc26c1ae3f9944eb56d208b4854380e09c  app/src/test/screenshots/refund_light.png
+0f2c167434fb96ee92640fbb25b761e62aa5beeeb7386f33ab66ab3779594891  app/src/test/screenshots/targets_dark.png
+059fdd2b131ff00b9e49054fd934a15fdf1f94d3e3736f3a1e8f3665c9771be1  app/src/test/screenshots/targets_light.png
+71a325324526b83f32b37433f07fc5777b745eaf8a79b116fb50ecb309675038  build.gradle.kts
+4f02983128fe37582090cab1f19cc3edcf74234492e868b949a374ec3e2434b8  gradle/libs.versions.toml
+381dff8aa434499aa93bc25572b049c8c586a67faff2c02f375e4f23e17e49de  gradle/wrapper/gradle-wrapper.jar
+1e3d87ddfd70069f68afa0c9ddcaab26913c3baf3d809447b0362d2d49f57325  gradle/wrapper/gradle-wrapper.properties
+f46953b0506c51c9af9d2bba4e41d36a11f6b2e4e76cc064b73a794a61b248a5  gradle.properties
+e58bb2ed80db9f829601a658d7c33b9802eb7d2191c31e79c28e01f14c225926  settings-gradle.lockfile
+949f9fa9af4081a2c55f90705ddf930bac9c888aa9f824599486c669c61e9f00  settings.gradle.kts

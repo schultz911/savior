@@ -33,6 +33,30 @@ class SecurityReadinessTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun expiredPickerLocksInEitherCallbackOrder() {
+        for (resultFirst in listOf(true, false)) {
+            AppSecurityManager.unlock()
+            AppSecurityManager.markAwaitingActivityResult()
+            AppSecurityManager.onAppBackgrounded()
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(61))
+            if (resultFirst) AppSecurityManager.onActivityResultCompleted()
+            AppSecurityManager.onAppForegrounded(true, 0)
+            if (!resultFirst) AppSecurityManager.onActivityResultCompleted()
+            assertTrue(AppSecurityManager.isLocked.value)
+        }
+    }
+
+    @Test fun pickerExceptionEndsOnTheNextBackgroundTransition() {
+        AppSecurityManager.unlock()
+        AppSecurityManager.markAwaitingActivityResult()
+        AppSecurityManager.onActivityResultCompleted()
+        AppSecurityManager.onAppForegrounded(true, 0)
+        assertTrue(!AppSecurityManager.isLocked.value)
+        AppSecurityManager.onAppBackgrounded()
+        AppSecurityManager.onAppForegrounded(true, 0)
+        assertTrue(AppSecurityManager.isLocked.value)
+    }
+
     @Test fun returningFromFilePickerCannotClearAnExistingLock() {
         AppSecurityManager.lock()
         AppSecurityManager.markAwaitingActivityResult()

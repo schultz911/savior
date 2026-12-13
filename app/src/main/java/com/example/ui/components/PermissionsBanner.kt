@@ -1,8 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,13 +34,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -85,7 +87,7 @@ fun ScanInboxButton(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
-    val progress = remember { Animatable(0f) }
+    var progress by remember { mutableFloatStateOf(0f) }
     val scanInbox by rememberUpdatedState(onSyncInbox)
     val resetAndRescan by rememberUpdatedState(onResetAndRescan)
     var isHolding by remember { mutableStateOf(false) }
@@ -113,7 +115,7 @@ fun ScanInboxButton(
             )
             .background(SavioEmeraldContainer)
             .drawBehind {
-                val p = progress.value
+                val p = progress
                 if (p > 0f) {
                     drawRect(
                         color = fillColor,
@@ -127,17 +129,20 @@ fun ScanInboxButton(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isHolding = true
                     var completed = false
-                    val animJob = scope.launch {
-                        progress.snapTo(0f)
-                        if (isReducedMotion) {
-                            delay(RESCAN_HOLD_MILLIS.toLong())
-                            progress.snapTo(1f)
-                        } else {
-                            progress.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = RESCAN_HOLD_MILLIS, easing = LinearEasing)
-                            )
+                    val progressJob = if (isReducedMotion) null else scope.launch {
+                        val motionScale = coroutineContext[MotionDurationScale]
+                        while (progress < 1f) {
+                            withFrameNanos {
+                                val elapsed = SystemClock.uptimeMillis() - down.uptimeMillis
+                                progress = if (motionScale?.scaleFactor == 0f) 0f else {
+                                    (elapsed.toFloat() / RESCAN_HOLD_MILLIS).coerceIn(0f, 1f)
+                                }
+                            }
                         }
+                    }
+                    val holdJob = scope.launch {
+                        val deadline = down.uptimeMillis + RESCAN_HOLD_MILLIS
+                        delay((deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L))
                         completed = true
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         resetAndRescan()
@@ -145,23 +150,14 @@ fun ScanInboxButton(
                     val up = try {
                         waitForUpOrCancellation()
                     } finally {
-                        animJob.cancel()
+                        holdJob.cancel()
+                        progressJob?.cancel()
                         isHolding = false
+                        progress = 0f
                     }
 
-                    if (up == null) {
-                        // Interrupted/cancelled gesture (scroll, second finger, focus loss): reset cleanly, never misfire
-                        scope.launch { progress.snapTo(0f) }
-                    } else if (completed) {
-                        scope.launch { progress.snapTo(0f) }
-                    } else {
-                        val wasQuickTap = up.uptimeMillis - down.uptimeMillis < RESCAN_HOLD_MILLIS / 4
-                        scope.launch {
-                            if (isReducedMotion) progress.snapTo(0f) else progress.animateTo(0f, tween(150))
-                        }
-                        if (wasQuickTap) {
-                            scanInbox()
-                        }
+                    if (up != null && !completed && up.uptimeMillis - down.uptimeMillis < RESCAN_HOLD_MILLIS / 4) {
+                        scanInbox()
                     }
                 }
             }
@@ -269,7 +265,7 @@ fun PermissionsBanner(
                 } else {
                     "Grant SMS and Notification permissions so the app can automatically detect bank alerts and show your live monthly spend in the status bar."
                 },
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
                 color = SavioSlateBody
             )
 

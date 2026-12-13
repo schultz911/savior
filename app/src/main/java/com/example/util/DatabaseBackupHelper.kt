@@ -1,11 +1,16 @@
 package com.example.util
 
+import com.example.data.effectiveCategoryLimits
+import com.example.data.matchKey
+
 import android.content.Context
 import com.example.data.LedgerDeletion
+import com.example.data.VaultAlias
+import com.example.data.finishPendingRestore
+import com.example.data.PendingRestore
 import com.example.data.ExpenseDao
 import com.example.data.ExpenseEntity
 import com.example.data.ExpensePreferences
-import com.example.data.ExpenseType
 import com.example.data.InstrumentRuleDao
 import com.example.data.InstrumentRuleEntity
 import com.example.data.MerchantRuleDao
@@ -13,18 +18,15 @@ import com.example.data.MerchantRuleEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import java.nio.ByteBuffer
 import java.security.SecureRandom
-import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -32,6 +34,8 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 object DatabaseBackupHelper {
+
+    internal class VaultTooLargeException : IllegalArgumentException("Backup file exceeds maximum allowed size.")
 
     class VaultSaveException(cause: Exception) : Exception("Could not save the restored vault.", cause)
 
@@ -42,7 +46,7 @@ object DatabaseBackupHelper {
     internal const val MAX_VAULT_FILE_BYTES = 25 * 1024 * 1024
     internal const val MAX_DECOMPRESSED_JSON_BYTES = 50 * 1024 * 1024
 
-    private fun readBoundedBytes(inputStream: InputStream, maxBytes: Int, label: String): ByteArray {
+    private fun readBoundedBytes(inputStream: InputStream, maxBytes: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(16 * 1024)
         var total = 0
@@ -51,7 +55,7 @@ object DatabaseBackupHelper {
             if (read == -1) break
             total += read
             if (total > maxBytes) {
-                throw IllegalArgumentException("$label exceeds maximum allowed size ($maxBytes bytes).")
+                throw RestoreSizeException(maxBytes == MAX_DECOMPRESSED_JSON_BYTES)
             }
             out.write(buffer, 0, read)
         }
@@ -79,23 +83,50 @@ object DatabaseBackupHelper {
     ): Result<Int> = withContext(Dispatchers.IO) {
         try {
             lateinit var allExpenses: List<ExpenseEntity>
+            lateinit var aliases: List<VaultAlias>
             lateinit var deletions: List<LedgerDeletion>
+            lateinit var allRules: List<MerchantRuleEntity>
+            lateinit var allInstrumentRules: List<InstrumentRuleEntity>
+            lateinit var settings: ExpensePreferences.VaultSettings
             dao.restoreVaultRows {
+                check(!preferences.restorePending) { "Finish the previous restore before backing up." }
+                settings = preferences.vaultSettings()
+                allRules = ruleDao?.getAllRulesSync() ?: emptyList()
+                if (allRules.any { ExpenseEntity.isRefundCategory(it.assignedCategory) }) {
+                    throw VaultOverlapException("Remove Refund and Reimbursement rules in Merchant Rules before backing up.")
+                }
+                allInstrumentRules = instrumentRuleDao?.getAllInstrumentsSync() ?: emptyList()
                 allExpenses = dao.getAllExpensesSync()
+                aliases = dao.getVaultAliases()
                 deletions = dao.getLedgerDeletions()
                 emptyList()
             }
-            val allRules = ruleDao?.getAllRulesSync() ?: emptyList()
-            val allInstrumentRules = instrumentRuleDao?.getAllInstrumentsSync() ?: emptyList()
-            val allCategoryLimits = preferences.getAllCategoryLimits()
+
 
             // Write JSON directly into GZIP: no full document tree, string or UTF-8 buffer.
             val plainBytes = ByteArrayOutputStream().use { baos ->
                 GZIPOutputStream(baos).use { gzip ->
-                    android.util.JsonWriter(gzip.writer(Charsets.UTF_8).buffered()).use { json ->
+                    val bounded = object : OutputStream() {
+                        private var remaining = MAX_DECOMPRESSED_JSON_BYTES
+                        override fun write(b: Int) {
+                            if (--remaining < 0) throw VaultTooLargeException()
+                            gzip.write(b)
+                        }
+                        override fun write(bytes: ByteArray, off: Int, len: Int) {
+                            remaining -= len
+                            if (remaining < 0) throw VaultTooLargeException()
+                            gzip.write(bytes, off, len)
+                        }
+                    }
+                    android.util.JsonWriter(bounded.writer(Charsets.UTF_8).buffered()).use { json ->
                         json.beginObject()
                         json.name("version").value(BACKUP_VERSION.toLong())
                         json.name("exportTimestamp").value(System.currentTimeMillis())
+                        json.name("aliases").beginArray()
+                        for (alias in aliases) {
+                            json.beginArray().value(alias.remoteId).value(alias.localId).endArray()
+                        }
+                        json.endArray()
                         json.name("ledgerDeletions").beginArray()
                         for (event in deletions) {
                             json.beginObject()
@@ -104,19 +135,19 @@ object DatabaseBackupHelper {
                             json.name("changedAt").value(event.changedAt)
                             json.name("deleted").value(event.deleted)
                             json.name("smsFingerprint").value(event.smsFingerprint)
-                            json.name("smsTimestamp").value(event.smsTimestamp)
+                            json.name("smsTimestamp").value(event.recordedTime)
                             json.endObject()
                         }
                         json.endArray()
-                        json.name("currency").value(preferences.currency)
-                        json.name("monthlySalary").value(preferences.monthlySalary)
-                        json.name("monthlyBudget").value(preferences.monthlyBudget)
-                        json.name("savingsGoal").value(preferences.savingsGoal)
+                        json.name("currency").value(settings.currency)
+                        json.name("monthlySalary").value(settings.monthlySalary)
+                        json.name("monthlyBudget").value(settings.monthlyBudget)
+                        json.name("savingsGoal").value(settings.savingsGoal)
                         json.name("blacklistedMerchants").beginArray()
-                        preferences.getBlacklistedMerchants().forEach { json.value(it) }
+                        settings.blacklist.forEach { json.value(it) }
                         json.endArray()
                         json.name("categoryLimits").beginObject()
-                        allCategoryLimits.forEach { (cat, limit) -> json.name(cat).value(limit) }
+                        settings.limits.forEach { (cat, limit) -> json.name(cat).value(limit) }
                         json.endObject()
                         json.name("merchantRules").beginArray()
                         for (rule in allRules) {
@@ -144,6 +175,7 @@ object DatabaseBackupHelper {
                             json.name("smsId").value(exp.smsId)
                             json.name("portableId").value(exp.portableId)
                             exp.refundPurchaseId?.let { json.name("refundPurchaseId").value(it) }
+                            exp.reconciledBillId?.let { json.name("reconciledBillId").value(it) }
                             json.name("amount").value(exp.amount)
                             json.name("currency").value(exp.currency)
                             json.name("type").value(exp.type.name)
@@ -171,16 +203,6 @@ object DatabaseBackupHelper {
                 baos.toByteArray()
             }
 
-            GZIPInputStream(ByteArrayInputStream(plainBytes)).use {
-                val buffer = ByteArray(8192)
-                var size = 0
-                while (true) {
-                    val count = it.read(buffer)
-                    if (count == -1) break
-                    size += count
-                    require(size <= MAX_DECOMPRESSED_JSON_BYTES) { "Decompressed backup exceeds maximum allowed size." }
-                }
-            }
             encryptPayload(plainBytes, passphrase, outputStream)
 
             Result.success(allExpenses.size)
@@ -189,7 +211,24 @@ object DatabaseBackupHelper {
         }
     }
 
-    private class RestoreRemovalPreview(val rows: List<ExpenseEntity>) : IllegalArgumentException()
+    data class RefundAdjustment(
+        val purchaseId: String, val refundId: String, val timestamp: Long,
+        val currency: String, val before: Double, val amount: Double, val scheduledAt: Long? = null
+    )
+    data class RestoreCounts(val present: Int, val deleted: Int)
+
+    data class RestorePreview(
+        val rows: List<ExpenseEntity>,
+        val changes: List<String>,
+        val linkedPurchases: List<ExpenseEntity>,
+        val adjustments: List<RefundAdjustment> = emptyList()
+    )
+    private class RestoreRemovalPreview(val preview: RestorePreview) : IllegalArgumentException()
+
+    class RestoreSizeException(expanded: Boolean) : IllegalArgumentException(
+        if (expanded) "Expanded backup exceeds 50 MiB. Choose a smaller Vault or another recovery point."
+        else "Backup exceeds 25 MiB. Choose a smaller Vault or another recovery point."
+    )
     class RestoreCancelled : IllegalArgumentException()
 
     class VaultOverlapException(message: String) : IllegalArgumentException(message)
@@ -203,12 +242,13 @@ object DatabaseBackupHelper {
         allowLegacyWithoutHeader: Boolean = true,
         instrumentRuleDao: InstrumentRuleDao? = null,
         preserveDeviceSmsIds: Boolean = false,
-        confirmRemovals: (suspend (List<ExpenseEntity>) -> Boolean)? = null
+        onCounts: (RestoreCounts) -> Unit = {},
+        confirmChanges: (suspend (RestorePreview) -> Boolean)? = null
     ): Result<Int> = withContext(Dispatchers.IO) {
         try {
             inputStream.use {
                 restoreWithPreview(decryptPayload(it, passphrase, allowLegacyWithoutHeader),
-                    dao, preferences, ruleDao, instrumentRuleDao, preserveDeviceSmsIds, confirmRemovals)
+                    dao, preferences, ruleDao, instrumentRuleDao, preserveDeviceSmsIds, onCounts, confirmChanges)
             }
         } catch (e: javax.crypto.AEADBadTagException) {
             Result.failure(IllegalArgumentException("Incorrect passphrase or corrupted backup file."))
@@ -226,15 +266,17 @@ object DatabaseBackupHelper {
         ruleDao: MerchantRuleDao?,
         instrumentRuleDao: InstrumentRuleDao?,
         preserveDeviceSmsIds: Boolean,
-        confirmRemovals: (suspend (List<ExpenseEntity>) -> Boolean)?
+        onCounts: (RestoreCounts) -> Unit = {},
+        confirmChanges: (suspend (RestorePreview) -> Boolean)?
     ): Result<Int> {
-        var approved = emptyList<ExpenseEntity>()
+        var approved: RestorePreview? = null
         while (true) {
             val result = restorePayload(payload, dao, preferences, ruleDao, instrumentRuleDao,
-                preserveDeviceSmsIds, approved)
-            val preview = result.exceptionOrNull() as? RestoreRemovalPreview ?: return result
-            if (confirmRemovals?.invoke(preview.rows) != true) return Result.failure(RestoreCancelled())
-            approved = preview.rows
+                preserveDeviceSmsIds, approved, confirmChanges != null, onCounts)
+            val preview = (result.exceptionOrNull() as? RestoreRemovalPreview)?.preview ?: return result
+            val accepted = confirmChanges?.invoke(preview)
+            if (accepted != true) return Result.failure(RestoreCancelled())
+            approved = preview
         }
     }
 
@@ -245,193 +287,38 @@ object DatabaseBackupHelper {
         ruleDao: MerchantRuleDao?,
         instrumentRuleDao: InstrumentRuleDao?,
         preserveDeviceSmsIds: Boolean,
-        approvedRemovals: List<ExpenseEntity>
+        approved: RestorePreview?,
+        reviewSettings: Boolean,
+        onCounts: (RestoreCounts) -> Unit,
+        validateOnly: Boolean = false
     ): Result<Int> {
         return try {
-            // Transparent GZIP decompression with legacy fallback
-            val isGzip = decryptedBytes.size >= 2 &&
-                    decryptedBytes[0] == 0x1F.toByte() &&
-                    decryptedBytes[1] == 0x8B.toByte()
-
-            val jsonString = if (isGzip) {
-                ByteArrayInputStream(decryptedBytes).use { bais ->
-                    GZIPInputStream(bais).use { gzipIn ->
-                        String(
-                            readBoundedBytes(gzipIn, MAX_DECOMPRESSED_JSON_BYTES, "Decompressed backup"),
-                            Charsets.UTF_8
-                        )
-                    }
-                }
-            } else {
-                if (decryptedBytes.size > MAX_DECOMPRESSED_JSON_BYTES) {
-                    throw IllegalArgumentException("Backup payload exceeds maximum allowed size.")
-                }
-                String(decryptedBytes, Charsets.UTF_8)
-            }
-            val rootJson = JSONObject(jsonString)
-            val events = rootJson.optJSONArray("ledgerDeletions")
-            val incomingDeletions = (0 until (events?.length() ?: 0)).map { index ->
-                val event = requireNotNull(events).getJSONObject(index)
-                val key = event.getString("key")
-                val month = event.getString("month")
-                val changedAt = event.getLong("changedAt")
-                val fingerprint = event.getString("smsFingerprint")
-                require(key.isNotBlank() && key.length <= 150 && month.matches(Regex("[0-9]{4}-[0-9]{2}")))
-                require(changedAt > 0 && (fingerprint.isEmpty() || fingerprint.matches(Regex("[a-f0-9]{64}"))))
-                LedgerDeletion(key, month, changedAt, event.getBoolean("deleted"), fingerprint, event.getLong("smsTimestamp"))
-            }
-
-            fun requireSafeAmount(value: Double, field: String): Double {
-                if (!value.isFinite() || value < 0.0 || value > InputValidation.MAX_FINANCIAL_AMOUNT) {
-                    throw IllegalArgumentException("Invalid $field value in backup.")
-                }
-                return value
-            }
-
-            // Parse and validate every section into memory before mutating Room or SharedPreferences.
-            val parsedCurrency = if (rootJson.has("currency")) rootJson.getString("currency") else null
-            val parsedSalary = if (rootJson.has("monthlySalary")) requireSafeAmount(rootJson.getDouble("monthlySalary"), "monthlySalary") else null
-            val parsedBudget = if (rootJson.has("monthlyBudget")) requireSafeAmount(rootJson.getDouble("monthlyBudget"), "monthlyBudget") else null
-            val parsedSavingsGoal = if (rootJson.has("savingsGoal")) requireSafeAmount(rootJson.getDouble("savingsGoal"), "savingsGoal") else null
-            val parsedBlacklisted = mutableListOf<String>()
-            if (rootJson.has("blacklistedMerchants")) {
-                val blacklistedArr = rootJson.getJSONArray("blacklistedMerchants")
-                for (i in 0 until blacklistedArr.length()) {
-                    parsedBlacklisted.add(blacklistedArr.getString(i))
-                }
-            }
-            val parsedCategoryLimits = mutableMapOf<String, Double>()
-            if (rootJson.has("categoryLimits")) {
-                val catLimitsObj = rootJson.getJSONObject("categoryLimits")
-                val keys = catLimitsObj.keys()
-                while (keys.hasNext()) {
-                    val cat = keys.next()
-                    parsedCategoryLimits[cat] = requireSafeAmount(catLimitsObj.getDouble(cat), "categoryLimit")
-                }
-            }
-            val rulesToInsert = mutableListOf<MerchantRuleEntity>()
-            if (rootJson.has("merchantRules") && ruleDao != null) {
-                val rulesArr = rootJson.getJSONArray("merchantRules")
-                for (i in 0 until rulesArr.length()) {
-                    val rObj = rulesArr.getJSONObject(i)
-                    rulesToInsert.add(
-                        MerchantRuleEntity(
-                            merchantPattern = rObj.getString("merchantPattern"),
-                            assignedCategory = rObj.getString("assignedCategory"),
-                            normalizedAlias = rObj.optString("normalizedAlias", ""),
-                            isRegex = rObj.optBoolean("isRegex", false)
-                        )
-                    )
-                }
-            }
-            val parsedInstruments = mutableListOf<InstrumentRuleEntity>()
-            if (rootJson.has("instrumentRules") && instrumentRuleDao != null) {
-                val instArr = rootJson.getJSONArray("instrumentRules")
-                for (i in 0 until instArr.length()) {
-                    val iObj = instArr.getJSONObject(i)
-                    parsedInstruments.add(
-                        InstrumentRuleEntity(
-                            bankName = iObj.optString("bankName", ""),
-                            cardOrAccountName = iObj.optString("cardOrAccountName", ""),
-                            last4 = iObj.optString("last4", ""),
-                            markers = iObj.optString("markers", "")
-                        )
-                    )
-                }
-            }
-
-            val defaultCurrency = parsedCurrency ?: preferences.currency
-            val expensesArray = rootJson.getJSONArray("expenses")
-            val entitiesToInsert = mutableListOf<ExpenseEntity>()
-            for (i in 0 until expensesArray.length()) {
-                val obj = expensesArray.getJSONObject(i)
-                val type = try {
-                    ExpenseType.valueOf(obj.getString("type"))
-                } catch (e: Exception) {
-                    ExpenseType.MERCHANT
-                }
-                val ts = obj.getLong("timestamp")
-                val portableId = obj.optString("portableId").ifBlank {
-                    // Old vaults carry a device SMS ID but no portable row identifier.
-                    val legacyIdentity = org.json.JSONArray().put(ts).put(obj.optLong("smsId"))
-                        .put(obj.optString("sender")).put(obj.optString("rawBody"))
-                        .put(obj.optDouble("sourceAmount", obj.getDouble("amount")))
-                        .put(obj.optString("sourceCurrency", obj.optString("currency", defaultCurrency)))
-                    java.util.UUID.nameUUIDFromBytes(legacyIdentity.toString().toByteArray(Charsets.UTF_8))
-                        .toString()
-                }
-                val restored = com.example.data.ExchangeRates.withLegacySource(
-                    ExpenseEntity(
-                        smsId = obj.optLong("smsId", 0L),
-                        isUserEdited = true,
-                        portableId = portableId,
-                        refundPurchaseId = obj.optString("refundPurchaseId").takeIf { it.isNotBlank() },
-                        amount = requireSafeAmount(obj.getDouble("amount"), "amount"),
-                        currency = obj.optString("currency", defaultCurrency),
-                        type = type,
-                        merchantOrRecipient = obj.getString("merchantOrRecipient"),
-                        accountInfo = obj.optString("accountInfo", ""),
-                        category = obj.optString("category", "General Spend"),
-                        rawBody = obj.optString("rawBody", ""),
-                        sender = obj.optString("sender", "BackupRestore"),
-                        timestamp = ts,
-                        monthKey = obj.optString("monthKey", ExpenseEntity.formatMonthKey(ts)),
-                        isRecurring = obj.optBoolean("isRecurring", false),
-                        refundedAmount = requireSafeAmount(obj.optDouble("refundedAmount", 0.0), "refundedAmount"),
-                        isReversal = obj.optBoolean("isReversal", false),
-                        isExcluded = obj.optBoolean("isExcluded", false),
-                        originalMerchant = obj.optString("originalMerchant", obj.optString("merchantOrRecipient", "Unknown")),
-                        sourceAmount = if (obj.has("sourceAmount")) requireSafeAmount(obj.getDouble("sourceAmount"), "sourceAmount") else null,
-                        sourceCurrency = if (obj.has("sourceCurrency")) obj.getString("sourceCurrency") else null,
-                        sourceRefundedAmount = if (obj.has("sourceRefundedAmount")) requireSafeAmount(obj.getDouble("sourceRefundedAmount"), "sourceRefundedAmount") else null
-                    )
-                )
-                val pendingConversion = restored.sourceAmount == null && restored.sourceCurrency != null
-                val expense = if (pendingConversion) {
-                    com.example.data.ExchangeRates.project(restored, restored.currency, rate = null)
-                } else restored
-                entitiesToInsert.add(expense)
-            }
-
+            val payload = decodeVault(decryptedBytes, preferences, ruleDao != null, instrumentRuleDao != null, reviewSettings)
+            val changes = payload.notices.toMutableList()
+            if (validateOnly) return Result.success(payload.entitiesToInsert.size)
+            var counts = RestoreCounts(0, 0)
             val insertedIds = try {
                 dao.restoreVaultRows {
-                    if (rulesToInsert.isNotEmpty() && ruleDao != null) {
-                        ruleDao.insertRules(rulesToInsert)
-                    }
-                    if (parsedInstruments.isNotEmpty() && instrumentRuleDao != null) {
-                        val existingInstruments = instrumentRuleDao.getAllInstrumentsSync()
-                        val existingLast4s = existingInstruments.map { it.last4.trim().uppercase(Locale.US) }.filter { it.isNotBlank() }.toMutableSet()
-                        val existingCanonicals = existingInstruments.map { it.canonicalName.trim().lowercase(Locale.US) }.filter { it.isNotBlank() }.toMutableSet()
-                        val instToInsert = mutableListOf<InstrumentRuleEntity>()
-                        for (candidate in parsedInstruments) {
-                            val cleanLast4 = candidate.last4.trim().uppercase(Locale.US)
-                            val cleanCanon = candidate.canonicalName.trim().lowercase(Locale.US)
-                            val alreadyExists = (cleanLast4.isNotBlank() && cleanLast4 in existingLast4s) ||
-                                (cleanCanon.isNotBlank() && cleanCanon in existingCanonicals)
-                            if (!alreadyExists) {
-                                instToInsert.add(candidate)
-                                if (cleanLast4.isNotBlank()) existingLast4s.add(cleanLast4)
-                                if (cleanCanon.isNotBlank()) existingCanonicals.add(cleanCanon)
-                            }
-                        }
-                        if (instToInsert.isNotEmpty()) {
-                            instrumentRuleDao.insertInstruments(instToInsert)
-                        }
-                    }
-
-                    val mergedDeletions = (dao.getLedgerDeletions() + incomingDeletions)
-                        .groupBy { it.key }.values.map { versions ->
-                            versions.maxWithOrNull(compareBy<LedgerDeletion> { it.changedAt }.thenBy { it.deleted })!!
-                        }
-                    val eventsByKey = mergedDeletions.associateBy { it.key }
-                    val eventsBySms = mergedDeletions.filter { it.smsFingerprint.isNotEmpty() }.groupBy { it.smsFingerprint }
-                    fun blocked(row: ExpenseEntity): Boolean = LedgerDeletion.blocking(row,
-                        listOfNotNull(eventsByKey[row.portableId], eventsByKey["reset:${row.monthKey}"]) +
-                            eventsBySms[LedgerDeletion.fingerprint(row)].orEmpty())
+                    mergeVaultSettings(payload, preferences, ruleDao, instrumentRuleDao, reviewSettings, changes)
+                    val identities = VaultIdentities()
+                    val localAliases = dao.getVaultAliases()
+                    for (alias in localAliases.asSequence() + payload.incomingAliases) identities.linkIds(alias.remoteId, alias.localId)
+                    val localDeletions = dao.getLedgerDeletions()
                     val currentRows = dao.getAllExpensesSync()
+                    identities.matchDeletedSms(localDeletions, currentRows, payload.incomingDeletions, payload.entitiesToInsert)
+                    identities.matchDeletedSms(payload.incomingDeletions, payload.entitiesToInsert, localDeletions, currentRows)
+                    val eventsByKey = identities.latestEvents(localDeletions.asSequence() + payload.incomingDeletions)
+                    fun eventFor(id: String) = eventsByKey[identities.identity(id)]?.copy(key = id)
+                    // A portable record has its own identity, even when two SMS bodies are identical.
+                    fun blocked(row: ExpenseEntity): Boolean = LedgerDeletion.blocking(row,
+                        listOfNotNull(eventFor(row.portableId), eventsByKey["reset:${row.monthKey}"]))
+                    for (rows in listOf(currentRows, payload.entitiesToInsert)) {
+                        if (rows.mapTo(hashSetOf()) { identities.identity(it.portableId) }.size != rows.size) {
+                            throw VaultOverlapException("Several transactions share an identity. Review the original ledger before restoring.")
+                        }
+                    }
                     val removals = currentRows.filter(::blocked).sortedBy { it.id }
-                    if (removals.isNotEmpty() && removals != approvedRemovals) throw RestoreRemovalPreview(removals)
-                    if (incomingDeletions.isNotEmpty()) dao.saveLedgerDeletions(mergedDeletions)
+                    if (payload.incomingDeletions.isNotEmpty()) dao.saveLedgerDeletions(eventsByKey.values.toList())
                     val removedIds = removals.mapTo(hashSetOf()) { it.portableId }
                     for (refund in removals) {
                         val purchaseId = refund.refundPurchaseId ?: continue
@@ -440,61 +327,109 @@ object DatabaseBackupHelper {
                             dao.applyRefund(purchase.id, -(refund.sourceAmount ?: refund.amount))
                         }
                     }
+                    removedIds.chunked(500).forEach { dao.detachRefunds(it) }
                     removals.map { it.id }.chunked(500).forEach { dao.deleteExpensesByIds(it) }
-                    val blockedIncoming = entitiesToInsert.filter(::blocked)
+                    val blockedIncoming = payload.entitiesToInsert.filter(::blocked)
                     val blockedIds = blockedIncoming.mapTo(hashSetOf()) { it.portableId }
                     val blockedRefundAmounts = blockedIncoming.filter { it.refundPurchaseId != null }
                         .groupBy { it.refundPurchaseId }
-                    val importRows = entitiesToInsert.filterNot { it.portableId in blockedIds }.map { row ->
-                        if (row.refundPurchaseId in blockedIds || row.refundPurchaseId in removedIds) {
+                    val incomingIds = payload.entitiesToInsert.mapTo(hashSetOf()) { it.portableId }
+                    val existingIds = currentRows.mapTo(hashSetOf()) { it.portableId }
+                    val importRows = payload.entitiesToInsert.filterNot { it.portableId in blockedIds }.map { row ->
+                        if (row.refundPurchaseId in blockedIds || row.refundPurchaseId in removedIds ||
+                            (row.refundPurchaseId != null && eventFor(row.refundPurchaseId)?.deleted == true &&
+                                row.refundPurchaseId !in incomingIds && row.refundPurchaseId !in existingIds)) {
                             row.copy(refundPurchaseId = null, isExcluded = false)
                         } else {
                             val refunds = blockedRefundAmounts[row.portableId].orEmpty()
-                            if (refunds.isEmpty()) row else row.copy(
-                                refundedAmount = (row.refundedAmount - refunds.sumOf { it.amount }).coerceAtLeast(0.0),
-                                sourceRefundedAmount = row.sourceRefundedAmount?.let { total ->
-                                    (total - refunds.sumOf { it.sourceAmount ?: it.amount }).coerceAtLeast(0.0)
-                                }
+                            if (refunds.isEmpty()) return@map row
+                            val source = refunds.sumOf { it.sourceAmount ?: it.amount }
+                            val display = row.sourceAmount?.takeIf { it > 0 }?.let { source * row.amount / it } ?: source
+                            row.copy(
+                                refundedAmount = (row.refundedAmount - display).coerceAtLeast(0.0),
+                                sourceRefundedAmount = row.sourceRefundedAmount?.let { (it - source).coerceAtLeast(0.0) }
                             )
                         }
                     }
                     val existing = dao.getAllExpensesSync()
-                    val byPortableId = existing.associateBy { it.portableId }
-                    fun smsKey(expense: ExpenseEntity) = listOf(
-                        expense.sender, expense.rawBody.trim(),
-                        expense.sourceAmount ?: expense.amount,
-                        com.example.data.ExchangeRates.code(expense.sourceCurrency ?: expense.currency)
-                    )
-                    fun isInboxRow(row: ExpenseEntity) = row.rawBody.isNotBlank() &&
-                        row.sender != "Manual" && !row.rawBody.startsWith("Manual Entry:")
-                    val existingSms = existing.filter(::isInboxRow).groupBy(::smsKey)
-                    val importedSms = importRows.filter(::isInboxRow).groupBy(::smsKey)
-                    fun overlaps(candidate: ExpenseEntity, row: ExpenseEntity) =
-                        kotlin.math.abs(candidate.timestamp.toDouble() - row.timestamp) <= 60_000
+                    val byPortableId = existing.associateBy { identities.identity(it.portableId) }
+                    val existingSms = VaultSmsIndex(existing)
+                    val importedSms = VaultSmsIndex(importRows)
                     val matched = mutableMapOf<String, ExpenseEntity>()
                     for (row in importRows) {
-                        val exact = byPortableId[row.portableId]
+                        val exact = byPortableId[identities.identity(row.portableId)]
                         if (exact != null) {
                             matched[row.portableId] = exact
-                        } else if (isInboxRow(row)) {
-                            val key = smsKey(row)
-                            val overlap = existingSms[key].orEmpty().filter { overlaps(it, row) }
+                        } else {
+                            val overlap = existingSms.nearby(row)
                             if (overlap.isNotEmpty()) {
-                                if (overlap.size != 1 || importedSms[key].orEmpty().count { overlaps(it, overlap.single()) } != 1) {
+                                if (overlap.size != 1 || importedSms.nearby(overlap.single()).size != 1) {
                                     throw VaultOverlapException("Several transactions match this vault. Restore it to an empty ledger to keep them all.")
+                                }
+                                if (overlap.single().timestamp != row.timestamp) {
+                                    throw VaultOverlapException("Two similar messages have different times. Review the ledger or restore to an empty ledger to keep both.")
                                 }
                                 matched[row.portableId] = overlap.single()
                             }
                         }
                     }
-                    var nextRestoredSmsId = (dao.getLowestRestoredSmsId() ?: 0L) - 1L
+                    val previousAliases = localAliases.associate { it.remoteId to it.localId }
+                    for ((remote, local) in matched) {
+                        if (remote != local.portableId) identities.linkIds(remote, local.portableId)
+                    }
+                    val changedAliases = identities.aliases.mapNotNull { (remote, local) ->
+                        if (previousAliases[remote] == local) null else VaultAlias(remote, local)
+                    }
+                    if (changedAliases.isNotEmpty()) dao.saveVaultAliases(changedAliases)
+                    val manualKeys = existing.filter { it.sender == "Manual" }.mapTo(mutableSetOf()) { it.timestamp to it.smsId }
+                    var nextRestoredSmsId = minOf(dao.getLowestRestoredSmsId() ?: 0L,
+                        importRows.minOfOrNull { it.smsId } ?: 0L) - 1L
                     val newExpenses = importRows.filterNot { it.portableId in matched }.map { row ->
                         row.copy(
-                            smsId = if (preserveDeviceSmsIds) row.smsId else nextRestoredSmsId--,
-                            refundPurchaseId = row.refundPurchaseId?.let { matched[it]?.portableId ?: it }
+                            smsId = if (!preserveDeviceSmsIds || (row.sender == "Manual" && row.smsId <= 0 &&
+                                !manualKeys.add(row.timestamp to row.smsId))) nextRestoredSmsId-- else row.smsId,
+                            refundPurchaseId = row.refundPurchaseId?.let { matched[it]?.portableId ?: it },
+                            reconciledBillId = row.reconciledBillId?.let { matched[it]?.portableId ?: it }
                         )
                     }
+                    counts = RestoreCounts(matched.size, blockedIncoming.size)
+                    val adjustments = mutableListOf<RefundAdjustment>()
                     val inserted = dao.insertExpenses(newExpenses)
+                    if (inserted.any { it == -1L }) {
+                        throw VaultOverlapException("A transaction conflicts with this backup. Review the ledger before restoring.")
+                    }
+                    // An independently imported SMS can already exist without its recurring mark or bill link.
+                    for (row in importRows) {
+                        val payment = matched[row.portableId] ?: continue
+                        if (!row.isRecurring || !row.supportsRecurring) continue
+                        val billId = row.reconciledBillId?.let { matched[it]?.portableId ?: it }
+                        if (payment.isRecurring && (billId == null || payment.reconciledBillId == billId)) continue
+                        if (!payment.supportsRecurring || payment.reconciledBillId != null ||
+                            (!reviewSettings && payment.isUserEdited)) {
+                            throw VaultOverlapException("A recurring payment conflicts with a local edit. Review the payment before restoring.")
+                        }
+                        if (reviewSettings) {
+                            val amount = Formatters.formatCurrency(payment.sourceAmount ?: payment.amount, payment.sourceCurrency ?: payment.currency)
+                            val action = if (billId == null) "Mark recurring" else "Link to recurring bill"
+                            changes += "$action · ${payment.monthKey} · $amount · ${payment.merchantOrRecipient} → ${row.merchantOrRecipient}"
+                        }
+                        if (billId == null) {
+                            dao.updateIsRecurring(payment.id, true)
+                            dao.updateMerchantName(payment.id, row.merchantOrRecipient)
+                        } else {
+                            if (payment.isRecurring) dao.stopRecurringBills(listOf(payment.id))
+                            check(dao.linkRecurringPayment(payment.id, billId, row.merchantOrRecipient) == 1)
+                        }
+                    }
+                    val now = System.currentTimeMillis()
+                    val scheduled = mutableMapOf<String, Double>()
+                    val linkedTotals = mutableMapOf<String, Double>()
+                    for (credit in existing) {
+                        val parent = credit.refundPurchaseId ?: continue
+                        val amount = credit.sourceAmount ?: credit.amount
+                        linkedTotals[parent] = (linkedTotals[parent] ?: 0.0) + amount
+                        if (credit.timestamp > now) scheduled[parent] = (scheduled[parent] ?: 0.0) + amount
+                    }
                     for (refund in importRows) {
                         val sourcePurchaseId = refund.refundPurchaseId ?: continue
                         val purchaseId = matched[sourcePurchaseId]?.portableId ?: sourcePurchaseId
@@ -506,20 +441,53 @@ object DatabaseBackupHelper {
                         val purchase = dao.getExpenseByPortableId(purchaseId)
                             ?: throw VaultOverlapException("A linked refund has no matching purchase in this vault or ledger.")
                         val refundRow = existingRefund ?: dao.getExpenseByPortableId(refund.portableId) ?: continue
-                        if (!refundRow.isRefundOrReversal || purchase.isRefundOrReversal) {
+                        val amount = refund.sourceAmount ?: refund.amount
+                        val currency = com.example.data.ExchangeRates.code(purchase.sourceCurrency ?: purchase.currency)
+                        if (!refundRow.isRefundOrReversal || purchase.isRefundOrReversal ||
+                            currency.isEmpty() || currency != com.example.data.ExchangeRates.code(refundRow.sourceCurrency ?: refundRow.currency) ||
+                            currency != com.example.data.ExchangeRates.code(refund.sourceCurrency ?: refund.currency) ||
+                            (refundRow.sourceAmount ?: refundRow.amount) != amount) {
                             throw VaultOverlapException("A refund and its purchase could not be matched safely.")
                         }
                         if (existingRefund != null) dao.linkRestoredRefund(refundRow.id, purchaseId)
-                        if (purchaseId in byPortableId) {
-                            val amount = refund.sourceAmount ?: refund.amount
+                        val linked = (linkedTotals[purchaseId] ?: 0.0) + amount
+                        linkedTotals[purchaseId] = linked
+                        // Older excluded credits were deducted before explicit links existed.
+                        // As in resolveLegacyExclusion, consume that adjustment only once.
+                        if (identities.identity(purchaseId) !in byPortableId || existingRefund?.isExcluded == true) {
+                            if (linked > (purchase.sourceRefundedAmount ?: purchase.refundedAmount) + 0.000001) {
+                                throw VaultOverlapException("Linked refunds exceed the saved purchase adjustment. Review the original ledger before restoring.")
+                            }
+                        } else {
                             val remaining = (purchase.sourceAmount ?: purchase.amount) -
                                 (purchase.sourceRefundedAmount ?: purchase.refundedAmount)
                             if (remaining + 0.000001 < amount) {
                                 throw VaultOverlapException("A purchase already has a conflicting refund adjustment. Review it before restoring.")
                             }
+                            if (reviewSettings) {
+                                // Stored refunds include future credits. Preview only the reduction visible today.
+                                val later = scheduled[purchaseId] ?: 0.0
+                                val scheduledAt = refundRow.timestamp.takeIf { it > now }
+                                adjustments += RefundAdjustment(purchaseId, refund.portableId, purchase.timestamp,
+                                    purchase.sourceCurrency ?: purchase.currency, remaining + later, amount, scheduledAt)
+                                if (scheduledAt != null) scheduled[purchaseId] = later + amount
+                            }
                             dao.applyRefund(purchase.id, amount)
                         }
                     }
+                    // Throwing here rolls back the whole Room transaction before asking for approval.
+                    if (removals.isNotEmpty() || changes.isNotEmpty() || adjustments.isNotEmpty() || approved != null) {
+                        val links = removals.mapNotNull { it.refundPurchaseId }.toSet()
+                        val preview = RestorePreview(removals, changes, currentRows.filter { (it.portableId in links || it.refundPurchaseId in removedIds) && it.portableId !in removedIds }, adjustments)
+                        if (preview != approved) throw RestoreRemovalPreview(preview)
+                    }
+                    // The flag may survive a rollback. Only replay the row committed with the ledger.
+                    if (!preferences.restorePending) dao.clearPendingRestore()
+                    dao.stageRestore(PendingRestore(
+                        payload.parsedCurrency, payload.parsedSalary, payload.parsedBudget, payload.parsedSavingsGoal,
+                        org.json.JSONArray(payload.parsedBlacklisted).toString(), JSONObject(payload.parsedCategoryLimits).toString()
+                    ))
+                    preferences.markRestorePending()
                     inserted
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -531,16 +499,121 @@ object DatabaseBackupHelper {
             }
             val successfulInserts = insertedIds.count { it != -1L }
 
-            // Commit SharedPreferences only after all DB inserts succeed.
-            preferences.restoreVaultSettings(
-                parsedCurrency, parsedSalary, parsedBudget, parsedSavingsGoal, parsedBlacklisted, parsedCategoryLimits
-            )
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    preferences.finishPendingRestore(dao)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw VaultSaveException(e)
+            }
 
+            onCounts(counts)
             Result.success(successfulInserts)
         } catch (e: javax.crypto.AEADBadTagException) {
             Result.failure(IllegalArgumentException("Incorrect passphrase or corrupted backup file."))
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    // Caller owns the Room transaction and rolls these writes back if a preview is required.
+    private suspend fun mergeVaultSettings(
+        payload: VaultPayload,
+        preferences: ExpensePreferences,
+        ruleDao: MerchantRuleDao?,
+        instrumentRuleDao: InstrumentRuleDao?,
+        reviewSettings: Boolean,
+        changes: MutableList<String>
+    ) {
+        if (reviewSettings) {
+            if (payload.defaultCurrency != preferences.currency) changes += "Currency ${preferences.currency} → ${payload.defaultCurrency}"
+            fun compare(label: String, old: Double, new: Double?) {
+                if (new != null && old != new) changes +=
+                    "$label ${Formatters.formatCurrency(old, preferences.currency)} → ${Formatters.formatCurrency(new, payload.defaultCurrency)}"
+            }
+            compare("Monthly salary", preferences.monthlySalary, payload.parsedSalary)
+            compare("Monthly budget", preferences.monthlyBudget, payload.parsedBudget)
+            compare("Savings goal", preferences.savingsGoal, payload.parsedSavingsGoal)
+            val limits = preferences.getAllCategoryLimits()
+            val merged = limits + payload.parsedCategoryLimits
+            val before = effectiveCategoryLimits(limits)
+            val after = effectiveCategoryLimits(merged)
+            val variants = merged.entries.groupBy({ it.key.trim().lowercase() }, { it.value })
+            payload.parsedCategoryLimits.filter { (key, value) -> limits[key] != value }
+                .keys.map(String::trim).distinctBy { it.lowercase() }.forEach { name ->
+                    val values = variants[name.lowercase()].orEmpty().filter { it > 0 }.distinct().sorted()
+                    val old = before[name] ?: 0.0
+                    val new = after[name] ?: 0.0
+                    if (values.size > 1) {
+                        val saved = Formatters.formatList(values.map { Formatters.formatCurrency(it, payload.defaultCurrency) })
+                        changes += "$name limits · $saved. The lower limit applies until you edit it."
+                    } else compare("$name limit", old, new)
+                }
+            val additions = payload.parsedBlacklisted.map(String::trim).filter(String::isNotEmpty).toSet() - preferences.getBlacklistedMerchants()
+            if (additions.isNotEmpty()) changes += "Blacklist additions · ${additions.size}"
+        }
+        if (payload.rulesToInsert.isNotEmpty() && ruleDao != null) {
+            // Use the same database ordering as live matching, including ties on creation time.
+            val before = ruleDao.getAllRulesSync()
+            val byPattern = before.associateBy { it.merchantPattern }
+            // REPLACE would move unchanged rules ahead of more recent matches.
+            val rulesToInsert = payload.rulesToInsert.filterNot { rule ->
+                val old = byPattern[rule.merchantPattern]
+                old != null && old.copy(id = rule.id, createdAt = rule.createdAt) == rule
+            }
+            ruleDao.insertRules(rulesToInsert)
+            if (reviewSettings) {
+                fun describe(r: MerchantRuleEntity) = listOf(com.example.data.MerchantRenameRule.describe(r.merchantPattern, r.isRegex),
+                    r.normalizedAlias, r.assignedCategory).filter(String::isNotBlank).joinToString(" · ")
+                val previous = before.groupBy { it.matchKey() }
+                val affected = rulesToInsert.mapTo(mutableSetOf()) { it.matchKey() }
+                for (rule in rulesToInsert) {
+                    val old = byPattern[rule.merchantPattern] ?: continue
+                    if (old.matchKey() != rule.matchKey()) {
+                        affected += old.matchKey()
+                        changes += "Remove rule · ${describe(old)}"
+                    }
+                }
+                for ((key, group) in ruleDao.getAllRulesSync().groupBy { it.matchKey() }) {
+                    if (key !in affected) continue
+                    val old = previous[key].orEmpty()
+                    val active = group.first()
+                    val prior = old.firstOrNull()
+                    if (group.map(::describe) == old.map(::describe)) continue
+                    if (group.size > 1 || old.size > 1) {
+                        val inactive = group.drop(1).joinToString("\n") { "Inactive · ${describe(it)}" }
+                        changes += "Active rule · ${describe(active)}\n$inactive".trimEnd()
+                    } else if (prior == null) changes += "Add rule · ${describe(active)}"
+                    else changes += "Replace rule · ${describe(prior)} → ${describe(active)}"
+                }
+            }
+        }
+        if (payload.parsedInstruments.isNotEmpty() && instrumentRuleDao != null) {
+            val instruments = instrumentRuleDao.getAllInstrumentsSync().toMutableList()
+            val existingCount = instruments.size
+            for (candidate in payload.parsedInstruments) {
+                val matches = instruments.indices.filter {
+                    InstrumentResolver.sameInstrumentRuleIdentity(instruments[it], candidate)
+                }
+                if (matches.isEmpty()) {
+                    if (reviewSettings) changes += "Add instrument ${candidate.canonicalName}"
+                    instruments += candidate
+                    continue
+                }
+                val index = matches.singleOrNull() ?: throw VaultOverlapException(
+                    "Multiple instruments match ${candidate.canonicalName}. Review their rules before restoring."
+                )
+                val current = instruments[index]
+                val extra = candidate.getMarkerList().distinct() - current.getMarkerList().toSet()
+                if (extra.isEmpty()) continue
+                if (reviewSettings) changes += "Add SMS markers to ${current.canonicalName} · ${extra.joinToString()}"
+                val merged = current.copy(markers = InstrumentRuleEntity.markersToString(current.getMarkerList() + extra))
+                if (index < existingCount) instrumentRuleDao.updateInstrument(merged)
+                instruments[index] = merged
+            }
+            if (instruments.size > existingCount) instrumentRuleDao.insertInstruments(instruments.drop(existingCount))
         }
     }
 
@@ -557,8 +630,9 @@ object DatabaseBackupHelper {
         val iv = ByteArray(IV_LENGTH_BYTES)
         random.nextBytes(iv)
 
-        require(plainBytes.size <= MAX_VAULT_FILE_BYTES - MAGIC_HEADER_V2.size -
-            SALT_LENGTH_BYTES - IV_LENGTH_BYTES - TAG_LENGTH_BITS / 8) { "Backup file exceeds maximum allowed size." }
+        val maxPayloadBytes = MAX_VAULT_FILE_BYTES - MAGIC_HEADER_V2.size -
+            SALT_LENGTH_BYTES - IV_LENGTH_BYTES - TAG_LENGTH_BITS / 8
+        if (plainBytes.size > maxPayloadBytes) throw VaultTooLargeException()
 
         val iterations = if (useV2) ITERATIONS_V2 else ITERATIONS
         val header = if (useV2) MAGIC_HEADER_V2 else MAGIC_HEADER
@@ -582,7 +656,7 @@ object DatabaseBackupHelper {
     }
 
     private fun decryptPayload(inputStream: InputStream, passphrase: String, allowLegacyWithoutHeader: Boolean = true): ByteArray {
-        val allBytes = inputStream.use { readBoundedBytes(it, MAX_VAULT_FILE_BYTES, "Backup file") }
+        val allBytes = inputStream.use { readBoundedBytes(it, MAX_VAULT_FILE_BYTES) }
         val minLegacySize = SALT_LENGTH_BYTES + IV_LENGTH_BYTES + 16
         val minMagicSize = MAGIC_HEADER.size + minLegacySize
 
@@ -756,7 +830,10 @@ object DatabaseBackupHelper {
                 FileOutputStream(pending).use { out ->
                     createEncryptedBackup(dao, preferences, secret, out, ruleDao, instrumentRuleDao).getOrThrow()
                 }
-                FileInputStream(pending).use { decryptPayload(it, secret, false) }
+                val payload = FileInputStream(pending).use { decryptPayload(it, secret, false) }
+                // Decode every section before publishing or rotating a known-good snapshot.
+                restorePayload(payload, dao, preferences, ruleDao, instrumentRuleDao,
+                    deviceBound, null, false, {}, validateOnly = true).getOrThrow()
                 check(pending.renameTo(snapshotFile)) { "Could not publish local snapshot." }
             } finally { pending.delete() }
             // Prune only older snapshots of the same kind; never delete the snapshot just published.
@@ -790,6 +867,8 @@ object DatabaseBackupHelper {
         runCatching { listLocalSnapshots(context) }.getOrDefault(emptyList())
             .let { it.isNotEmpty() && it.none(::isDeviceSnapshot) }
 
+    class NoLocalSnapshot : IllegalStateException("No local snapshot available to restore.")
+
     data class RestoredSnapshot(val transactionCount: Int, val timestamp: Long)
 
     suspend fun restoreLatestLocalSnapshot(
@@ -799,17 +878,19 @@ object DatabaseBackupHelper {
         ruleDao: MerchantRuleDao?,
         passphrase: String = "",
         instrumentRuleDao: InstrumentRuleDao? = null,
-        confirmRemovals: (suspend (List<ExpenseEntity>) -> Boolean)? = null
+        onCounts: (RestoreCounts) -> Unit = {},
+        confirmChanges: (suspend (RestorePreview) -> Boolean)? = null
     ): Result<RestoredSnapshot> = withContext(Dispatchers.IO) {
         snapshotMutex.lock()
         try {
             val snapshots = listLocalSnapshots(context)
             val candidates = if (passphrase.isEmpty()) snapshots.filter(::isDeviceSnapshot)
                 else snapshots.filterNot(::isDeviceSnapshot).take(1)
-            check(candidates.isNotEmpty()) { "No local snapshot available to restore." }
+            if (candidates.isEmpty()) throw NoLocalSnapshot()
             val secret = if (passphrase.isEmpty()) {
                 com.example.security.SnapshotSecretStore(context).readOrCreate(allowCreation = false)
             } else passphrase
+            var sizeFailure: RestoreSizeException? = null
             for (candidate in candidates) {
                 val payload = try {
                     FileInputStream(candidate).use { decryptPayload(it, secret, !isDeviceSnapshot(candidate)) }
@@ -817,13 +898,17 @@ object DatabaseBackupHelper {
                     continue
                 } catch (_: java.security.GeneralSecurityException) {
                     continue
+                } catch (e: RestoreSizeException) {
+                    sizeFailure = e
+                    continue
                 } catch (_: IllegalArgumentException) {
                     continue
                 }
                 return@withContext restoreWithPreview(payload, dao, preferences, ruleDao,
-                    instrumentRuleDao, isDeviceSnapshot(candidate), confirmRemovals)
+                    instrumentRuleDao, isDeviceSnapshot(candidate), onCounts, confirmChanges)
                     .map { RestoredSnapshot(it, candidate.lastModified()) }
             }
+            sizeFailure?.let { throw it }
             error("Could not unlock any available local snapshot.")
         } catch (e: Exception) {
             Result.failure(e)

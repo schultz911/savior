@@ -14,9 +14,11 @@ import java.util.Locale
 @Entity(
     tableName = "expenses",
     indices = [
-        Index(value = ["portableId"], unique = true), Index(value = ["monthKey"]),
+        Index(value = ["portableId"], unique = true), Index(value = ["monthKey", "timestamp"]),
+        Index(value = ["isRecurring", "timestamp"]),
         Index(value = ["timestamp"]),
         Index(value = ["smsId"]),
+        Index(value = ["refundPurchaseId"]),
         Index(value = ["sender", "timestamp", "amount", "smsId"], unique = true)
     ]
 )
@@ -52,7 +54,8 @@ data class ExpenseEntity(
     val isUserEdited: Boolean = false,
     @ColumnInfo(defaultValue = "''")
     val portableId: String = java.util.UUID.randomUUID().toString(),
-    val refundPurchaseId: String? = null
+    val refundPurchaseId: String? = null,
+    val reconciledBillId: String? = null
 ) {
     val isConversionPending: Boolean
         get() = amount == 0.0 && (sourceAmount ?: 0.0) > 0.0
@@ -69,8 +72,11 @@ data class ExpenseEntity(
     val isPartiallyRefunded: Boolean
         get() = refundedAmount > 0.0 && refundedAmount < amount
 
+    val canEditSpendExclusion: Boolean
+        get() = refundPurchaseId == null && (isExcluded || (!isSelfTransfer && !isCreditCardBill))
+
     val isRefundOrReversal: Boolean
-        get() = isReversal || category.equals("Refund", ignoreCase = true) || category.equals("Reimbursement", ignoreCase = true)
+        get() = isReversal || isRefundCategory(category)
 
     val effectiveSpendAmount: Double
         get() = when {
@@ -80,16 +86,52 @@ data class ExpenseEntity(
         }
 
     val isSelfTransfer: Boolean
-        get() = type == ExpenseType.SELF || category.equals("Self", ignoreCase = true)
+        get() = type == ExpenseType.SELF || isSelfCategory(category)
 
     val isCreditCardBill: Boolean
-        get() = type == ExpenseType.CREDIT_CARD || category.equals("Credit Card Bill", ignoreCase = true)
+        get() = type == ExpenseType.CREDIT_CARD || isCreditCardBillCategory(category)
 
     /** True when this transaction counts toward net monthly spending (not excluded, refund, self, or credit card bill). */
     val isCountableSpend: Boolean
         get() = !isExcluded && refundPurchaseId == null && !isRefundOrReversal && !isSelfTransfer && !isCreditCardBill
 
+    val supportsRecurring: Boolean
+        get() = isCountableSpend && !category.contains("Credit Card", ignoreCase = true) &&
+            !merchantOrRecipient.contains("Credit Card", ignoreCase = true)
+
+    fun canStartRecurring(displayCurrency: String) =
+        supportsRecurring && hasPositiveNetSpend && hasDisplayAmount(displayCurrency)
+
+    val hasPositiveNetSpend: Boolean
+        get() = com.example.util.Formatters.currencyDifference(amount, refundedAmount) > 0.0
+
+    fun canReconcile(displayCurrency: String) =
+        !isRecurring && canStartRecurring(displayCurrency)
+
     companion object {
+        fun canAutoTag(name: String): Boolean = name.trim().let {
+            it.isNotEmpty() && !it.equals("Unknown", true) && !it.equals("Unknown Merchant", true) &&
+                !it.equals("Merchant / Payee", true) && !it.equals("Transfer Recipient", true) &&
+                !it.equals("Refund / Reversal", true)
+        }
+
+
+        internal fun categoryDisplayName(category: String): String {
+            val name = category.trim()
+            return com.example.ai.OpenRouterCategorizer.KNOWN_CATEGORIES.firstOrNull {
+                it.equals(name, ignoreCase = true)
+            } ?: name
+        }
+
+        fun isRefundCategory(category: String) =
+            category.trim().equals("Refund", true) || category.trim().equals("Reimbursement", true)
+
+        private fun isSelfCategory(category: String) = category.trim().equals("Self", ignoreCase = true)
+        private fun isCreditCardBillCategory(category: String) = category.trim().equals("Credit Card Bill", ignoreCase = true)
+
+        internal fun isSpendCategory(category: String): Boolean =
+            !isSelfCategory(category) && !isCreditCardBillCategory(category)
+
         private val monthDisplayCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
         fun formatMonthKey(epochMillis: Long): String {
@@ -97,11 +139,15 @@ data class ExpenseEntity(
             return sdf.format(Date(epochMillis))
         }
 
+        fun shortMonthName(month: Int, locale: Locale = Locale.getDefault()): String =
+            java.text.DateFormatSymbols.getInstance(locale).shortMonths[month - 1]
+
         fun formatMonthDisplay(monthKey: String): String {
-            return monthDisplayCache.computeIfAbsent(monthKey) { key ->
+            return monthDisplayCache.computeIfAbsent("${Locale.getDefault()}:$monthKey") {
+                val key = monthKey
                 try {
                     val parser = SimpleDateFormat("yyyy-MM", Locale.US)
-                    val formatter = SimpleDateFormat("MMMM yyyy", Locale.US)
+                    val formatter = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
                     val date = parser.parse(key)
                     if (date != null) formatter.format(date) else key
                 } catch (e: Exception) {
@@ -118,4 +164,26 @@ class ExpenseTypeConverter {
 
     @TypeConverter
     fun toExpenseType(name: String): ExpenseType = ExpenseType.fromString(name)
+}
+
+// Storage keeps the full linked adjustment for restore and undo. Until a credit is due,
+// remove only that credit from the displayed purchase, using the purchase's exchange rate.
+internal fun withDueRefunds(
+    rows: List<ExpenseEntity>, now: Long, future: List<ExpenseEntity> = rows
+): List<ExpenseEntity> {
+    val pending = mutableMapOf<String, Double>()
+    for (credit in future) {
+        val parent = credit.refundPurchaseId ?: continue
+        if (credit.timestamp > now) pending[parent] = (pending[parent] ?: 0.0) + (credit.sourceAmount ?: credit.amount)
+    }
+    if (pending.isEmpty()) return rows
+    return rows.map { row ->
+        val later = pending[row.portableId] ?: return@map row
+        val due = ((row.sourceRefundedAmount ?: row.refundedAmount) - later).coerceAtLeast(0.0)
+        val original = row.sourceAmount ?: row.amount
+        row.copy(
+            refundedAmount = if (original > 0 && original != row.amount) due * row.amount / original else due,
+            sourceRefundedAmount = due.takeIf { row.sourceAmount != null }
+        )
+    }
 }

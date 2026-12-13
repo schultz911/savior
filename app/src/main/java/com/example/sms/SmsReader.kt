@@ -24,12 +24,6 @@ object SmsReader {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun hasReceiveSmsPermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            android.Manifest.permission.RECEIVE_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-    }
 
     /**
      * Reads filtered candidate financial SMS messages from inbox for AI validation & enhancement.

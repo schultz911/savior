@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import com.example.engine.SpendLedger.Subtotal
+import com.example.engine.SpendLedger.ConversionCoverage
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -11,10 +13,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +37,6 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -50,8 +51,8 @@ import com.example.ui.theme.SavioForestInk
 import com.example.ui.theme.SavioForestMuted
 import com.example.ui.theme.SavioForestSurface
 import com.example.ui.theme.SavioPistachio
-import com.example.util.Formatters
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExpenditureHeroCard(
     monthDisplay: String,
@@ -63,7 +64,6 @@ fun ExpenditureHeroCard(
     currency: String,
     monthlySalary: Double = 0.0,
     monthlySavings: Double = 0.0,
-    savingsGoal: Double = 0.0,
     monthlyBudget: Double = 0.0,
     isNotificationActive: Boolean,
     onToggleNotification: (Boolean) -> Unit,
@@ -74,20 +74,17 @@ fun ExpenditureHeroCard(
     onUpcomingCommitmentsClick: (() -> Unit)? = null,
     queuedActionLabel: String? = null,
     onQueuedActionClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trackingNotice: String? = null,
+    emptyCurrent: Boolean = false,
+    missingHistory: Boolean = false,
+    futureMonth: Boolean = false,
+    excessRefunds: Double = 0.0,
+    conversionCoverage: ConversionCoverage = ConversionCoverage.COMPLETE,
+    subtotalCoverage: Map<Subtotal, ConversionCoverage> = emptyMap()
 ) {
-    val totalFormatted = remember(totalExpenditure, currency) { Formatters.formatCurrency(totalExpenditure, currency) }
-    val spendsFormatted = remember(spendsTotal, currency) { Formatters.formatCurrency(spendsTotal, currency, 0) }
-    val transfersFormatted = remember(transfersTotal, currency) { Formatters.formatCurrency(transfersTotal, currency, 0) }
-    val creditCardsFormatted = remember(creditCardsTotal, currency) { Formatters.formatCurrency(creditCardsTotal, currency, 0) }
-    val selfFormatted = remember(selfTotal, currency) { Formatters.formatCurrency(selfTotal, currency, 0) }
-    val savingsFormatted = remember(monthlySavings, currency) {
-        if (monthlySavings >= 0) {
-            "+${Formatters.formatCurrency(monthlySavings, currency, 0)}"
-        } else {
-            "-${Formatters.formatCurrency(-monthlySavings, currency, 0)}"
-        }
-    }
+    fun Subtotal.caption() = if (subtotalCoverage[this] == ConversionCoverage.PARTIAL) "$label · Provisional" else label
+    fun Subtotal.visibleAmount(value: Double) = value.takeUnless { subtotalCoverage[this] == ConversionCoverage.UNAVAILABLE }
 
     Column(
         modifier = modifier
@@ -96,14 +93,18 @@ fun ExpenditureHeroCard(
             .testTag("hero_expenditure_card"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Top label row + subtle Live HUD toggle
+        val spendLabel = when (conversionCoverage) {
+            ConversionCoverage.COMPLETE -> "Net monthly spend"
+            ConversionCoverage.PARTIAL -> "Converted spend"
+            ConversionCoverage.UNAVAILABLE -> "Spend unavailable"
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Net monthly spend",
+                text = spendLabel,
                 style = MaterialTheme.typography.bodyMedium,
                 color = SavioForestMuted
             )
@@ -146,26 +147,49 @@ fun ExpenditureHeroCard(
             }
         }
 
+        if (futureMonth) {
+            Text("Spending and savings tracking starts in $monthDisplay.", color = SavioForestInk)
+            BillRadarRow(upcomingCommitmentsCount, onUpcomingCommitmentsClick)
+            return@Column
+        }
+        if (missingHistory) {
+            Text("No transactions recorded for $monthDisplay.", color = SavioForestInk)
+            BillRadarRow(upcomingCommitmentsCount, onUpcomingCommitmentsClick)
+            return@Column
+        }
+
+        if (trackingNotice != null) Text(trackingNotice, color = SavioForestInk)
+        else if (emptyCurrent) Text("No spending recorded yet", color = SavioForestInk)
+
         // Open, effortless warm-cream tabular ₹ figure directly on Deep Banknote Forest
-        Text(
-            text = totalFormatted,
+        if (conversionCoverage != ConversionCoverage.UNAVAILABLE) AdaptiveAmount(
+            label = spendLabel,
+            amount = totalExpenditure,
+            currency = currency,
             style = MaterialTheme.typography.displaySmall.copy(
                 fontSize = 40.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-1.0).sp,
                 fontFeatureSettings = "tnum"
             ),
-            color = SavioForestInk,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
+            ink = SavioForestInk,
+            chipBackground = SavioForestSurface
         )
 
         // Slim hairline budget bar (only if budget is configured)
-        if (monthlyBudget > 0) {
+        if (conversionCoverage != ConversionCoverage.COMPLETE && (monthlyBudget > 0 || monthlySalary > 0)) {
+            Text(
+                if (conversionCoverage == ConversionCoverage.UNAVAILABLE)
+                    "Budget and savings figures need converted amounts."
+                else "Budget and savings figures are provisional.",
+                style = MaterialTheme.typography.labelMedium,
+                color = SavioForestMuted
+            )
+        }
+        if (monthlyBudget > 0 && conversionCoverage != ConversionCoverage.UNAVAILABLE) {
             val progress = (totalExpenditure / monthlyBudget).toFloat().coerceIn(0f, 1f)
-            val percentInt = ((totalExpenditure / monthlyBudget) * 100).toInt()
-            val remaining = (monthlyBudget - totalExpenditure).coerceAtLeast(0.0)
+            val budgetUsage = com.example.util.Formatters.usageLabel(totalExpenditure, monthlyBudget)
+            val remaining = com.example.util.Formatters.currencyDifference(monthlyBudget, totalExpenditure)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 LinearProgressIndicator(
                     progress = { progress },
@@ -173,35 +197,49 @@ fun ExpenditureHeroCard(
                         .fillMaxWidth()
                         .height(5.dp)
                         .clip(RoundedCornerShape(3.dp)),
-                    color = if (totalExpenditure > monthlyBudget) com.example.ui.theme.SavioForestDanger else SavioPistachio,
+                    color = if (remaining < 0.0) com.example.ui.theme.SavioForestDanger else SavioPistachio,
                     trackColor = Color.White.copy(alpha = 0.14f)
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Budget ${Formatters.formatCurrency(monthlyBudget, currency, 0)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SavioForestMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text(
-                        text = if (totalExpenditure > monthlyBudget) {
-                            "Over by ${Formatters.formatCurrency(totalExpenditure - monthlyBudget, currency, 0)}"
-                        } else {
-                            "${Formatters.formatCurrency(remaining, currency, 0)} left ($percentInt%)"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (totalExpenditure > monthlyBudget) com.example.ui.theme.SavioForestDanger else SavioPistachio,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Box(modifier = Modifier.weight(0.42f)) {
+                        AdaptiveAmount(
+                            label = "Monthly budget",
+                            amount = monthlyBudget,
+                            currency = currency,
+                            style = MaterialTheme.typography.labelSmall,
+                            ink = SavioForestMuted,
+                            chipBackground = SavioForestSurface,
+                            displayPrefix = "Budget "
+                        )
+                    }
+                    val overBudget = remaining < 0.0
+                    Box(modifier = Modifier.weight(0.58f), contentAlignment = Alignment.CenterEnd) {
+                        AdaptiveAmount(
+                            label = if (overBudget) "Amount over budget" else "Budget remaining",
+                            amount = kotlin.math.abs(remaining),
+                            currency = currency,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            ink = if (overBudget) com.example.ui.theme.SavioForestDanger else SavioPistachio,
+                            chipBackground = SavioForestSurface,
+                            displayPrefix = if (overBudget) "Over by " else "",
+                            displaySuffix = if (overBudget) "" else " left · $budgetUsage used",
+                            exactSuffix = ""
+                        )
+                    }
                 }
             }
+        }
+
+        if (monthlyBudget > 0 && conversionCoverage == ConversionCoverage.UNAVAILABLE) {
+            AdaptiveAmount(
+                label = "Monthly budget", amount = monthlyBudget, currency = currency,
+                style = MaterialTheme.typography.labelSmall, ink = SavioForestMuted,
+                chipBackground = SavioForestSurface, displayPrefix = "Budget "
+            )
         }
 
         // Signature 3-tile Banknote Forest summary strip: Saved | Safe/Day | Action or Bills
@@ -209,14 +247,21 @@ fun ExpenditureHeroCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (monthlySalary > 0) {
+            if (monthlySalary > 0 && trackingNotice == null) {
                 ForestStatTile(
-                    label = if (monthlySavings >= 0) "Saved" else "Deficit",
-                    value = savingsFormatted,
-                    valueColor = if (monthlySavings >= 0) SavioPistachio else com.example.ui.theme.SavioForestDanger,
+                    label = if (emptyCurrent) "Salary remaining" else if (conversionCoverage == ConversionCoverage.UNAVAILABLE || monthlySavings >= 0) "Saved" else "Deficit",
+                    value = "Unavailable",
+                    amount = monthlySavings.takeUnless { conversionCoverage == ConversionCoverage.UNAVAILABLE },
+                    showPositiveSign = true,
+                    currency = currency,
+                    valueColor = when {
+                        conversionCoverage == ConversionCoverage.UNAVAILABLE -> SavioForestMuted
+                        monthlySavings >= 0 -> SavioPistachio
+                        else -> com.example.ui.theme.SavioForestDanger
+                    },
                     modifier = Modifier.weight(1f)
                 )
-            } else if (onSetSalary != null) {
+            } else if (monthlySalary <= 0 && onSetSalary != null) {
                 ForestStatTile(
                     label = "Salary",
                     value = "Set monthly salary",
@@ -226,8 +271,10 @@ fun ExpenditureHeroCard(
                 )
             } else {
                 ForestStatTile(
-                    label = "Spends",
-                    value = spendsFormatted,
+                    label = Subtotal.MERCHANT.caption(),
+                    value = "—",
+                    amount = Subtotal.MERCHANT.visibleAmount(spendsTotal),
+                    currency = currency,
                     valueColor = SavioForestInk,
                     modifier = Modifier.weight(1f)
                 )
@@ -235,15 +282,21 @@ fun ExpenditureHeroCard(
 
             if (safeSpendPacing != null && monthlyBudget > 0) {
                 ForestStatTile(
-                    label = "Safe / day",
-                    value = Formatters.formatCurrency(safeSpendPacing.safeDailySpend, currency, 0),
+                    label = "Safe daily spend",
+                    value = if (safeSpendPacing.reservePending) "Bill conversion pending" else "Unavailable",
+                    amount = safeSpendPacing.safeDailySpend.takeUnless {
+                        safeSpendPacing.reservePending || conversionCoverage == ConversionCoverage.UNAVAILABLE
+                    },
+                    currency = currency,
                     valueColor = SavioForestInk,
                     modifier = Modifier.weight(1f)
                 )
             } else {
                 ForestStatTile(
-                    label = "Transfers",
-                    value = transfersFormatted,
+                    label = Subtotal.TRANSFER.caption(),
+                    value = "—",
+                    amount = Subtotal.TRANSFER.visibleAmount(transfersTotal),
+                    currency = currency,
                     valueColor = com.example.ui.theme.SavioForestSky,
                     modifier = Modifier.weight(1f)
                 )
@@ -260,12 +313,6 @@ fun ExpenditureHeroCard(
                         .clickable { onQueuedActionClick() }
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                        Text(
-                            text = "Action",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = com.example.ui.theme.SavioForestAmberInk
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -277,8 +324,6 @@ fun ExpenditureHeroCard(
                                     textDirection = TextDirection.Ltr
                                 ),
                                 color = com.example.ui.theme.SavioForestAmberValue,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             Icon(
@@ -290,60 +335,86 @@ fun ExpenditureHeroCard(
                         }
                     }
                 }
-            } else if (upcomingCommitmentsCount > 0 || (safeSpendPacing?.upcomingRecurringTotal ?: 0.0) > 0.0) {
-                ForestStatTile(
-                    label = "Bills ($upcomingCommitmentsCount)",
-                    value = Formatters.formatCurrency(safeSpendPacing?.upcomingRecurringTotal ?: 0.0, currency, 0),
-                    valueColor = com.example.ui.theme.SavioForestAmberInk,
-                    onClick = onUpcomingCommitmentsClick,
-                    modifier = Modifier.weight(1f)
-                )
             } else {
                 ForestStatTile(
-                    label = "Self",
-                    value = selfFormatted,
+                    label = Subtotal.SELF.caption(),
+                    value = "—",
+                    amount = Subtotal.SELF.visibleAmount(selfTotal),
+                    currency = currency,
                     valueColor = SavioPistachio,
                     modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        // Compact 4-way flow breakdown line (scrolls gracefully on extreme crore amounts)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        BillRadarRow(upcomingCommitmentsCount, onUpcomingCommitmentsClick)
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(
-                text = "Spends $spendsFormatted",
-                style = MaterialTheme.typography.labelSmall,
-                color = SavioForestMuted,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                text = "UPI $transfersFormatted",
-                style = MaterialTheme.typography.labelSmall,
-                color = SavioForestMuted,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                text = "Cards $creditCardsFormatted",
-                style = MaterialTheme.typography.labelSmall,
-                color = SavioForestMuted,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                text = "Self $selfFormatted",
-                style = MaterialTheme.typography.labelSmall,
-                color = SavioForestMuted,
-                maxLines = 1,
-                softWrap = false
-            )
+            val subtotals = buildList {
+                add(Subtotal.MERCHANT to spendsTotal)
+                add(Subtotal.TRANSFER to transfersTotal)
+                add(Subtotal.CARD to creditCardsTotal)
+                add(Subtotal.SELF to selfTotal)
+                if (excessRefunds >= 0.005) add(null to -excessRefunds)
+            }
+            for ((group, amount) in subtotals) {
+                val label = group?.caption() ?: "Excess refunds"
+                if (group != null && group.visibleAmount(amount) == null) {
+                    Text("$label —", style = MaterialTheme.typography.labelSmall, color = SavioForestMuted)
+                    continue
+                }
+                AdaptiveAmount(
+                    label = label,
+                    amount = amount,
+                    currency = currency,
+                    style = MaterialTheme.typography.labelSmall,
+                    ink = SavioForestMuted,
+                    chipBackground = SavioForestSurface,
+                    displayPrefix = "$label "
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BillRadarRow(upcomingCommitmentsCount: Int, onUpcomingCommitmentsClick: (() -> Unit)?) {
+    if (onUpcomingCommitmentsClick != null) {
+        Surface(
+            onClick = onUpcomingCommitmentsClick,
+            shape = RoundedCornerShape(16.dp),
+            color = SavioForestSurface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Subscription & Bill Radar",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = SavioForestInk,
+                    modifier = Modifier.weight(1f)
+                )
+                if (upcomingCommitmentsCount > 0) {
+                    Text(
+                        text = "$upcomingCommitmentsCount unpaid",
+                        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                        color = SavioForestMuted
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    tint = SavioForestMuted,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
         }
     }
 }
@@ -380,7 +451,10 @@ private fun ForestStatTile(
     value: String,
     valueColor: Color,
     onClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    amount: Double? = null,
+    currency: String = "",
+    showPositiveSign: Boolean = false
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -393,22 +467,32 @@ private fun ForestStatTile(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = SavioForestMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = SavioForestMuted
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                    textDirection = TextDirection.Ltr
-                ),
-                color = valueColor,
-                maxLines = if (onClick != null) 2 else 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (amount != null) {
+                AdaptiveAmount(
+                    label = label,
+                    amount = amount,
+                    currency = currency,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    ink = valueColor,
+                    chipBackground = SavioForestBg,
+                    showPositiveSign = showPositiveSign
+                )
+            } else {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                        textDirection = TextDirection.Ltr
+                    ),
+                    color = valueColor,
+                    maxLines = if (onClick != null) 2 else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

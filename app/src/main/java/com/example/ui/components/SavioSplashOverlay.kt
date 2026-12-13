@@ -349,7 +349,7 @@ fun SavioSplashOverlay(
                 val pillars = listOf(
                     "Instant local SMS ledger",
                     "Zero cloud sync or tracking",
-                    "Encrypted on-device vault"
+                    "Encrypted Vault exports and local snapshots"
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     pillars.forEachIndexed { index, label ->
@@ -396,7 +396,7 @@ fun SavioSplashOverlay(
                             color = SavioSlateMuted
                         )
                         Text(
-                            text = "100% Offline",
+                            text = "Local-first",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold

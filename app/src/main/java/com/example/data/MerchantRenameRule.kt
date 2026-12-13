@@ -17,6 +17,13 @@ internal object MerchantRenameRule {
 
     fun label(pattern: String): String = pattern.removePrefix(MERCHANT).removePrefix(DESTINATION)
 
+    fun describe(pattern: String, isRegex: Boolean = false): String = when {
+        pattern.startsWith(MERCHANT) -> "Exact merchant · ${label(pattern)}"
+        pattern.startsWith(DESTINATION) -> "Transfer reference · ${label(pattern)}"
+        isRegex -> "Regular expression · $pattern"
+        else -> "Word or phrase · ${literalPattern(pattern)}"
+    }
+
     fun matches(pattern: String, merchant: String, rawText: String): Boolean? = when {
         pattern.startsWith(MERCHANT) -> label(pattern).equals(merchant.trim(), true) ||
             label(pattern).equals(SmsParser.parse(rawText, "")?.title, true)

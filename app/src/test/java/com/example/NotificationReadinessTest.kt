@@ -16,6 +16,52 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class NotificationReadinessTest {
+    @Test fun staleTagCannotReplaceEditedTransactions() {
+        val row = com.example.data.ExpenseEntity(amount = 400.0, merchantOrRecipient = "Market", category = "Uncategorized")
+        fun eligible(item: com.example.data.ExpenseEntity) =
+            com.example.receiver.CategoryActionReceiver.stillNeedsCategory(item, "Market")
+        assertTrue(eligible(row))
+        assertFalse(eligible(row.copy(category = "Groceries")))
+        assertFalse(eligible(row.copy(type = com.example.data.ExpenseType.SELF)))
+        assertFalse(eligible(row.copy(type = com.example.data.ExpenseType.CREDIT_CARD)))
+        assertFalse(eligible(row.copy(merchantOrRecipient = "New Market")))
+    }
+
+    @Test fun recurringRemindersRemainAvailableWithoutLiveBar() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<SpendTrackerApplication>()
+        app.preferences.isPersistentNotificationEnabled = false
+        val prior = java.util.Calendar.getInstance().apply {
+            val day = get(java.util.Calendar.DAY_OF_MONTH)
+            do { add(java.util.Calendar.MONTH, -1) }
+            while (getActualMaximum(java.util.Calendar.DAY_OF_MONTH) < day)
+            set(java.util.Calendar.DAY_OF_MONTH, day)
+        }
+        app.database.expenseDao().insertExpense(com.example.data.ExpenseEntity(
+            amount = 300.0, merchantOrRecipient = "Fiber", timestamp = prior.timeInMillis, isRecurring = true))
+        LiveExpenditureNotificationService.refreshNotification(app)
+        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertFalse(manager.activeNotifications.any { it.id == LiveExpenditureNotificationService.NOTIFICATION_ID })
+        assertTrue(manager.activeNotifications.any {
+            it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString().contains("Fiber")
+        })
+    }
+
+    @Test fun liveBarWithholdsAllowanceWhileAnEarlierBillNeedsConversion() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<SpendTrackerApplication>()
+        app.preferences.isPersistentNotificationEnabled = true
+        app.preferences.monthlyBudget = 5000.0
+        val prior = java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, -1) }
+        app.database.expenseDao().insertExpense(com.example.data.ExpenseEntity(
+            amount = 0.0, sourceAmount = 10.0, sourceCurrency = "USD", merchantOrRecipient = "Fiber",
+            timestamp = prior.timeInMillis, isRecurring = true))
+        LiveExpenditureNotificationService.refreshNotification(app)
+        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notification = manager.activeNotifications.single { it.id == LiveExpenditureNotificationService.NOTIFICATION_ID }.notification
+        assertEquals("Pace unavailable until conversion", notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
+        val lines = notification.extras.getCharSequenceArray(android.app.Notification.EXTRA_TEXT_LINES).orEmpty()
+        assertFalse(lines.any { "Safe daily spend" in it })
+    }
+
     @Test fun rendersAnOngoingNotificationWithActionsWithoutStartingAService() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<SpendTrackerApplication>()
         app.preferences.isPersistentNotificationEnabled = true
@@ -27,11 +73,11 @@ class NotificationReadinessTest {
         assertEquals(2, notification.actions.size)
         assertNotNull(notification.contentIntent)
         assertNull(notification.getLargeIcon())
-        assertEquals("Live HUD", notification.extras.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT)?.toString())
+        assertEquals("Live bar", notification.extras.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT)?.toString())
         val lines = notification.extras.getCharSequenceArray(android.app.Notification.EXTRA_TEXT_LINES)
             .orEmpty().map { it.toString() }
         assertTrue(lines.size >= 3)
-        assertTrue("Burn pace: Unavailable" in lines)
+        assertTrue("Budget pace: Unavailable" in lines)
         assertFalse(lines.any { "On track" in it })
         app.preferences.isPersistentNotificationEnabled = false
         LiveExpenditureNotificationService.refreshNotification(app)

@@ -11,6 +11,10 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 object CloudRetryControl {
+    private val _lastParser = MutableStateFlow<String?>(null)
+    val lastParser = _lastParser.asStateFlow()
+    internal fun recordedWith(parser: String) { _lastParser.value = parser }
+
     private val _message = MutableStateFlow<String?>(null)
     val message = _message.asStateFlow()
     internal val generation = AtomicInteger()

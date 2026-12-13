@@ -12,14 +12,6 @@
     <!-- Persistent Status Bar Notification & Foreground Service Permissions -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- Android 11+ (API 30+) Package Visibility Queries for On-Device AICore & System AI -->
-    <queries>
-        <package android:name="com.google.android.aicore" />
-        <package android:name="com.google.android.apps.aicore" />
-        <package android:name="com.samsung.android.rubin.app" />
-        <package android:name="com.samsung.android.aicore" />
-    </queries>
 
     <application
         android:name=".SpendTrackerApplication"
@@ -36,6 +28,7 @@
         <!-- WorkManager is initialized on demand through SpendTrackerApplication. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
+            android:exported="false"
             android:authorities="${applicationId}.androidx-startup"
             tools:node="merge">
             <meta-data
@@ -45,10 +38,10 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:icon="@mipmap/ic_savio_launcher"
             android:roundIcon="@mipmap/ic_savio_launcher_round"
-            android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

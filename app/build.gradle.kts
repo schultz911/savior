@@ -13,8 +13,8 @@ android {
     applicationId = "com.aistudio.spendtracker.spndtr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 47
-    versionName = "3.1.5"
+    versionCode = 48
+    versionName = "3.1.6"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -68,6 +68,24 @@ android {
       signingConfig = signingConfigs.findByName("debugConfig") ?: signingConfigs.getByName("debug")
     }
   }
+  // Run the optimized test only with a disposable debug signature.
+  if (providers.gradleProperty("optimizedSmoke").orNull == "true") {
+    require(System.getenv("KEYSTORE_PATH").isNullOrBlank()) { "Use a test key for the smoke test." }
+    testBuildType = "release"
+    sourceSets.getByName("release").kotlin.directories.add("src/optimizedSmoke/java")
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/optimizedSmoke"))
+    buildTypes.getByName("release").apply {
+      signingConfig = signingConfigs.getByName("debug")
+      applicationIdSuffix = ".smoke"
+      proguardFiles("src/optimizedSmoke/probe.pro")
+      testProguardFiles("src/androidTestRelease/test.pro")
+    }
+    sourceSets.getByName("androidTest").apply {
+      java.directories.clear()
+      kotlin.directories.clear()
+    }
+    defaultConfig.testInstrumentationRunnerArguments["class"] = "com.example.OptimizedSmokeTest"
+  }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
@@ -81,6 +99,10 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+}
+
+configurations.matching { it.name == "releaseRuntimeClasspath" }.configureEach {
+  resolutionStrategy.activateDependencyLocking()
 }
 
 ksp {
@@ -102,9 +124,8 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
-  implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
-  implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.androidx.work.runtime)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)
@@ -119,7 +140,6 @@ dependencies {
   testImplementation(libs.robolectric)
   testImplementation(libs.roborazzi)
   testImplementation(libs.roborazzi.compose)
-  testImplementation(libs.roborazzi.junit.rule)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)

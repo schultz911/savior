@@ -34,6 +34,9 @@ data class InstrumentRuleEntity(
         return parsed
     }
 
+    val isMarkerOnly: Boolean
+        get() = bankName.isBlank() && cardOrAccountName.isBlank() && last4.isBlank() && getMarkerList().isNotEmpty()
+
     val canonicalName: String
         get() {
             val parts = mutableListOf<String>()
@@ -47,7 +50,7 @@ data class InstrumentRuleEntity(
                 prefix.isNotBlank() && cleanLast4.isNotBlank() -> "$prefix ••$cleanLast4"
                 prefix.isNotBlank() -> prefix
                 cleanLast4.isNotBlank() -> "A/c ••$cleanLast4"
-                else -> "Unidentified Instrument"
+                else -> getMarkerList().joinToString(" · ").ifBlank { "Unidentified Instrument" }
             }
         }
 
@@ -60,3 +63,19 @@ data class InstrumentRuleEntity(
         }
     }
 }
+
+internal fun InstrumentRuleEntity.mergeCandidates(rules: List<InstrumentRuleEntity>): List<InstrumentRuleEntity> =
+    if (last4.isBlank()) emptyList() else rules.filter {
+        it.id != id && it.last4.trim().equals(last4.trim(), true) &&
+            com.example.util.InstrumentResolver.sameInstrumentRuleIdentity(it, this)
+    }.sortedBy { it.id }
+
+internal fun InstrumentRuleEntity.mergedWith(matches: List<InstrumentRuleEntity>) = copy(
+    id = if (id != 0L) id else matches.firstOrNull()?.id ?: 0L,
+    bankName = bankName.trim().ifBlank { matches.firstOrNull { it.bankName.isNotBlank() }?.bankName.orEmpty().trim() },
+    cardOrAccountName = cardOrAccountName.trim().ifBlank {
+        matches.firstOrNull { it.cardOrAccountName.isNotBlank() }?.cardOrAccountName.orEmpty().trim()
+    },
+    last4 = last4.trim().uppercase(Locale.US),
+    markers = InstrumentRuleEntity.markersToString(matches.flatMap { it.getMarkerList() } + getMarkerList())
+)

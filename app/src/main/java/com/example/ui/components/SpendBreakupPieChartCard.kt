@@ -1,20 +1,20 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextDirection
+import com.example.util.InputValidation
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,14 +22,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,6 +50,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,11 +93,8 @@ import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
 import com.example.ui.theme.SavioSlateSubtle
 import com.example.ui.theme.SavioSpendRose
-import com.example.ui.theme.SavioSpendRoseBg
 import com.example.ui.theme.savioOutlinedTextFieldColors
 import kotlinx.coroutines.launch
-import java.text.NumberFormat
-import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.hypot
 
@@ -99,7 +102,7 @@ import kotlin.math.hypot
 data class CategorySpendSlice(
     val category: String,
     val amount: Double,
-    val percentage: Float,
+    val percentage: Double,
     val color: Color,
     val limit: Double = 0.0,
     val txCount: Int = 0
@@ -121,6 +124,9 @@ fun SpendBreakupPieChartCard(
     blacklistedMerchants: Set<String> = emptySet(),
     monthlyTotal: Double? = null,
     selectedCategory: String? = null,
+    matchingCount: Int? = null,
+    includedCount: Int? = null,
+    filterMonth: String? = null,
     onCategoryClick: ((String) -> Unit)? = null,
     onSetCategoryLimit: ((category: String, limit: Double) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -128,17 +134,28 @@ fun SpendBreakupPieChartCard(
     val normalizedBlacklist = remember(blacklistedMerchants) {
         com.example.engine.SpendLedger.normalizeBlacklist(blacklistedMerchants)
     }
-    val computedTotal = remember(expenses, normalizedBlacklist) {
-        com.example.engine.SpendLedger.summarizeNetSpend(expenses, normalizedBlacklist)
+    val converted = remember(expenses, currency) { expenses.filter { it.hasDisplayAmount(currency) } }
+    val pending = remember(expenses, currency, normalizedBlacklist) {
+        com.example.engine.SpendLedger.pendingByCategory(expenses, currency, normalizedBlacklist)
+    }
+    val computedTotal = remember(converted, normalizedBlacklist) {
+        com.example.engine.SpendLedger.summarizeNetSpend(converted, normalizedBlacklist)
     }
     val totalSpent = monthlyTotal ?: computedTotal
-    if (totalSpent <= 0.0) return
 
-    val grouped = remember(expenses, normalizedBlacklist) {
-        com.example.engine.SpendLedger.categoryBreakdown(expenses, normalizedBlacklist)
-            .filterValues { it.first > 0.0 }.toList().sortedByDescending { it.second.first }
+    val gross = remember(expenses, normalizedBlacklist, currency) {
+        com.example.engine.SpendLedger.grossSpend(expenses, currency, normalizedBlacklist)
     }
-    if (grouped.isEmpty()) return
+    val breakdown = remember(converted, normalizedBlacklist) {
+        com.example.engine.SpendLedger.categoryBreakdown(converted, normalizedBlacklist)
+    }
+    val grouped = remember(breakdown) {
+        breakdown.filterValues { it.first > 0.0 }.toList().sortedByDescending { it.second.first }
+    }
+    if (grouped.isEmpty()) {
+        RefundBreakdown(gross, currency, showShares = false)
+        return
+    }
 
     val categoriesTotal = remember(grouped) { grouped.sumOf { it.second.first } }
     val sliceBaseTotal = if (categoriesTotal > 0.0) categoriesTotal else totalSpent
@@ -147,6 +164,7 @@ fun SpendBreakupPieChartCard(
     val chartPalette = SavioChartPalette
     val uncategorizedSliceColor = SavioSlateSubtle
     val slices = remember(grouped, sliceBaseTotal, categoryLimits, uncategorizedSliceColor, chartPalette) {
+        val limits = com.example.data.effectiveCategoryLimits(categoryLimits)
         grouped.mapIndexed { index, (cat, pair) ->
             val (amt, count) = pair
             val color = if (cat.equals("Uncategorized", ignoreCase = true)) {
@@ -154,8 +172,8 @@ fun SpendBreakupPieChartCard(
             } else {
                 chartPalette[index % chartPalette.size]
             }
-            val pct = ((amt / sliceBaseTotal) * 100f).toFloat()
-            val limit = categoryLimits[cat] ?: 0.0
+            val pct = amt / sliceBaseTotal * 100.0
+            val limit = limits[cat] ?: 0.0
             CategorySpendSlice(
                 category = cat,
                 amount = amt,
@@ -171,7 +189,7 @@ fun SpendBreakupPieChartCard(
     val arcBounds = remember(slices, gapDegrees) {
         var cursor = -90f
         slices.map { slice ->
-            val sweep = (slice.percentage / 100f) * 360f
+            val sweep = (slice.percentage / 100.0).toFloat() * 360f
             val drawStart = cursor + (gapDegrees / 2f)
             val drawSweep = (sweep - gapDegrees).coerceAtLeast(1.2f)
             val bounds = SliceArcBounds(
@@ -208,8 +226,11 @@ fun SpendBreakupPieChartCard(
     val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
     // Initial circular draw-in animation
     val chartSweepProgress = remember { Animatable(if (isReducedMotion) 1f else 0f) }
+    var revealStarted by remember { mutableStateOf(false) }
     LaunchedEffect(grouped, isReducedMotion) {
-        if (isReducedMotion) {
+        val reveal = !revealStarted && !isReducedMotion
+        revealStarted = true
+        if (!reveal) {
             chartSweepProgress.snapTo(1f)
         } else {
             chartSweepProgress.snapTo(0f)
@@ -225,7 +246,10 @@ fun SpendBreakupPieChartCard(
     val selectorSweepAngle = remember { Animatable(activeBounds?.drawSweepAngle ?: 0f) }
     val selectorElevationAlpha = remember { Animatable(if (hasExplicitSelection) 1f else 0f) }
 
-    LaunchedEffect(activeBounds?.slice?.category, activeBounds?.drawStartAngle, activeBounds?.drawSweepAngle, hasExplicitSelection) {
+    var previousGroups by remember { mutableStateOf(grouped) }
+    LaunchedEffect(grouped, activeBounds?.slice?.category, hasExplicitSelection, isReducedMotion) {
+        val changedData = previousGroups != grouped
+        previousGroups = grouped
         val target = activeBounds ?: return@LaunchedEffect
         val currentMod = ((selectorStartAngle.value % 360f) + 360f) % 360f
         val targetMod = ((target.drawStartAngle % 360f) + 360f) % 360f
@@ -234,7 +258,7 @@ fun SpendBreakupPieChartCard(
         if (delta < -180f) delta += 360f
         val destinationStart = selectorStartAngle.value + delta
 
-        if (isReducedMotion) {
+        if (isReducedMotion || changedData) {
             selectorStartAngle.snapTo(destinationStart)
             selectorSweepAngle.snapTo(target.drawSweepAngle)
             selectorElevationAlpha.snapTo(if (hasExplicitSelection) 1f else 0f)
@@ -279,19 +303,7 @@ fun SpendBreakupPieChartCard(
         label = "inactive_slice_alpha"
     )
 
-    val numberFormatter = remember {
-        NumberFormat.getNumberInstance(Locale.US).apply {
-            minimumFractionDigits = 2
-            maximumFractionDigits = 2
-        }
-    }
-    val shortFormatter = remember {
-        NumberFormat.getNumberInstance(Locale.US).apply {
-            minimumFractionDigits = 0
-            maximumFractionDigits = 0
-        }
-    }
-
+    val numberFormatter = sharedTransactionNumberFormatter
     fun selectCategory(category: String?) {
         val next = if (category != null && localSelectedCategory == category) null else category
         localSelectedCategory = next
@@ -321,6 +333,7 @@ fun SpendBreakupPieChartCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Spend Breakup",
+                        modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
@@ -329,8 +342,8 @@ fun SpendBreakupPieChartCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${slices.size} ${if (slices.size == 1) "category" else "categories"} · tap ring or row to filter",
-                        style = MaterialTheme.typography.labelSmall.copy(
+                        text = androidx.compose.ui.res.pluralStringResource(com.example.R.plurals.category_filter_hint, slices.size, slices.size),
+                        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium
                         ),
@@ -351,6 +364,9 @@ fun SpendBreakupPieChartCard(
                     )
                 )
             }
+
+            ConversionNote(pending.values.sum())
+            RefundBreakdown(gross, currency)
 
             // Active Category Filter Banner with explicit Clear button (Segmented Ribbon style)
             AnimatedVisibility(
@@ -375,18 +391,35 @@ fun SpendBreakupPieChartCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Filtered: ${sel.category} ($currency${shortFormatter.format(sel.amount)} · ${sel.txCount} tx)",
-                                style = MaterialTheme.typography.labelMedium.copy(
+                            Column(Modifier.weight(1f)) {
+                                val ink = com.example.ui.theme.SavioAccentText
+                                val filterStyle = MaterialTheme.typography.labelMedium.copy(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum"
-                                ),
-                                color = com.example.ui.theme.SavioAccentText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                                )
+                                Text("Filtered: ${sel.category}", style = filterStyle, color = ink)
+                                if (filterMonth != null) Text(filterMonth, style = filterStyle, color = ink)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(Modifier.weight(1f, fill = false)) {
+                                        AdaptiveAmount(
+                                            label = "${sel.category} total",
+                                            amount = sel.amount,
+                                            currency = currency,
+                                            style = filterStyle,
+                                            ink = ink,
+                                            chipBackground = SavioEmeraldContainer
+                                        )
+                                    }
+                                }
+                                if (matchingCount != null && includedCount != null) {
+                                    val counts = filterCountLabel(matchingCount, includedCount)
+                                    Text(counts, style = filterStyle, color = ink)
+                                }
+                            }
                             Spacer(modifier = Modifier.width(8.dp))
                             Surface(
                                 shape = CircleShape,
@@ -422,7 +455,7 @@ fun SpendBreakupPieChartCard(
             ) {
                 val pieSummary = remember(slices, totalSpent, currency) {
                     val top = slices.take(3).joinToString(", ") {
-                        "${it.category} ${it.percentage.toInt()}%"
+                        "${it.category} ${com.example.util.Formatters.percentLabel(it.percentage)}"
                     }
                     "Spend breakup chart, total $currency${numberFormatter.format(totalSpent)}. Top categories: $top"
                 }
@@ -530,51 +563,42 @@ fun SpendBreakupPieChartCard(
                 // Animated Center Readout synced with the gliding selector
                 val activeSlice = activeBounds?.slice
                 if (activeSlice != null) {
-                    AnimatedContent(
-                        targetState = activeSlice,
-                        transitionSpec = {
-                            (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 4 }) togetherWith
-                                (fadeOut(tween(160)) + slideOutVertically(tween(180)) { -it / 4 })
-                        },
-                        label = "donut_center_readout"
-                    ) { slice ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.width(104.dp)
-                        ) {
-                            Text(
-                                text = slice.category,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.sp
-                                ),
-                                color = SavioSlateMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = "${slice.percentage.toInt()}%",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 24.sp,
-                                    letterSpacing = (-0.5).sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = SavioSlateDark
-                            )
-                            Text(
-                                text = "$currency${numberFormatter.format(slice.amount)}",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.5.sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = SavioSlateDark,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.width(104.dp)
+                    ) {
+                        Text(
+                            text = activeSlice.category,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp
+                            ),
+                            color = SavioSlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = com.example.util.Formatters.percentLabel(activeSlice.percentage),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 24.sp,
+                                letterSpacing = (-0.5).sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = SavioSlateDark
+                        )
+                        Text(
+                            text = "$currency${numberFormatter.format(activeSlice.amount)}",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.5.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = SavioSlateDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -588,8 +612,9 @@ fun SpendBreakupPieChartCard(
                     val limit = slice.limit
                     val hasLimit = limit > 0.0
                     val limitRatio = if (hasLimit) (slice.amount / limit).toFloat() else 0f
-                    val isNearLimit = hasLimit && limitRatio >= 0.8f && limitRatio < 1.0f
-                    val isOverLimit = hasLimit && limitRatio >= 1.0f
+                    val difference = currencyPrecisionChange(slice.amount, limit)
+                    val isNearLimit = hasLimit && difference < 0 && com.example.util.Formatters.percentUsed(slice.amount, limit) >= 80
+                    val isOverLimit = hasLimit && difference > 0
                     val isUncategorized = slice.category.equals("Uncategorized", ignoreCase = true)
 
                     Column(
@@ -625,8 +650,6 @@ fun SpendBreakupPieChartCard(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
                                     ),
                                     color = SavioSlateDark,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (isUncategorized) {
@@ -634,16 +657,16 @@ fun SpendBreakupPieChartCard(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(SavioSpendRoseBg)
+                                            .background(com.example.ui.theme.SavioEmeraldContainer)
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = "Tap to tag",
+                                            text = "Tap to filter",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold
                                             ),
-                                            color = SavioSpendRose,
+                                            color = com.example.ui.theme.SavioAccentText,
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -654,18 +677,25 @@ fun SpendBreakupPieChartCard(
                             Spacer(modifier = Modifier.width(8.dp))
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "$currency${numberFormatter.format(slice.amount)}",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = SavioSlateDark
-                                )
+                                BoxWithConstraints {
+                                    val reserved = if (isUncategorized) 230.dp else 152.dp
+                                    Box(Modifier.widthIn(max = (maxWidth - reserved).coerceAtLeast(78.dp))) {
+                                        AdaptiveAmount(
+                                            label = slice.category,
+                                            amount = slice.amount,
+                                            currency = currency,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            ink = SavioSlateDark,
+                                            chipBackground = SavioEmeraldContainer
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "${slice.percentage.toInt()}%",
+                                    text = com.example.util.Formatters.percentLabel(slice.percentage),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
@@ -673,7 +703,7 @@ fun SpendBreakupPieChartCard(
                                     ),
                                     color = SavioSlateMuted,
                                     textAlign = TextAlign.End,
-                                    modifier = Modifier.width(32.dp)
+                                    modifier = Modifier.widthIn(min = 32.dp)
                                 )
                             }
                         }
@@ -683,7 +713,7 @@ fun SpendBreakupPieChartCard(
                         val barProgress = if (hasLimit) {
                             limitRatio.coerceIn(0f, 1f)
                         } else {
-                            (slice.percentage / 100f).coerceIn(0.03f, 1f)
+                            (slice.percentage / 100.0).toFloat().coerceIn(0f, 1f)
                         }
                         val barColor = when {
                             isOverLimit -> SavioSpendRose
@@ -691,12 +721,11 @@ fun SpendBreakupPieChartCard(
                             hasLimit -> SavioSavingsGreen
                             else -> slice.color.copy(alpha = 0.65f)
                         }
-                        val limitLabel = when {
-                            isOverLimit -> "Over limit · $currency${shortFormatter.format(limit)}"
-                            isNearLimit -> "${(limitRatio * 100).toInt()}% of $currency${shortFormatter.format(limit)}"
-                            hasLimit -> "Limit $currency${shortFormatter.format(limit)}"
-                            onSetCategoryLimit != null -> "Set limit"
-                            else -> "${slice.txCount} tx"
+                        val limitPrefix = when {
+                            isOverLimit -> "Over limit · "
+                            difference == 0.0 -> "Limit reached · "
+                            isNearLimit -> "${com.example.util.Formatters.nearLimitLabel(slice.amount, limit)} of "
+                            else -> "Limit "
                         }
                         val limitLabelColor = when {
                             isOverLimit -> SavioSpendRose
@@ -705,49 +734,70 @@ fun SpendBreakupPieChartCard(
                             else -> SavioSlateMuted
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 18.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            LinearProgressIndicator(
-                                progress = { barProgress },
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val limitWidth = maxWidth * 0.68f
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(4.dp)
-                                    .clip(CircleShape),
-                                color = barColor,
-                                trackColor = GlassBackgroundMesh,
-                                gapSize = 0.dp,
-                                drawStopIndicator = {}
-                            )
+                                    .fillMaxWidth()
+                                    .padding(start = 18.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                LinearProgressIndicator(
+                                    progress = { barProgress },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(4.dp)
+                                        .clip(CircleShape),
+                                    color = barColor,
+                                    trackColor = GlassBackgroundMesh,
+                                    gapSize = 0.dp,
+                                    drawStopIndicator = {}
+                                )
 
-                            Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
 
-                            Text(
-                                text = limitLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                val editLimit = if (onSetCategoryLimit != null) {
+                                    Modifier.clickable { editingLimitSlice = slice }.minimumInteractiveComponentSize()
+                                } else Modifier
+                                val limitModifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                    .then(editLimit)
+                                    .padding(horizontal = 3.dp, vertical = 1.dp)
+                                    .testTag("category_limit_${slice.category}")
+                                val limitStyle = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.5.sp,
                                     fontFeatureSettings = "tnum",
                                     fontWeight = if (hasLimit) FontWeight.Bold else FontWeight.SemiBold
-                                ),
-                                color = limitLabelColor,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .then(
+                                )
+                                if (hasLimit) {
+                                    Row(modifier = Modifier.widthIn(max = limitWidth).then(limitModifier),
+                                        verticalAlignment = Alignment.CenterVertically) {
                                         if (onSetCategoryLimit != null) {
-                                            Modifier.clickable { editingLimitSlice = slice }
-                                        } else {
-                                            Modifier
+                                            androidx.compose.material3.Icon(Icons.Default.Edit, "Edit limit", Modifier.size(14.dp), tint = limitLabelColor)
+                                            Spacer(Modifier.width(4.dp))
                                         }
+                                        AdaptiveAmount(
+                                            label = "${slice.category} limit",
+                                            amount = limit,
+                                            currency = currency,
+                                            style = limitStyle,
+                                            ink = limitLabelColor,
+                                            chipBackground = GlassCardBg,
+                                            displayPrefix = limitPrefix,
+                                            onEditExactAmount = if (onSetCategoryLimit != null) {
+                                                { editingLimitSlice = slice }
+                                            } else null
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = if (onSetCategoryLimit != null) "Set limit" else "${slice.txCount} tx",
+                                        style = limitStyle,
+                                        color = limitLabelColor,
+                                        modifier = limitModifier
                                     )
-                                    .padding(horizontal = 3.dp, vertical = 1.dp)
-                                    .testTag("category_limit_${slice.category}")
-                            )
+                                }
+                            }
                         }
                     }
 
@@ -766,89 +816,117 @@ fun SpendBreakupPieChartCard(
 
     // Inline Category Limit Dialog
     editingLimitSlice?.let { target ->
-        var limitInput by remember(target.category, target.limit) {
-            mutableStateOf(
-                when {
-                    target.limit <= 0.0 -> ""
-                    target.limit % 1.0 == 0.0 -> target.limit.toLong().toString()
-                    else -> target.limit.toString()
-                }
-            )
-        }
-        val parsedLimit = if (limitInput.isBlank()) 0.0 else com.example.util.InputValidation.parseSafeAmount(limitInput)
-        val isLimitValid = limitInput.isBlank() || parsedLimit != null
-
-        AlertDialog(
-            onDismissRequest = { editingLimitSlice = null },
-            containerColor = GlassCardBg,
-            shape = RoundedCornerShape(20.dp),
-            title = {
-                Text(
-                    text = "${target.category} Monthly Limit",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = SavioSlateDark
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Spent this month: $currency${numberFormatter.format(target.amount)}. Leave blank or 0 to remove the cap.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = SavioSlateMuted
-                    )
-                    OutlinedTextField(
-                        value = limitInput,
-                        onValueChange = { raw ->
-                            val filtered = raw.filter { it.isDigit() || it == '.' }
-                            if (filtered.count { it == '.' } <= 1) {
-                                limitInput = filtered
-                            }
-                        },
-                        label = { Text("Limit ($currency)") },
-                        placeholder = { Text("e.g. 5000") },
-                        singleLine = true,
-                        shape = SavioInputShape,
-                        colors = savioOutlinedTextFieldColors(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("category_limit_input")
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = isLimitValid,
-                    onClick = {
-                        val parsed = parsedLimit ?: 0.0
-                        onSetCategoryLimit?.invoke(target.category, parsed)
-                        editingLimitSlice = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SavioForestBg,
-                        contentColor = SavioForestInk
-                    )
-                ) {
-                    Text("Save Limit", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (target.limit > 0.0) {
-                        TextButton(
-                            onClick = {
-                                onSetCategoryLimit?.invoke(target.category, 0.0)
-                                editingLimitSlice = null
-                            }
-                        ) {
-                            Text("Remove", color = SavioSpendRose, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    TextButton(onClick = { editingLimitSlice = null }) {
-                        Text("Cancel", color = SavioSlateMuted)
-                    }
-                }
-            }
+        CategoryLimitDialog(
+            target, currency, filterMonth, pending[target.category] ?: 0, onSetCategoryLimit,
+            onDismiss = { editingLimitSlice = null }
         )
     }
 }
+
+@Composable
+private fun CategoryLimitDialog(
+    target: CategorySpendSlice,
+    currency: String,
+    filterMonth: String?,
+    pendingCount: Int,
+    onSetCategoryLimit: ((String, Double) -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    val numberFormatter = sharedTransactionNumberFormatter
+    var limitInput by remember(target.category, target.limit) {
+        mutableStateOf(if (target.limit > 0.0) InputValidation.formatEnteredAmount(target.limit) else "")
+    }
+    val initialInput = remember(target.category, target.limit) { limitInput }
+    ProtectNotificationDraft(limitInput != initialInput) { onDismiss() }
+    var failedAttempts by remember(target.category) { androidx.compose.runtime.mutableIntStateOf(0) }
+    val showLimitError = failedAttempts > 0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(decorFitsSystemWindows = false),
+        modifier = Modifier.imePadding(),
+        containerColor = GlassCardBg,
+        shape = RoundedCornerShape(20.dp),
+        text = {
+            val scroll = rememberScrollState()
+            LaunchedEffect(failedAttempts, scroll.maxValue) {
+                if (showLimitError) scroll.scrollTo(scroll.maxValue)
+            }
+            ScrollableConfirmationBody(scroll = scroll) {
+                Text(
+                    text = "${target.category} monthly limit",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = SavioSlateDark
+                )
+                Text(
+                    text = "${filterMonth ?: "Selected month"} spend · $currency${numberFormatter.format(target.amount)}. The limit applies each month. ${if (target.limit > 0) "Leave blank or enter 0 to remove the limit." else "Enter a positive limit."} Example: ${InputValidation.formatEnteredAmount(12.34)}.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = SavioSlateMuted
+                )
+                ConversionNote(pendingCount)
+                OutlinedTextField(
+                    value = limitInput,
+                    onValueChange = { raw ->
+                        limitInput = raw
+                        failedAttempts = 0
+                    },
+                    label = { Text("Limit ($currency)") },
+                    placeholder = { Text(InputValidation.formatEnteredAmount(12.34)) },
+                    isError = showLimitError,
+                    supportingText = if (showLimitError) {
+                        { Text(if (target.limit <= 0 && (limitInput.isBlank() || InputValidation.parseEnteredAmount(limitInput) == 0.0)) "Enter a limit above zero." else "Enter ${if (target.limit > 0) "a limit from 0 to" else "a positive limit up to"} ${com.example.util.InputValidation.maximumLabel(currency)} with up to two decimal places, such as ${InputValidation.formatEnteredAmount(12.34)}.") }
+                    } else null,
+                    singleLine = true,
+                    shape = SavioInputShape,
+                    colors = savioOutlinedTextFieldColors(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("category_limit_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val parsed = if (limitInput.isBlank()) 0.0 else InputValidation.parseEnteredAmount(limitInput)
+                    if (parsed == null || (target.limit <= 0 && parsed == 0.0)) {
+                        failedAttempts++
+                        return@Button
+                    }
+                    onSetCategoryLimit?.invoke(target.category, parsed)
+                    onDismiss()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SavioForestBg,
+                    contentColor = SavioForestInk
+                )
+            ) {
+                Text("Save limit", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (target.limit > 0.0) {
+                    TextButton(
+                        onClick = {
+                            onSetCategoryLimit?.invoke(target.category, 0.0)
+                            onDismiss()
+                        }
+                    ) {
+                        Text("Remove", color = SavioSpendRose, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel", color = SavioSlateMuted)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+internal fun filterCountLabel(matching: Int, included: Int?): String =
+    if (included == null || matching == included)
+        androidx.compose.ui.res.pluralStringResource(com.example.R.plurals.filter_matches, matching, matching)
+    else androidx.compose.ui.res.pluralStringResource(com.example.R.plurals.filter_included, matching, matching, included)

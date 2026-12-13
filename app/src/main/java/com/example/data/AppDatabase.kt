@@ -8,7 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [ExpenseEntity::class, MerchantRuleEntity::class, InstrumentRuleEntity::class, LedgerDeletion::class], version = 11, exportSchema = true)
+@Database(entities = [ExpenseEntity::class, MerchantRuleEntity::class, InstrumentRuleEntity::class, LedgerDeletion::class, VaultAlias::class, PendingRestore::class], version = AppDatabase.VERSION, exportSchema = true)
 @TypeConverters(ExpenseTypeConverter::class)
 abstract class AppDatabase : RoomDatabase() {
 
@@ -112,6 +112,40 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE expenses ADD COLUMN reconciledBillId TEXT")
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS vault_aliases (remoteId TEXT NOT NULL PRIMARY KEY, localId TEXT NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS pending_restore (id INTEGER NOT NULL PRIMARY KEY, currency TEXT, salary REAL, budget REAL, savings REAL, blacklist TEXT NOT NULL, limits TEXT NOT NULL)")
+            }
+        }
+
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_refundPurchaseId ON expenses(refundPurchaseId)")
+            }
+        }
+
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS index_expenses_monthKey")
+                db.execSQL("CREATE INDEX index_expenses_monthKey_timestamp ON expenses(monthKey, timestamp)")
+                db.execSQL("CREATE INDEX index_expenses_isRecurring_timestamp ON expenses(isRecurring, timestamp)")
+            }
+        }
+
+        internal const val VERSION = 15
+        internal val MIGRATIONS = listOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+            MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+            MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15
+        )
+
         fun getDatabase(context: Context): AppDatabase {
             val dbFile = context.getDatabasePath("spend_tracker_database")
             val existing = INSTANCE
@@ -132,7 +166,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "spend_tracker_database"
                     )
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                        .addMigrations(*MIGRATIONS.toTypedArray())
                         .build()
                     INSTANCE = instance
                     instance
@@ -140,13 +174,5 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        fun resetForTesting() {
-            synchronized(this) {
-                try {
-                    INSTANCE?.close()
-                } catch (_: Exception) {}
-                INSTANCE = null
-            }
-        }
     }
 }

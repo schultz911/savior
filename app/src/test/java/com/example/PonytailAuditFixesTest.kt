@@ -8,6 +8,9 @@ import com.example.ai.OpenRouterCategorizer
 import com.example.data.ExpenseEntity
 import com.example.data.ExpenseType
 import com.example.data.MerchantRuleEntity
+import com.example.data.matchingRule
+import com.example.ui.ExpenseFilter
+import com.example.ui.components.deletionAccount
 import com.example.engine.RecurringDetectionEngine
 import com.example.engine.SpendLedger
 import com.example.service.ExpenseProcessingHelper
@@ -54,7 +57,113 @@ class PonytailAuditFixesTest {
         app.preferences.monthlyBudget = 0.0
     }
 
+    @Test fun futureCreditAffectsOriginalMonthOnlyWhenDue() = runBlocking {
+        val dao = app.database.expenseDao()
+        val now = System.currentTimeMillis()
+        val original = ExpenseEntity(amount = 800.0, refundedAmount = 200.0, sourceAmount = 80.0,
+            sourceCurrency = "USD", sourceRefundedAmount = 20.0, timestamp = now - 1000)
+        val purchase = dao.getExpenseById(dao.insertExpense(original))!!
+        val credit = ExpenseEntity(amount = 165.0, sourceAmount = 15.0, sourceCurrency = "USD",
+            refundPurchaseId = purchase.portableId, timestamp = now + 86400000L, isExcluded = true, isReversal = true)
+        dao.insertExpense(credit)
+        val visible = com.example.data.withDueRefunds(listOf(purchase), now, dao.futureLinkedRefunds(now)).single()
+        assertEquals(750.0, visible.netAmount, 0.0)
+        assertEquals(0.0, app.repository.linkedRefundMinimum(visible), 0.0)
+        assertEquals(100.0, app.repository.setRefundedAmount(visible, 100.0, 0.0)!!, 0.0)
+        val rows = dao.getAllExpensesSync()
+        fun net(at: Long) = com.example.data.withDueRefunds(rows, at).single { it.id == purchase.id }.netAmount
+        assertEquals(700.0, net(credit.timestamp - 1), 0.0)
+        assertEquals(550.0, net(credit.timestamp), 0.0)
+        assertEquals(550.0, net(credit.timestamp + 1), 0.0)
+    }
+
+    @Test fun staleEditorsCannotSaveRulesOrReportOneOffSuccess() = runBlocking {
+        val dao = app.database.expenseDao()
+        val id = dao.insertExpense(ExpenseEntity(amount = 20.0, merchantOrRecipient = "Old"))
+        val target = dao.getExpenseById(id)!!
+        dao.updateMerchantName(id, "Changed")
+        repeat(2) {
+            assertTrue(runCatching { app.repository.assignCategory(id, "Travel", expected = target) }
+                .exceptionOrNull() is com.example.data.TransactionChanged)
+            assertTrue(runCatching { app.repository.resolveUnknownTransfer(id, false, "New", "Metro", true, expected = target) }
+                .exceptionOrNull() is com.example.data.TransactionChanged)
+            assertTrue(app.repository.getAllMerchantRulesSync().isEmpty())
+            dao.clearAll()
+        }
+    }
+
+    @Test fun legacyRefundLinkKeepsExistingAdjustment() = runBlocking {
+        val dao = app.database.expenseDao()
+        val parent = ExpenseEntity(amount = 800.0, refundedAmount = 150.0)
+        val purchase = dao.getExpenseById(dao.insertExpense(parent))!!
+        val credit = ExpenseEntity(amount = 150.0, isExcluded = true, isReversal = true)
+        val refund = dao.getExpenseById(dao.insertExpense(credit))!!
+        assertTrue(app.repository.resolveLegacyExclusion(refund, purchase))
+        assertEquals(parent.portableId, dao.getExpenseById(refund.id)?.refundPurchaseId)
+        assertEquals(650.0, dao.getExpenseById(purchase.id)!!.netAmount, 0.0)
+        assertFalse(app.repository.resolveLegacyExclusion(refund, null))
+    }
+
+    @Test fun rejectedTransferRuleRollsBackPayment() = runBlocking {
+        val dao = app.database.expenseDao()
+        val id = dao.insertExpense(ExpenseEntity(amount = 20.0, merchantOrRecipient = "Old"))
+        val original = dao.getExpenseById(id)
+        app.database.merchantRuleDao().insertRule(MerchantRuleEntity(merchantPattern = "METRO", assignedCategory = "Travel"))
+        val result = runCatching {
+            app.repository.resolveUnknownTransfer(id, true, "New", "Metro", true, com.example.data.ReviewedRule("Metro", null))
+        }
+        assertTrue(result.exceptionOrNull() is com.example.data.RuleChanged)
+        assertEquals(original, dao.getExpenseById(id))
+    }
+
+    @Test fun manualAccountFollowsUniqueRename() = runBlocking {
+        val dao = app.database.expenseDao()
+        val rule = app.repository.saveAndClubInstrumentRule(com.example.data.InstrumentRuleEntity(cardOrAccountName = "Travel Wallet"))
+        val id = dao.insertExpense(ExpenseEntity(amount = 10.0, accountInfo = rule.canonicalName, sender = "Manual"))
+        val renamed = app.repository.saveAndClubInstrumentRule(rule.copy(cardOrAccountName = "Holiday Wallet"), original = rule)
+        assertEquals(renamed.canonicalName, dao.getExpenseById(id)?.accountInfo)
+    }
+
     // Finding #1 & #13: Matched refund must NOT be double-deducted from monthly spend
+    @Test
+    fun reviewedRuleReplacesOnlyTheEquivalentLiteral() = runBlocking {
+        val dao = app.database.merchantRuleDao()
+        val original = MerchantRuleEntity(merchantPattern = "*METRO*", assignedCategory = "Shopping")
+        dao.insertRule(original)
+        dao.insertRule(original.copy(merchantPattern = "exact-merchant:Metro"))
+        dao.insertRule(original.copy(merchantPattern = "METRO", isRegex = true))
+        assertEquals("*METRO*", dao.getAllRulesSync().matchingRule(" metro ")?.merchantPattern)
+        dao.saveReviewedRule(original.copy(merchantPattern = "metro", assignedCategory = "Travel"))
+        val saved = dao.getAllRulesSync()
+        assertEquals(3, saved.size)
+        assertEquals("Travel", saved.matchingRule("*metro")?.assignedCategory)
+        assertEquals("Shopping", saved.matchingRule("exact-merchant:Metro")?.assignedCategory)
+        assertEquals("Shopping", saved.single { it.isRegex }.assignedCategory)
+    }
+
+    @Test
+    fun deletionDistinguishesSameMinuteEntriesAndMonthsUseLocalNames() {
+        val row = ExpenseEntity(id = 11, merchantOrRecipient = "Metro", amount = 850.0, timestamp = 62000, accountInfo = "Card ••4823")
+        assertEquals(row.accountInfo, deletionAccount(row, listOf(row, row.copy(id = 12, accountInfo = "Cash"))))
+        assertEquals("Card ••4823 · #11", deletionAccount(row, listOf(row, row.copy(id = 12, timestamp = 63000))))
+        assertEquals("août", ExpenseEntity.shortMonthName(8, java.util.Locale.FRANCE))
+    }
+
+    @Test
+    fun alertsIdentifyMissingHistoryAndDescribeTheDuplicateWindow() {
+        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val row = ExpenseEntity(id = 7801, amount = 4500.0, merchantOrRecipient = "Metro")
+        com.example.service.SpendAlertManager.checkAndNotifyHighValueAnomaly(app, row, null, "₹")
+        com.example.service.SpendAlertManager.checkAndNotifyPossibleDuplicateSpend(
+            app, row, listOf(row.copy(id = 7802), row.copy(id = 7803)), "₹"
+        )
+        val texts = manager.activeNotifications.map {
+            it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString()
+        }
+        assertTrue(texts.any { "Default baseline" in it })
+        assertTrue(texts.any { "3 similar charges" in it })
+    }
+
     @Test
     fun categoryTotalsExcludeBlacklistedPurchasesAndNetUnmatchedRefunds() {
         val expenses = listOf(
@@ -155,7 +264,7 @@ class PonytailAuditFixesTest {
         assertNotNull(second)
 
         val anomalyNotifications = nm.activeNotifications.filter {
-            it.notification.extras.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT)?.toString() == "Spike"
+            it.notification.extras.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT)?.toString() == "Spike alerts"
         }
         assertEquals("Both high-value spikes must post separate notifications", 2, anomalyNotifications.size)
         assertNotEquals(anomalyNotifications[0].id, anomalyNotifications[1].id)
@@ -297,7 +406,7 @@ class PonytailAuditFixesTest {
 
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val velocityAlerts = nm.activeNotifications.filter {
-            it.notification.extras.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT)?.toString() == "Velocity"
+            it.notification.extras.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT)?.toString() == "Budget pace alerts"
         }
         assertTrue("Past-month expense must not fire velocity alert", velocityAlerts.isEmpty())
     }
@@ -308,10 +417,9 @@ class PonytailAuditFixesTest {
         assertFalse(WeeklySpendDigestWorker.NOTIF_ID_WEEKLY_DIGEST in 6000..6999)
     }
 
-    // Pass-2 #2: Card nickname containing "Credit Card" must NOT be treated as a Credit Card Bill in ViewModel
+    // Pass-2 #2: Card nickname containing "Credit Card" must NOT be treated as a Credit Card Bill
     @Test
-    fun `ExpenseViewModel isCreditCard does not misclassify regular spend on named Credit Card`() {
-        val vm = com.example.ui.ExpenseViewModel(app, app.repository, app.preferences)
+    fun `expense filters classify regular spend on a named credit card as a merchant purchase`() {
         val cardSpend = ExpenseEntity(
             amount = 1000.0,
             type = ExpenseType.MERCHANT,
@@ -319,8 +427,8 @@ class PonytailAuditFixesTest {
             accountInfo = "HDFC Millennia Credit Card ••4821",
             category = "Food & Dining"
         )
-        assertFalse("Merchant spend on a Credit Card must not be treated as a CC bill", vm.isCreditCard(cardSpend))
-        assertTrue(vm.isMerchantSpend(cardSpend))
+        assertFalse("Merchant spend on a Credit Card must not be treated as a CC bill", ExpenseFilter.CREDIT_CARDS.matches(cardSpend))
+        assertTrue(ExpenseFilter.SPENDS.matches(cardSpend))
     }
 
     // Pass-2 #3: Bank SMS footer containing "yourself" must NOT be misclassified as Self Transfer
@@ -422,6 +530,7 @@ class PonytailAuditFixesTest {
     // Tech-debt #3 & #5: Repository owns assignCategory/addManualExpense & SpendLedger lambda overload matches
     @Test
     fun `ExpenseRepository owns manual add and category assignment and SpendLedger predicate matches`() = runBlocking {
+        app.preferences.saveMerchantCategory("Blue Tokai", "Self")
         val inserted = app.repository.addManualExpense(
             amount = 750.0,
             merchant = "Blue Tokai",
@@ -430,7 +539,10 @@ class PonytailAuditFixesTest {
             accountInfo = "Cash"
         )
         assertTrue(inserted.id > 0L)
+        assertEquals("Uncategorized", inserted.category)
+        assertTrue(inserted.isCountableSpend)
 
+        assertEquals(null, app.repository.assignCategory(inserted.id, "Coffee", saveAsRule = false))
         val matched = app.repository.assignCategory(
             expenseId = inserted.id,
             category = "Food & Dining",

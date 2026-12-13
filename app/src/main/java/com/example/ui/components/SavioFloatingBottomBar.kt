@@ -1,7 +1,5 @@
 package com.example.ui.components
 
-import android.provider.Settings
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -69,7 +67,8 @@ fun SavioFloatingBottomBar(
     onSelectTab: (SavioScreenTab) -> Unit,
     onAddTransaction: () -> Unit,
     onParseSms: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    addLabel: String = "Add transaction"
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -169,7 +168,6 @@ fun SavioFloatingBottomBar(
                             label = "Ledger",
                             contentDescription = "Ledger",
                             isSelected = currentTab == SavioScreenTab.DASHBOARD,
-                            isReducedMotion = isReducedMotion,
                             onClick = { onSelectTab(SavioScreenTab.DASHBOARD) },
                             modifier = Modifier
                                 .weight(1f)
@@ -181,7 +179,6 @@ fun SavioFloatingBottomBar(
                             label = "Analytics",
                             contentDescription = "Analytics",
                             isSelected = currentTab == SavioScreenTab.ANALYTICS,
-                            isReducedMotion = isReducedMotion,
                             onClick = { onSelectTab(SavioScreenTab.ANALYTICS) },
                             modifier = Modifier
                                 .weight(1f)
@@ -191,7 +188,7 @@ fun SavioFloatingBottomBar(
                 }
             }
             // Detached Deep Banknote Forest Satellite Add FAB
-            AddActionMenu(onAddTransaction, onParseSms) { openMenu ->
+            AddActionMenu(onAddTransaction, onParseSms, addLabel) { openMenu ->
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
@@ -227,6 +224,7 @@ fun SavioFloatingBottomBar(
 internal fun AddActionMenu(
     onAddTransaction: () -> Unit,
     onParseSms: () -> Unit,
+    addLabel: String = "Add transaction",
     anchor: @Composable (openMenu: () -> Unit) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -241,7 +239,7 @@ internal fun AddActionMenu(
             tonalElevation = 0.dp,
             shadowElevation = 6.dp
         ) {
-            DropdownMenuItem(text = { Text("Add Transaction", color = com.example.ui.theme.SavioSlateDark) }, onClick = {
+            DropdownMenuItem(text = { Text(addLabel, color = com.example.ui.theme.SavioSlateDark) }, onClick = {
                 expanded = false
                 onAddTransaction()
             })
@@ -259,15 +257,10 @@ private fun FloatingNavTabItem(
     label: String,
     contentDescription: String,
     isSelected: Boolean,
-    isReducedMotion: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val contentColor by animateColorAsState(
-        targetValue = if (isSelected) com.example.ui.theme.SavioAccentText else SavioSlateMuted,
-        animationSpec = if (isReducedMotion) snap() else tween(durationMillis = 180),
-        label = "bottom_nav_tab_color"
-    )
+    val contentColor = if (isSelected) com.example.ui.theme.SavioAccentText else SavioSlateMuted
     val interactionSource = remember { MutableInteractionSource() }
 
     Row(

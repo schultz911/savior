@@ -18,6 +18,40 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SmsParserAndRefundTest {
+    @Test fun inboxClaimsPaddedBroadcastAndPreservesDistinctIds() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<SpendTrackerApplication>()
+        val dao = app.database.expenseDao()
+        val time = System.currentTimeMillis()
+        val sender = "VM-HDFCBK"
+        val body = "Debited Rs 750.00 on HDFC Card ending 4821 at SWIGGY BANGALORE on 06-Dec."
+        val id = dao.insertExpense(com.example.data.ExpenseEntity(amount = 750.0,
+            rawBody = "\r\n$body\t ", sender = sender, timestamp = time))
+        val processor = com.example.service.ExpenseProcessingHelper
+        assertNull(processor.processRawSms(app, body, sender, time + 1000, 84099L, true))
+        assertEquals(84099L, dao.getExpenseById(id)!!.smsId)
+        assertTrue(dao.hasRecordedSms(84099L, sender, time + 1000, body))
+        assertNotNull(processor.processRawSms(app, body, sender, time + 2000, 84100L, true))
+        assertEquals(2, dao.getAllExpensesSync().count { it.sender == sender })
+    }
+
+    @Test fun distinctMessageWithReusedId() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>() as SpendTrackerApplication
+        val dao = app.database.expenseDao()
+        app.preferences.openRouterApiKey = ""
+        val now = System.currentTimeMillis()
+        dao.insertExpense(com.example.data.ExpenseEntity(smsId = 14L, sender = "VM-SBIBNK",
+            rawBody = "A/c XX1234 debited by INR 60 at Cafe", amount = 60.0,
+            timestamp = now - 45L * 86400000))
+        val sender = "VM-HDFCBK"
+        val body = "Debited Rs 750.00 on HDFC Card ending 4821 at SWIGGY BANGALORE on 06-Dec."
+        assertTrue(SmsParser.isCandidateFinancialSms(body, sender))
+        assertEquals(750.0, SmsParser.parse(body, sender)!!.amount, 0.0)
+        val reused = com.example.service.ExpenseProcessingHelper.processRawSms(app, body, sender, now, 14L, true)
+        assertEquals(750.0, reused!!.amount, 0.0)
+        assertNull(com.example.service.ExpenseProcessingHelper.processRawSms(app, body, sender, now, 14L, true))
+        assertEquals(2, dao.getAllExpensesSync().count { it.smsId == 14L })
+    }
+
 
   @Test
   fun cardUsedAtAlertIsRecognizedWithoutBankSender() {
@@ -37,6 +71,54 @@ class SmsParserAndRefundTest {
     assertNotNull(helper.processAndInsertExpense(app, first, "BANK", timestamp, 81001, isBatchSync = true))
     val second = first.copy(rawText = first.rawText.replace("100001", "100002"))
     assertNotNull(helper.processAndInsertExpense(app, second, "BANK", timestamp + 1000, 81002, isBatchSync = true))
+  }
+
+  @Test
+  fun unresolvedBroadcastClaimsOnlyOneInboxIdForPurchasesAndRefunds() = runBlocking {
+    val app = ApplicationProvider.getApplicationContext<SpendTrackerApplication>()
+    val helper = com.example.service.ExpenseProcessingHelper
+    val time = System.currentTimeMillis()
+    val dao = app.database.expenseDao()
+    listOf("INR 120 debited at QXZ", "Refund of INR 50 credited to your A/c XX4821 from ZOMATO.")
+      .forEachIndexed { index, body ->
+        val first = 84000L + index * 2
+        val original = helper.processRawSms(app, body, "HDFCBK", time, 0L, true)!!
+        repeat(2) { pass ->
+          assertNull(helper.processRawSms(app, body, "HDFCBK", time + 1000, first, true))
+          val next = helper.processRawSms(app, body, "HDFCBK", time + 40000, first + 1, true)
+          assertEquals(pass == 0, next != null)
+        }
+        val claimed = dao.getExpenseById(original.id)!!
+        assertEquals(first, claimed.smsId)
+        assertEquals(time + 1000, claimed.timestamp)
+        assertEquals(original.portableId, claimed.portableId)
+        assertEquals(2, dao.getAllExpensesSync().count { it.rawBody == body })
+      }
+  }
+
+  @Test
+  fun merchantNamesAndCardPaymentWordingDoNotHidePurchases() = runBlocking {
+    val app = ApplicationProvider.getApplicationContext<SpendTrackerApplication>()
+    val helper = com.example.service.ExpenseProcessingHelper
+    val whenPaid = System.currentTimeMillis()
+    listOf(
+      "INR 120 debited for debit card payment at QXZ",
+      "INR 120 debited towards debit card payment at QXZ.",
+      "INR 120 debited at QXZ. Your credit card bill is due on Monday.",
+      "INR 120 debited for credit card payment at QXZ",
+      "INR 120 debited at SELF STORE",
+      "INR 120 debited at OWN ACCOUNTING",
+      "INR 120 debited and paid to Self Checkout"
+    ).forEachIndexed { index, text ->
+      val parsed = SmsParser.parse(text, "HDFCBK")!!
+      assertTrue(text, parsed.type != ExpenseType.CREDIT_CARD && parsed.type != ExpenseType.SELF)
+      assertTrue(text, parsed.category != "Credit Card Bill" && parsed.category != "Self")
+      val stored = helper.processAndInsertExpense(app, parsed, "HDFCBK", whenPaid + index, 83000L + index, isBatchSync = true)
+      assertTrue(text, stored!!.isCountableSpend)
+    }
+    listOf("to own account", "to Self A/c XX9901", "to your linked Savings A/c XX9901", "to self").forEach {
+      assertEquals(it, ExpenseType.SELF, SmsParser.parse("INR 120 transferred $it", "HDFCBK")!!.type)
+    }
   }
 
   @Test
@@ -512,7 +594,7 @@ class SmsParserAndRefundTest {
       0.01
     )
 
-    // 4. Ingesting duplicate via SMS sync (same smsId or same rawText or duplicate within 24h) must be skipped
+    // 4. Ingesting duplicate via SMS sync (same smsId or near-simultaneous SMS with unresolved ID) must be skipped
     val duplicateResult = com.example.service.ExpenseProcessingHelper.processRawSms(
       context = context,
       rawText = bankCreditSms,
@@ -529,7 +611,7 @@ class SmsParserAndRefundTest {
       timestamp = refundTimestamp + 2000L,
       smsId = 0L
     )
-    assertNull("Duplicate refund with same rawText within 24h must be skipped", duplicateByContent)
+    assertNull("An unresolved replay of the same refund within two seconds must be skipped", duplicateByContent)
     assertEquals(debit.portableId, refundResult.refundPurchaseId)
     assertEquals(0.0, dao.getExpenseById(wrongAccountId)?.refundedAmount)
     val deleted = app.repository.deleteExpenses(listOf(refundResult.id))
@@ -680,6 +762,41 @@ class SmsParserAndRefundTest {
 
     val otherType = com.example.ui.models.InstrumentType.fromAccountInfo("Other / Cash")
     assertEquals(com.example.ui.models.InstrumentType.OTHER, otherType)
+  }
+
+  @Test
+  fun `manual SMS review rejects impossible calendar dates`() {
+    val prefix = "Rs.250.00 debited at Audit Market on "
+    listOf("31/11/2026", "30 Feb 2026", "2026-04-31", "31/13/2026", "2026-01-32").forEach {
+      assertTrue(it, SmsParser.hasInvalidReviewDate("$prefix$it at 21:30."))
+    }
+    listOf("30/11/2026", "29/02/2024", "2026-12-01", "01 Dec 2026").forEach {
+      assertFalse(it, SmsParser.hasInvalidReviewDate("$prefix$it at 21:30."))
+    }
+    assertFalse(SmsParser.hasInvalidReviewDate("Rs.250.00 debited at Audit Market."))
+  }
+
+  @Test
+  fun `dotted time periods survive review and timestamp extraction`() {
+    for ((time, hour) in listOf("09:30 p.m." to 21, "09.30 p.m." to 21, "12:30 a.m." to 0, "12:30 p.m." to 12)) {
+      val sms = "INR 19.99 spent at MARKET on 02/12/2026 at $time"
+      assertFalse(time, SmsParser.hasInvalidReviewTime(sms))
+      val calendar = java.util.Calendar.getInstance().apply { timeInMillis = SmsParser.extractDateTime(sms)!! }
+      assertEquals(time, hour, calendar.get(java.util.Calendar.HOUR_OF_DAY))
+      assertEquals(time, 30, calendar.get(java.util.Calendar.MINUTE))
+    }
+  }
+
+  @Test
+  fun `all date formats agree and named dates have priority`() {
+    val expected = java.util.Calendar.getInstance().apply {
+      clear()
+      set(2026, java.util.Calendar.SEPTEMBER, 4, 12, 0, 0)
+    }.timeInMillis
+    for (date in listOf("04 Sep 2026", "Sep 04, 2026", "04/09/26", "2026-09-04",
+        "04/10/2026 for purchase dated 04 Sep 2026")) {
+      assertEquals(date, expected, SmsParser.extractDateTime("INR 120 debited on $date", expected))
+    }
   }
 
   @Test

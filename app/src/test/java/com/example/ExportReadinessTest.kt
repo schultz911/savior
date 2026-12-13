@@ -30,4 +30,28 @@ class ExportReadinessTest {
             assertTrue(document.documentElement.textContent.contains("A&B <tag>"))
         } finally { first.delete(); second.delete() }
     }
+
+    @Test fun mixedCurrencyAndFutureRowsDoNotInflateNetSpendAndOldExportsExpire() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val target = com.example.data.ExpensePreferences(context).currency
+        val current = ExpenseEntity(amount = 125.0, currency = target)
+        val file = ExcelExportHelper.createExportFile(context, listOf(
+            current, current.copy(amount = 500.0, currency = "USD", sourceAmount = 500.0, sourceCurrency = "USD"),
+            current.copy(timestamp = System.currentTimeMillis() + 86400000L)
+        ))
+        try {
+            val rows = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).getElementsByTagName("Row")
+            fun cell(row: Int, index: Int) = (rows.item(row) as org.w3c.dom.Element)
+                .getElementsByTagName("Cell").item(index).textContent
+            assertEquals("125.00", cell(1, 17))
+            assertEquals("Pending", cell(2, 13))
+            assertEquals("", cell(2, 17))
+            assertEquals("Future dated", cell(3, 18))
+            assertEquals("", cell(3, 17))
+            ExcelExportHelper.pruneExports(context, file.lastModified() + 299999)
+            assertTrue(file.exists())
+            ExcelExportHelper.pruneExports(context, file.lastModified() + 300000)
+            assertFalse(file.exists())
+        } finally { file.delete() }
+    }
 }

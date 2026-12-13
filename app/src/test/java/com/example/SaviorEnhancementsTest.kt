@@ -4,6 +4,8 @@ import com.example.data.ExpenseEntity
 import com.example.data.ExpenseType
 import com.example.data.InstrumentRuleEntity
 import com.example.engine.RecurringDetectionEngine
+import com.example.engine.SpendLedger
+import com.example.engine.SpendLedger.ConversionCoverage
 import com.example.sms.SmsParser
 import com.example.util.InstrumentResolver
 import org.junit.Assert.assertEquals
@@ -13,6 +15,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SaviorEnhancementsTest {
+
+    @Test
+    fun conversionCoverageIgnoresTransactionsOutsideNetSpend() {
+        val converted = ExpenseEntity(amount = 100.0, merchantOrRecipient = "Market", currency = "₹")
+        val pending = converted.copy(amount = 0.0, sourceAmount = 19.99, sourceCurrency = "USD", currency = "$")
+        val self = pending.copy(type = ExpenseType.SELF)
+        fun coverage(vararg rows: ExpenseEntity) = SpendLedger.conversionCoverage(rows.toList(), "₹") { it == "Ignored" }
+
+        assertEquals(ConversionCoverage.COMPLETE, coverage(converted, self, pending.copy(isExcluded = true)))
+        assertEquals(ConversionCoverage.COMPLETE, coverage(pending.copy(merchantOrRecipient = "Ignored")))
+        assertEquals(ConversionCoverage.PARTIAL, coverage(converted, pending))
+        assertEquals(ConversionCoverage.UNAVAILABLE, coverage(pending, self))
+    }
+
+    @Test
+    fun subtotalCoverageSeparatesPendingGroupsFromConvertedSpend() {
+        val paid = ExpenseEntity(amount = 125.0, merchantOrRecipient = "Market", currency = "₹")
+        val pending = paid.copy(amount = 0.0, sourceAmount = 19.99, sourceCurrency = "USD", currency = "$")
+        val transfer = paid.copy(type = ExpenseType.P2P)
+        val groups = SpendLedger.subtotalCoverage(listOf(
+            paid, pending, transfer, pending.copy(type = ExpenseType.SELF),
+            pending.copy(type = ExpenseType.CREDIT_CARD), transfer.copy(isExcluded = true, type = ExpenseType.SELF),
+            pending.copy(type = ExpenseType.P2P, merchantOrRecipient = "Hidden")
+        ), "₹", SpendLedger.normalizeBlacklist(listOf("Hidden")))
+        assertEquals(ConversionCoverage.PARTIAL, groups[SpendLedger.Subtotal.MERCHANT])
+        assertEquals(ConversionCoverage.COMPLETE, groups[SpendLedger.Subtotal.TRANSFER])
+        assertEquals(ConversionCoverage.UNAVAILABLE, groups[SpendLedger.Subtotal.SELF])
+        assertEquals(ConversionCoverage.UNAVAILABLE, groups[SpendLedger.Subtotal.CARD])
+    }
+
+    @Test
+    fun highValueAlertThresholdUsesTheHigherMinimumAndPreservesTheFallback() {
+        assertEquals(1500.0, SpendLedger.highValueAlertThreshold(100.0), 0.0)
+        assertEquals(2400.0, SpendLedger.highValueAlertThreshold(600.0), 0.0)
+        assertEquals(2000.0, SpendLedger.highValueAlertThreshold(0.0), 0.0)
+    }
+
 
     // --- 1. Unknown-Account Transfer Detection ---
 
@@ -148,6 +187,26 @@ class SaviorEnhancementsTest {
         assertEquals(1, after.size)
         assertTrue(after.first().isPaidThisMonth)
         assertEquals(reconciledTx.id, after.first().expenseId)
+    }
+
+    @Test
+    fun `explicit reconciliation settles only the selected bill across accounts`() {
+        val first = ExpenseEntity(
+            id = 1L, portableId = "bill-one", amount = 850.25, merchantOrRecipient = "Northstar",
+            accountInfo = "HDFC XX1234", monthKey = "2026-11", isRecurring = true
+        )
+        val second = first.copy(id = 2L, portableId = "bill-two", accountInfo = "ICICI XX9876")
+        val payment = second.copy(id = 3L, portableId = "payment", monthKey = "2026-12")
+        val automatic = RecurringDetectionEngine.detectRecurringBills(listOf(first, second, payment), "2026-12")
+        assertEquals(1L, automatic.single { !it.isPaidThisMonth }.expenseId)
+
+        assertEquals(setOf("Northstar · ••1234", "Northstar · ••9876"), automatic.map { it.displayName }.toSet())
+
+        val reconciled = payment.copy(reconciledBillId = first.portableId)
+        val explicit = RecurringDetectionEngine.detectRecurringBills(listOf(first, second, reconciled), "2026-12")
+        assertEquals(2L, explicit.single { !it.isPaidThisMonth }.expenseId)
+        assertEquals(setOf("Northstar · ••9876 · #2", "Northstar · ••9876 · #3"), explicit.map { it.displayName }.toSet())
+        assertEquals(listOf(1L, 3L), explicit.single { it.isPaidThisMonth }.historyIds)
     }
 
     @Test

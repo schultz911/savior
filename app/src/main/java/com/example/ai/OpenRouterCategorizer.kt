@@ -2,10 +2,14 @@ package com.example.ai
 
 import android.util.Log
 import com.example.data.ExpenseType
+import com.example.sms.SmsParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
+
+// Only explicit non-transaction labels can reject a candidate. Unknown output needs local parsing.
+internal val nonTransactionLabels = setOf("CREDIT", "INTIMATION", "AD", "OTP", "OTHER")
 
 data class AiParsedTransaction(
     val classification: String, // "MERCHANT", "P2P", "SELF", "CREDIT_CARD", "CREDIT", "REFUND", "INTIMATION", "AD", "OTP", "OTHER"
@@ -283,19 +287,11 @@ object OpenRouterCategorizer {
                 combined.contains("fee") || combined.contains("fees") || combined.contains("books") ||
                 combined.contains("edx") || combined.contains("skillshare") || combined.contains("duolingo") -> "Education"
 
-            lowerCat.contains("self") || lowerCat.contains("own account") || lowerCat.contains("self transfer") ||
-                lowerCat.contains("internal transfer") || lowerCat.contains("linked account") || lowerCat.contains("to own") ||
-                combined.contains("self transfer") || combined.contains("own account") ||
-                combined.contains("to own") || combined.contains("to self") || combined.contains("linked account") ||
-                combined.contains("my account") || combined.contains("savings to current") || combined.contains("self a/c") -> "Self"
+            lowerCat in setOf("own account", "self transfer", "internal transfer", "linked account") ||
+                SmsParser.isSelfTransfer(rawText) -> "Self"
 
-            lowerCat.contains("credit card") || lowerCat.contains("card dues") || lowerCat.contains("card bill") ||
-                lowerCat.contains("cc bill") || lowerCat.contains("cc payment") || lowerCat.contains("card payment") ||
-                lowerCat.contains("credit card payment") || lowerCat.contains("statement payment") ||
-                combined.contains("towards your credit card") || combined.contains("credit card bill") ||
-                combined.contains("card dues") || combined.contains("paid to cred") || combined.contains("bill payment for card") ||
-                combined.contains("credit card payment") || combined.contains("card payment") || combined.contains("cc payment") ||
-                combined.contains("card settlement") -> "Credit Card Bill"
+            lowerCat in setOf("card dues", "card bill", "cc bill", "statement payment", "card repayment") ||
+                SmsParser.isCardRepayment(rawText) -> "Credit Card Bill"
 
             lowerCat.contains("transfer") || lowerCat.contains("p2p") || lowerCat.contains("remittance") ||
                 lowerCat.contains("send money") || lowerCat.contains("sent money") || lowerCat.contains("wire") ||
@@ -367,7 +363,7 @@ object OpenRouterCategorizer {
         model: String = DEFAULT_MODEL
     ): AiParsedTransaction? = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim().removeSurrounding("\"").removeSurrounding("'").trim()
-        if (cleanKey.isEmpty()) {
+        if (cleanKey.isEmpty() || SmsParser.isSensitiveSms(rawText)) {
             return@withContext null
         }
 
@@ -527,16 +523,8 @@ SMS Body: "$rawText"
             val boundedJson = cleanedJson.substring(jsonStart, jsonEnd + 1)
 
             val json = JSONObject(boundedJson)
-            val classification = json.optString("classification", "OTHER").uppercase(Locale.US)
-            val rawAmount = json.opt("amount")
-            val amount = when (rawAmount) {
-                is Number -> rawAmount.toDouble().takeIf { it.isFinite() } ?: 0.0
-                is String -> rawAmount.replace(",", "").replace("₹", "").replace("$", "")
-                    .replace("€", "").replace("£", "")
-                    .replace(Regex("(?i)\\b(?:rs\\.?|inr|usd|eur|gbp|cad|aud)\\b"), "")
-                    .trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
-                else -> 0.0
-            }
+            val classification = json.optString("classification", "").trim().uppercase(Locale.US)
+            val amount = parsedAiAmount(json.opt("amount"))
             val rawCurr = if (json.isNull("currency")) "₹" else json.optString("currency", "₹").ifEmpty { "₹" }
             val currency = if (rawCurr.equals("INR", ignoreCase = true)) "₹" else rawCurr
             var merchant = if (json.isNull("merchant")) "Unknown" else json.optString("merchant", "Unknown").ifEmpty { "Unknown" }
@@ -550,26 +538,17 @@ SMS Body: "$rawText"
                 classification == "DEBIT" || classification == "EXPENSE" ||
                 classification == "PAYMENT" || classification == "PURCHASE"
 
+            if (!isOutgoingClassification && !isRefund && classification !in nonTransactionLabels) return@withContext null
+
             // If AI classified as expense/refund but returned an unparseable/zero amount, return null so local fallback runs
             if ((isOutgoingClassification || isRefund) && amount <= 0.0) {
                 return@withContext null
             }
 
-            val lowerText = rawText.lowercase(Locale.US)
-            val isSelfDetected = isOutgoingClassification && (classification == "SELF" ||
-                lowerText.contains("to own account") || lowerText.contains("self transfer") ||
-                lowerText.contains("transferred to your own") || lowerText.contains("linked account") ||
-                lowerText.contains("between your accounts") || lowerText.contains("to self") ||
-                lowerText.contains("transfer to self") || lowerText.contains("paid to self") ||
-                lowerText.contains("to own a/c") || lowerText.contains("to self a/c") ||
-                lowerText.contains("to my account") || lowerText.contains("self acc"))
-
-            val isCardBillDetected = isOutgoingClassification && (classification == "CREDIT_CARD" ||
-                lowerText.contains("towards your credit card") || lowerText.contains("towards credit card") ||
-                lowerText.contains("credit card bill") || lowerText.contains("card dues") ||
-                lowerText.contains("paid to cred") || lowerText.contains("payment to cred") ||
-                lowerText.contains("bill payment for card") || lowerText.contains("autopay for card") ||
-                (lowerText.contains("payment received") && lowerText.contains("card")))
+            val isSelfDetected = isOutgoingClassification &&
+                (classification == "SELF" || SmsParser.isSelfTransfer(rawText))
+            val isCardBillDetected = isOutgoingClassification &&
+                (classification == "CREDIT_CARD" || SmsParser.isCardRepayment(rawText))
 
             var category = normalizeCategory(rawCategory, merchant, rawText)
             if (category == "Uncategorized" || category.isBlank() || category.equals("General", ignoreCase = true) || category.equals("General Spend", ignoreCase = true)) {
@@ -627,147 +606,8 @@ SMS Body: "$rawText"
             Log.e(TAG, "OpenRouter HTTP ${e.code()} parse error")
             null
         } catch (e: Exception) {
-            Log.e(TAG, "Error in AI full parse: ${e.message}", e)
+            Log.e(TAG, "Error in AI full parse: ${e.javaClass.simpleName}")
             null
-        }
-    }
-
-    /**
-     * Categorizes SMS text using anthropic/claude-haiku-5.5 via OpenRouter.
-     */
-    suspend fun categorizeSms(
-        rawText: String,
-        merchant: String,
-        amount: Double,
-        currency: String,
-        apiKey: String,
-        model: String = DEFAULT_MODEL
-    ): CategorizationResult = withContext(Dispatchers.IO) {
-        val cleanKey = apiKey.trim().removeSurrounding("\"").removeSurrounding("'").trim()
-        if (cleanKey.isEmpty()) {
-            return@withContext CategorizationResult(
-                category = "UNKNOWN",
-                isAiClassified = false,
-                confidence = 0f
-            )
-        }
-
-        val bearer = if (cleanKey.startsWith("Bearer ", ignoreCase = true)) cleanKey else "Bearer $cleanKey"
-
-        val systemPrompt = """
-You are a precise financial transaction categorizer for the Savio₹ personal expense tracking application.
-Analyze the bank SMS and extract the exact spend category.
-
-Permitted categories:
-- Health & Wellness: Pharmacies, chemists, pharma, medical stores, medicines (e.g. "SANDEEP PHARMA", "Apollo Pharmacy", "Medplus", "1mg", "PharmEasy"), hospitals, clinics, diagnostic labs, doctors, gyms, cult.fit, fitness. (Differentiate medical "hospital" from "hospitality" — hospitality is Food & Dining).
-- Groceries: Supermarkets, quick-commerce (Blinkit, Zepto, Instamart, Swiggy Instamart, BigBasket), grocery, kirana, provisions, milk, vegetables. (Swiggy Instamart is Groceries, NOT Food & Dining).
-- Food & Dining: Restaurants, cafes, bakeries, food delivery (Swiggy food orders, Zomato, Ownly), coffee shops, fast food, dining.
-- Travel & Commute: Cabs (Uber, Ola, Rapido), public transport (Metro, IRCTC, trains), airlines, hotels, resorts, fuel/petrol pumps, FASTag, parking, tolls.
-- Bills & Utilities: Electricity, water, gas, broadband, mobile recharge/postpaid (Airtel, Jio, Vi), DTH, and ALL payments for online purchased services, digital subscriptions, SaaS, software tools, AI APIs, cloud hosting, and app stores (OpenRouter, OpenAI, ChatGPT, Claude, Railway, Exitlag, Torbox, OneDrive, Google Play, Google Storage, Google One, iCloud, Apple Services, Quillbot, GitHub, Cursor, Notion, Canva, Adobe, Microsoft 365, AWS, DigitalOcean, Vercel, Cloudflare, Urban Company, LaundryMate).
-- Shopping: E-commerce physical goods (Amazon, Flipkart, Myntra, Ajio), clothing/apparel, electronics, retail stores, malls. (Never classify online digital services, subscriptions, software, or API platforms as Shopping — they belong to Bills & Utilities).
-- Entertainment: Movies (BookMyShow, PVR, INOX, Cinepolis, District), streaming (Netflix, Spotify, Prime Video, Hotstar, YouTube), gaming (Steam, XBOX, Riot Games, Arenanet).
-- Personal Care: Salons, spas, barbers, beauty parlours, grooming, cosmetics, skincare.
-- Investments: Stock brokers (Zerodha, Groww, Upstox, Angel One), mutual funds, SIPs, NPS.
-- Education: School/college fees, universities, coaching/tuition, online courses, books.
-- Transfers: P2P money sent to contacts, friends, or individuals.
-- Self: Internal transfers between own bank accounts.
-- Credit Card Bill: ONLY when paying off credit card bills/statement dues or card payments.
-
-Rules:
-1. If the message clearly belongs to one of the above categories, output ONLY the exact category name.
-2. Never use "UPI" as a category. UPI is only a payment method.
-3. If the message is ambiguous, generic, cannot be determined, or is not an identifiable purchase, output ONLY "UNKNOWN".
-4. Do not add explanations, prefixes, punctuation or quotes.
-5. CRITICAL: A purchase made USING a credit card at a store or merchant (e.g. Swiggy, Amazon, Uber, restaurant, pharmacy) MUST be categorized by what was bought (e.g. Food & Dining, Shopping, Health & Wellness). NEVER categorize a purchase as "Credit Card Bill" just because a credit card was used! Use "Credit Card Bill" ONLY when paying off the credit card bill itself.
-6. "Hospitality" is Food & Dining, NOT Health & Wellness. Differentiate "hospital" (medical) from "hospitality" (dining/hotels).
-7. "Swiggy Instamart" or "Instamart" is Groceries, NOT Food & Dining. Regular Swiggy food orders are Food & Dining.
-""".trimIndent()
-
-        val userPrompt = """
-SMS Text: "$rawText"
-Extracted Merchant/Entity: "$merchant"
-Amount: $currency$amount
-
-Output category:
-""".trimIndent()
-
-        try {
-            val chosenModel = if (model.isNotBlank()) model.trim() else DEFAULT_MODEL
-            val response = executeChatCompletion(
-                bearer = bearer,
-                chosenModel = chosenModel,
-                systemPrompt = systemPrompt,
-                userPrompt = userPrompt,
-                maxTokens = 500
-            )
-
-            val choice = response.choices?.firstOrNull()?.message
-            val contentText = choice?.content?.trim() ?: ""
-            val reasoningText = choice?.reasoning?.trim() ?: ""
-            val rawResult = if (contentText.isNotBlank()) contentText else reasoningText
-
-            if (rawResult.equals("UNKNOWN", ignoreCase = true) || rawResult.isBlank()) {
-                val inferred = normalizeCategory("UNKNOWN", merchant, rawText)
-                return@withContext if (inferred != "Uncategorized") {
-                    CategorizationResult(
-                        category = inferred,
-                        isAiClassified = true,
-                        confidence = 0.85f
-                    )
-                } else {
-                    CategorizationResult(
-                        category = "UNKNOWN",
-                        isAiClassified = true,
-                        confidence = 0.0f
-                    )
-                }
-            }
-
-            val cleaned = rawResult.removeSurrounding("\"").removeSurrounding("'").replace("```", "").trim()
-            val normalized = normalizeCategory(cleaned, merchant, rawText)
-
-            if (normalized != "Uncategorized") {
-                CategorizationResult(
-                    category = normalized,
-                    isAiClassified = true,
-                    confidence = 0.95f
-                )
-            } else {
-                val sanitized = cleaned.filter { it.isLetterOrDigit() || it.isWhitespace() || it == '&' }.trim()
-                if (sanitized.length in 3..25) {
-                    CategorizationResult(
-                        category = sanitized,
-                        isAiClassified = true,
-                        confidence = 0.8f
-                    )
-                } else {
-                    CategorizationResult(
-                        category = "UNKNOWN",
-                        isAiClassified = true,
-                        confidence = 0f
-                    )
-                }
-            }
-        } catch (e: CloudRequestSuppressedException) {
-            CategorizationResult("UNKNOWN", false, 0f, e.message)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: retrofit2.HttpException) {
-            Log.e(TAG, "OpenRouter HTTP ${e.code()} categorization error")
-            CategorizationResult(
-                category = "UNKNOWN",
-                isAiClassified = false,
-                confidence = 0f,
-                errorMessage = "HTTP ${e.code()}"
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Error categorizing via OpenRouter: ${e.message}", e)
-            CategorizationResult(
-                category = "UNKNOWN",
-                isAiClassified = false,
-                confidence = 0f,
-                errorMessage = e.message
-            )
         }
     }
 }

@@ -5,7 +5,6 @@ import com.example.ui.theme.DarkSavioColors
 import com.example.ui.theme.SavioDarkInk
 import com.example.ui.theme.SavioDarkSurface
 import com.example.ui.theme.SavioDarkMuted
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -18,14 +17,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,18 +32,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -58,10 +54,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -70,10 +70,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.ExpenseEntity
 import com.example.data.InstrumentRuleEntity
 import com.example.data.MerchantRuleEntity
 import com.example.ui.AiEngineTier
+import com.example.ui.models.InstrumentType
 import com.example.ui.theme.GlassBackground
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
@@ -97,16 +99,30 @@ import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
 import com.example.ui.theme.SavioSlateSubtle
 import com.example.ui.theme.SavioSpendRose
-import com.example.ui.theme.SavioSpendRoseBg
 import com.example.util.ExcelExportHelper
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.util.InstrumentResolver
+
+internal class IncomeTargetsSession : androidx.lifecycle.ViewModel() {
+    var limits by mutableStateOf<CategoryLimitsDraft?>(null)
+    var draft by mutableStateOf<IncomeTargetsDraft?>(null)
+    var currencyChange by mutableStateOf<CurrencyChangeDraft?>(null)
+}
+
+internal class CurrencyChangeDraft(val target: String, amounts: List<Double>, limits: List<String>) {
+    val labels = listOf("Monthly income", "Monthly budget", "Savings goal") + limits
+    val fields = androidx.compose.runtime.mutableStateListOf<String>().apply {
+        labels.indices.forEach { index ->
+            add(amounts.getOrNull(index)?.let { com.example.util.InputValidation.formatEnteredAmount(it) }.orEmpty())
+        }
+    }
+    var enteringAmounts by mutableStateOf(false)
+    var saving by mutableStateOf(false)
+    var invalidFields by mutableStateOf(emptySet<Int>())
+    var currencyError by mutableStateOf<String?>(null)
+}
 
 private enum class SettingsSheetType {
-    INCOME,
-    LIMITS,
     INSTRUMENTS,
-    RULES,
     BLACKLIST,
     GUARDRAILS,
     AI,
@@ -129,16 +145,14 @@ fun SettingsScreen(
     categoryLimits: Map<String, Double>,
     blacklistedMerchants: Set<String>,
     isNotificationActive: Boolean,
-    onUpdateCurrency: (String) -> Unit,
-    onUpdateSalary: (Double) -> Unit,
-    onUpdateSavingsGoal: (Double) -> Unit,
-    onUpdateBudget: (Double) -> Unit,
-    onUpdateApiKey: (String) -> Unit,
+    onUpdateCurrency: (String, List<Double>) -> Unit,
+    onUpdateTargets: (salary: Double, savingsGoal: Double, budget: Double) -> Unit,
+    onUpdateApiKey: (String) -> Boolean,
     onUpdateCategoryLimits: (Map<String, Double>) -> Unit,
     onAddBlacklistedMerchant: (String) -> Unit,
     onRemoveBlacklistedMerchant: (String) -> Unit,
     onToggleNotification: (Boolean) -> Unit,
-    onClearAll: () -> Unit,
+    onClearAll: (Set<String>) -> Unit,
     onNavigateBack: () -> Unit,
     allExpenses: List<ExpenseEntity> = emptyList(),
     onRemoveSampleExpenses: (List<Long>) -> Unit = {},
@@ -150,11 +164,15 @@ fun SettingsScreen(
     onUpdateLockTimeout: (Int) -> Unit = {},
     onTriggerBackupExport: (passphrase: String) -> Unit = {},
     onTriggerBackupRestore: (passphrase: String) -> Unit = {},
-    onCreateSnapshot: (() -> Unit)? = null,
-    onRestoreSnapshot: ((String) -> Unit)? = null,
+    vaultRestoreFailure: String? = null,
+    isVaultRestoreBusy: Boolean = false,
+    vaultRestoreSuccessCount: Int = 0,
+    onDismissVaultRestoreFailure: () -> Unit = {},
+    onCreateSnapshot: (suspend () -> Result<Unit>)? = null,
+    onRestoreSnapshot: (suspend (String) -> Result<Unit>)? = null,
     legacySnapshotNeedsPassphrase: () -> Boolean = { false },
     merchantRules: List<MerchantRuleEntity> = emptyList(),
-    onAddMerchantRule: (pattern: String, category: String, alias: String) -> Unit = { _, _, _ -> },
+    onAddMerchantRule: (pattern: String, category: String, alias: String, reviewed: com.example.data.ReviewedRule?) -> Unit = { _, _, _, _ -> },
     onDeleteMerchantRule: (Long) -> Unit = {},
     instrumentRules: List<InstrumentRuleEntity> = emptyList(),
     onEditInstrumentRule: (InstrumentRuleEntity) -> Unit = {},
@@ -165,22 +183,18 @@ fun SettingsScreen(
     onToggleAnomalyAlerts: (Boolean) -> Unit = {},
     isWeeklyDigestEnabled: Boolean = true,
     onToggleWeeklyDigest: (Boolean) -> Unit = {},
-    trailingMedianSpend: Double = 500.0,
+    trailingMedianSpend: Double? = null,
     currentThemeMode: com.example.ui.theme.SavioThemeMode = com.example.ui.theme.SavioThemeMode.SYSTEM,
     onUpdateThemeMode: (com.example.ui.theme.SavioThemeMode) -> Unit = {},
     bottomContentPadding: Dp = 24.dp,
     modifier: Modifier = Modifier,
     openIncomeTargets: Boolean = false,
-    onIncomeTargetsOpened: () -> Unit = {}
+    onIncomeTargetsOpened: () -> Unit = {},
+    notificationsAllowed: Boolean = true,
+    alertsAllowed: Boolean = true
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val numberFmt = remember {
-        NumberFormat.getNumberInstance(Locale.US).apply {
-            maximumFractionDigits = 0
-        }
-    }
-
     var isIgnoringBattery by remember {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         mutableStateOf(pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false)
@@ -199,56 +213,70 @@ fun SettingsScreen(
 
     val cloudFailureMessage by com.example.ai.CloudRetryControl.message.collectAsStateWithLifecycle()
     val isExcelExporting by ExcelExportHelper.isExporting.collectAsStateWithLifecycle()
+    val excelExportFailure by ExcelExportHelper.failure.collectAsStateWithLifecycle()
 
+    val targets = androidx.lifecycle.viewmodel.compose.viewModel<IncomeTargetsSession>()
+    fun openTargets() {
+        if (targets.draft == null) targets.draft = IncomeTargetsDraft(
+            currentCurrency, currentSalary, currentSavingsGoal, currentBudget
+        )
+    }
+    val rulesSession = androidx.lifecycle.viewmodel.compose.viewModel<MerchantRulesSession>()
     var activeSheet by remember { mutableStateOf<SettingsSheetType?>(null) }
+    LaunchedEffect(vaultRestoreSuccessCount) {
+        if (vaultRestoreSuccessCount > 0 && activeSheet == SettingsSheetType.VAULT) activeSheet = null
+    }
     LaunchedEffect(openIncomeTargets) {
         if (openIncomeTargets) {
-            activeSheet = SettingsSheetType.INCOME
+            openTargets()
             onIncomeTargetsOpened()
         }
     }
     var confirmClearAll by remember { mutableStateOf(false) }
+    if (confirmClearAll) {
+        SavioDeleteConfirmation(
+            title = "Erase all transactions?",
+            message = pluralStringResource(R.plurals.erase_scope, allExpenses.size, allExpenses.size),
+            confirmLabel = "Erase all transactions",
+            onDismiss = { confirmClearAll = false },
+            onConfirm = {
+                confirmClearAll = false
+                onClearAll(allExpenses.mapTo(mutableSetOf()) { it.portableId })
+            }
+        )
+    }
     val sampleExpenses = remember(allExpenses) {
         com.example.sms.SampleSmsData.findLegacySamples(allExpenses)
     }
     var samplePreview by remember { mutableStateOf<List<ExpenseEntity>>(emptyList()) }
     if (samplePreview.isNotEmpty()) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { samplePreview = emptyList() },
-            title = { Text("Remove demo transactions?") },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 260.dp)) {
-                    items(samplePreview.size) { index ->
-                        val expense = samplePreview[index]
-                        Text("${expense.merchantOrRecipient} · ${expense.currency}${expense.amount} · ${expense.monthKey}")
-                    }
-                }
+        SavioDeleteConfirmation(
+            title = "Remove demo transactions?",
+            deletingIds = samplePreview.map { it.id }.toSet(),
+            message = pluralStringResource(R.plurals.demo_scope, samplePreview.size, samplePreview.size),
+            confirmLabel = "Remove demo transactions",
+            onDismiss = { samplePreview = emptyList() },
+            onConfirm = {
+                onRemoveSampleExpenses(samplePreview.map { it.id })
+                samplePreview = emptyList()
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    onRemoveSampleExpenses(samplePreview.map { it.id })
-                    samplePreview = emptyList()
-                }) { Text("Remove demo transactions") }
-            },
-            dismissButton = {
-                TextButton(onClick = { samplePreview = emptyList() }) { Text("Cancel") }
-            }
+            removalRows = samplePreview
         )
     }
 
-    val spikeThreshold = (trailingMedianSpend * 4.0).coerceAtLeast(1500.0)
+    val spikeThreshold = com.example.engine.SpendLedger.highValueAlertThreshold(trailingMedianSpend ?: com.example.engine.SpendLedger.DEFAULT_MEDIAN_FALLBACK)
     val activeGuardrailCount = listOf(isVelocityAlertsEnabled, isAnomalyAlertsEnabled, isWeeklyDigestEnabled).count { it }
-    val activeLimitCount = remember(categoryLimits) { categoryLimits.count { it.value > 0.0 } }
+    val activeLimitCount = remember(categoryLimits) { com.example.ui.activeCurrencyLimits(categoryLimits).size }
 
-    val aiShortLabel = when (aiEngineTier) {
+    val aiShortLabel = if (cloudFailureMessage != null && currentApiKey.isNotBlank()) "Fallback" else when (aiEngineTier) {
         AiEngineTier.CLOUD_OPENROUTER -> "Cloud"
-        AiEngineTier.ON_DEVICE_AICORE -> "Nano"
-        AiEngineTier.LOCAL_RULES -> "Regex"
+        AiEngineTier.ON_DEVICE_AICORE -> "Device"
+        AiEngineTier.LOCAL_RULES -> "Local rules"
     }
-    val aiCockpitLabel = when (aiEngineTier) {
-        AiEngineTier.CLOUD_OPENROUTER -> "● Cloud Claude"
-        AiEngineTier.ON_DEVICE_AICORE -> "● Gemini Nano"
-        AiEngineTier.LOCAL_RULES -> "● Offline Regex"
+    val aiCockpitLabel = if (cloudFailureMessage != null && currentApiKey.isNotBlank()) "Cloud unavailable" else when (aiEngineTier) {
+        AiEngineTier.CLOUD_OPENROUTER -> "● OpenRouter configured"
+        AiEngineTier.ON_DEVICE_AICORE -> "● On-device AI"
+        AiEngineTier.LOCAL_RULES -> "● Local rules"
     }
     val timeoutLabel = when (lockTimeoutSeconds) {
         0 -> "immediately"
@@ -303,8 +331,8 @@ fun SettingsScreen(
                                 .testTag("battery_optimization_card")
                         )
                         SettingsCockpitTile(
-                            label = "App Lock",
-                            value = if (isBiometricLockEnabled) "● Biometric ON" else "○ Unlocked",
+                            label = "Vault Lock",
+                            value = if (isBiometricLockEnabled) "● On" else "○ Off",
                             valueColor = if (isBiometricLockEnabled) SavioPistachio else SavioForestInk,
                             onClick = { onToggleBiometricLock(!isBiometricLockEnabled) },
                             modifier = Modifier.weight(1f)
@@ -317,9 +345,22 @@ fun SettingsScreen(
                     ) {
                         SettingsCockpitTile(
                             label = "Monthly Baseline",
-                            value = if (currentSalary > 0) "$currentCurrency${numberFmt.format(currentSalary)} / mo" else "Set salary",
+                            value = "Set salary",
+                            valueContent = if (currentSalary > 0) {
+                                {
+                                    AdaptiveAmount(
+                                        label = "Monthly salary",
+                                        amount = currentSalary,
+                                        currency = currentCurrency,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.ExtraBold),
+                                        ink = SavioForestInk,
+                                        chipBackground = SavioForestSurface,
+                                        displaySuffix = " / mo"
+                                    )
+                                }
+                            } else null,
                             valueColor = SavioForestInk,
-                            onClick = { activeSheet = SettingsSheetType.INCOME },
+                            onClick = { openTargets() },
                             modifier = Modifier.weight(1f)
                         )
                         SettingsCockpitTile(
@@ -350,20 +391,30 @@ fun SettingsScreen(
             ) {
                 SettingsNavRow(
                     title = "Income & Savings Targets",
-                    subtitle = listOf(
-                        if (currentSavingsGoal > 0) "Goal $currentCurrency${numberFmt.format(currentSavingsGoal)}" else "No savings goal",
-                        if (currentBudget > 0) "Cap $currentCurrency${numberFmt.format(currentBudget)}" else "No spend cap"
-                    ).joinToString(" · "),
-                    trailingText = if (currentSalary > 0) "$currentCurrency${numberFmt.format(currentSalary)}" else "Set",
-                    onClick = { activeSheet = SettingsSheetType.INCOME },
+                    subtitle = "",
+                    subtitleContent = {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SettingsTargetSummary("Savings goal", "Goal ", currentSavingsGoal, currentCurrency, "No savings goal")
+                            SettingsTargetSummary("Monthly budget", "Budget ", currentBudget, currentCurrency, "No monthly budget")
+                        }
+                    },
+                    trailingText = if (currentSalary > 0) "" else "Set",
+                    trailingContent = if (currentSalary > 0) {
+                        {
+                            Box(Modifier.widthIn(max = 116.dp)) {
+                                SettingsTargetSummary("Monthly salary", "", currentSalary, currentCurrency, "")
+                            }
+                        }
+                    } else null,
+                    onClick = { openTargets() },
                     modifier = Modifier.testTag("settings_row_income")
                 )
                 SettingsHairline()
                 SettingsNavRow(
                     title = "Category Spend Limits",
-                    subtitle = "Alerts at 80% usage and overshoot",
+                    subtitle = categoryAlertHint(alertsAllowed),
                     trailingText = "$activeLimitCount set",
-                    onClick = { activeSheet = SettingsSheetType.LIMITS },
+                    onClick = { targets.limits = CategoryLimitsDraft(categoryLimits) },
                     modifier = Modifier.testTag("settings_row_limits")
                 )
             }
@@ -375,25 +426,34 @@ fun SettingsScreen(
                 title = "AUTOMATION & RULES",
                 modifier = Modifier.padding(horizontal = 16.dp)
             ) {
+                val instrumentTypes = remember(instrumentRules) {
+                    instrumentRules.groupingBy(InstrumentResolver::ruleType).eachCount()
+                }
+                val cardCount = instrumentTypes[InstrumentType.CARD] ?: 0
+                val accountCount = instrumentTypes[InstrumentType.BANK_ACCOUNT] ?: 0
+                val otherCount = instrumentRules.size - cardCount - accountCount
                 SettingsNavRow(
                     title = "Payment Instruments",
-                    subtitle = "Card names, last 4 digits & SMS markers",
-                    trailingText = "${instrumentRules.size} ${if (instrumentRules.size == 1) "card" else "cards"}",
+                    subtitle = listOfNotNull(
+                        pluralStringResource(R.plurals.settings_instrument_cards, cardCount, cardCount),
+                        pluralStringResource(R.plurals.settings_instrument_accounts, accountCount, accountCount),
+                        if (otherCount > 0) "$otherCount other" else null
+                    ).joinToString(" · "),
                     onClick = { activeSheet = SettingsSheetType.INSTRUMENTS },
                     modifier = Modifier.testTag("instrument_rules_card")
                 )
                 SettingsHairline()
                 SettingsNavRow(
                     title = "Merchant Rules & Aliases",
-                    subtitle = "100% offline local tagging rules",
-                    trailingText = "${merchantRules.size} ${if (merchantRules.size == 1) "rule" else "rules"}",
-                    onClick = { activeSheet = SettingsSheetType.RULES },
+                    subtitle = "Rules match on this device",
+                    trailingText = pluralStringResource(R.plurals.rule_count, merchantRules.size, merchantRules.size),
+                    onClick = { rulesSession.draft = MerchantRuleDraft() },
                     modifier = Modifier.testTag("merchant_rules_card")
                 )
                 SettingsHairline()
                 SettingsNavRow(
                     title = "Blacklisted Merchants",
-                    subtitle = "Ignored from spend & savings totals",
+                    subtitle = "Hide exact matches from Ledger and totals",
                     trailingText = "${blacklistedMerchants.size} ignored",
                     onClick = { activeSheet = SettingsSheetType.BLACKLIST },
                     modifier = Modifier.testTag("blacklisted_merchants_card")
@@ -401,7 +461,7 @@ fun SettingsScreen(
                 SettingsHairline()
                 SettingsNavRow(
                     title = "AI Transaction Intelligence",
-                    subtitle = "Cloud AI → On-device AI → Local rules",
+                    subtitle = "Manage cloud and on-device processing",
                     trailingBadge = aiShortLabel,
                     trailingBadgePositive = aiEngineTier != AiEngineTier.LOCAL_RULES,
                     onClick = { activeSheet = SettingsSheetType.AI },
@@ -417,33 +477,40 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp)
             ) {
                 SettingsSwitchRow(
-                    title = "Live Status Bar",
-                    subtitle = "Ongoing monthly spend & budget pacing",
+                    title = "Live bar",
+                    subtitle = if (notificationsAllowed) {
+                        "Ongoing monthly spend & budget pacing"
+                    } else {
+                        "Notifications off in Android"
+                    },
                     checked = isNotificationActive,
                     onCheckedChange = onToggleNotification
                 )
                 SettingsHairline()
                 SettingsNavRow(
-                    title = "Background SMS Capture",
-                    subtitle = if (isIgnoringBattery) "Unrestricted background SMS capture" else "Prevent battery saver from delaying bank SMS alerts",
-                    trailingBadge = if (isIgnoringBattery) "Active" else "Fix",
-                    trailingBadgePositive = isIgnoringBattery,
-                    trailingBadgeWarning = !isIgnoringBattery,
-                    showChevron = !isIgnoringBattery,
+                    title = "Background activity",
+                    subtitle = if (isIgnoringBattery) "Battery optimization is off for Savior" else "Android may delay background checks. Select Savior in battery settings to review.",
+                    showChevron = true,
                     onClick = { launchDozeSettings(context) }
                 )
                 SettingsHairline()
                 SettingsNavRow(
-                    title = "Velocity, Anomaly & Digest",
-                    subtitle = "Median $currentCurrency${numberFmt.format(trailingMedianSpend)} · Spike >$currentCurrency${numberFmt.format(spikeThreshold)}",
-                    trailingText = "$activeGuardrailCount/3 ON",
+                    title = "Spending alerts and weekly digest",
+                    subtitle = "",
+                    subtitleContent = {
+                        Column {
+                            AlertAmounts(trailingMedianSpend, spikeThreshold, currentCurrency)
+                            if (!alertsAllowed) Text("Notifications off in Android", style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    trailingText = if (alertsAllowed) "$activeGuardrailCount/3 ON" else "$activeGuardrailCount/3 saved",
                     onClick = { activeSheet = SettingsSheetType.GUARDRAILS },
                     modifier = Modifier.testTag("spend_guardrails_card")
                 )
                 SettingsHairline()
                 SettingsSwitchRow(
-                    title = "Biometric App Lock",
-                    subtitle = if (isBiometricLockEnabled) "Locks $timeoutLabel" else "Require fingerprint or PIN on launch",
+                    title = "Vault Lock",
+                    subtitle = if (isBiometricLockEnabled) "Locks $timeoutLabel" else "Require your device screen lock or biometrics",
                     checked = isBiometricLockEnabled,
                     onCheckedChange = onToggleBiometricLock
                 )
@@ -491,7 +558,7 @@ fun SettingsScreen(
                 SettingsHairline()
                 SettingsSwitchRow(
                     title = "Recents Privacy Shield",
-                    subtitle = "Hides preview in Android recent apps switcher",
+                    subtitle = "Hides Savior in Recents and blocks screenshots",
                     checked = isPrivacyShieldEnabled,
                     onCheckedChange = onTogglePrivacyShield
                 )
@@ -547,7 +614,7 @@ fun SettingsScreen(
             ) {
                 SettingsNavRow(
                     title = "Encrypted Vault & Excel Export",
-                    subtitle = "AES-256-GCM .savior · Excel · 3 local snapshots",
+                    subtitle = "AES-256-GCM .savior · Excel · Local snapshots",
                     trailingText = if (isExcelExporting) "Exporting…" else "",
                     onClick = { activeSheet = SettingsSheetType.VAULT },
                     modifier = Modifier.testTag("settings_row_vault")
@@ -564,90 +631,34 @@ fun SettingsScreen(
                 if (sampleExpenses.isNotEmpty()) {
                     SettingsNavRow(
                         title = "Review demo transactions",
-                        subtitle = "${sampleExpenses.size} transactions from earlier versions",
+                        subtitle = pluralStringResource(R.plurals.demo_transactions, sampleExpenses.size, sampleExpenses.size),
                         onClick = { samplePreview = sampleExpenses },
                         modifier = Modifier.testTag("settings_row_demo_transactions")
                     )
                     SettingsHairline()
                 }
-                if (confirmClearAll) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(SavioSpendRoseBg)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { confirmClearAll = true }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("settings_row_clear_all"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Erase all transactions?",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 13.sp,
+                            text = "Erase all transactions",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = SavioSpendRose
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { confirmClearAll = false },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, GlassCardBorder),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Text("Cancel", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SavioSlateBody)
-                            }
-                            Button(
-                                onClick = {
-                                    confirmClearAll = false
-                                    onClearAll()
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("settings_confirm_clear_all")
-                            ) {
-                                Text("Erase", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { confirmClearAll = true }
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .testTag("settings_row_clear_all"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Clear All Expenditures",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = SavioSpendRose
-                            )
-                            Text(
-                                text = "Permanently removes local transaction history",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                color = SavioSlateMuted
-                            )
-                        }
                         Text(
-                            text = "Reset",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = SavioSpendRose
+                            text = "Permanently removes local transaction history",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                            color = SavioSlateMuted
                         )
                     }
                 }
@@ -683,36 +694,46 @@ fun SettingsScreen(
     }
 
     // ==================== ACTION-SHEET STACK DETAIL DRAWERS ====================
+    targets.draft?.takeIf { targets.currencyChange == null }?.let { draft ->
+        IncomeTargetsActionSheet(
+            draft = draft,
+            onSave = { curr, sal, goal, cap ->
+                if (curr != currentCurrency) {
+                    onUpdateCurrency(curr, listOf(sal, cap, goal))
+                } else {
+                    onUpdateTargets(sal, goal, cap)
+                    targets.draft = null
+                }
+            },
+            onDismiss = { targets.draft = null }
+        )
+    }
+
+    targets.limits?.let { draft ->
+        CategoryLimitsActionSheet(
+            alertsAllowed = alertsAllowed,
+            currency = currentCurrency,
+            categoryLimits = categoryLimits,
+            draft = draft,
+            onSave = { updated ->
+                onUpdateCategoryLimits(updated)
+                targets.limits = null
+            },
+            onClearInactiveLimit = { onUpdateCategoryLimits(mapOf(it to 0.0)) },
+            onDismiss = { targets.limits = null }
+        )
+    }
+
+    rulesSession.draft?.let { draft ->
+        MerchantRulesActionSheet(
+            draft = draft,
+            merchantRules = merchantRules,
+            onAddRule = onAddMerchantRule,
+            onDeleteRule = onDeleteMerchantRule,
+            onDismiss = { rulesSession.draft = null }
+        )
+    }
     when (activeSheet) {
-        SettingsSheetType.INCOME -> {
-            IncomeTargetsActionSheet(
-                currentCurrency = currentCurrency,
-                currentSalary = currentSalary,
-                currentSavingsGoal = currentSavingsGoal,
-                currentBudget = currentBudget,
-                onSave = { curr, sal, goal, cap ->
-                    onUpdateCurrency(curr)
-                    onUpdateSalary(sal)
-                    onUpdateSavingsGoal(goal)
-                    onUpdateBudget(cap)
-                    activeSheet = null
-                },
-                onDismiss = { activeSheet = null }
-            )
-        }
-
-        SettingsSheetType.LIMITS -> {
-            CategoryLimitsActionSheet(
-                currency = currentCurrency,
-                categoryLimits = categoryLimits,
-                onSave = { updated ->
-                    onUpdateCategoryLimits(updated)
-                    activeSheet = null
-                },
-                onDismiss = { activeSheet = null }
-            )
-        }
-
         SettingsSheetType.INSTRUMENTS -> {
             InstrumentRulesActionSheet(
                 instrumentRules = instrumentRules,
@@ -729,15 +750,6 @@ fun SettingsScreen(
             )
         }
 
-        SettingsSheetType.RULES -> {
-            MerchantRulesActionSheet(
-                merchantRules = merchantRules,
-                onAddRule = onAddMerchantRule,
-                onDeleteRule = onDeleteMerchantRule,
-                onDismiss = { activeSheet = null }
-            )
-        }
-
         SettingsSheetType.BLACKLIST -> {
             BlacklistActionSheet(
                 blacklistedMerchants = blacklistedMerchants,
@@ -749,6 +761,7 @@ fun SettingsScreen(
 
         SettingsSheetType.GUARDRAILS -> {
             GuardrailsActionSheet(
+                alertsAllowed = alertsAllowed,
                 currency = currentCurrency,
                 trailingMedianSpend = trailingMedianSpend,
                 spikeThreshold = spikeThreshold,
@@ -778,19 +791,24 @@ fun SettingsScreen(
         SettingsSheetType.VAULT -> {
             VaultDataActionSheet(
                 isExcelExporting = isExcelExporting,
+                excelExportFailure = excelExportFailure,
+                onDismissExcelFailure = ExcelExportHelper::dismissFailure,
                 onExportExcel = { ExcelExportHelper.exportExpensesToExcel(context, allExpenses) },
                 onTriggerBackupExport = { pass ->
                     activeSheet = null
                     onTriggerBackupExport(pass)
                 },
-                onTriggerBackupRestore = { pass ->
-                    activeSheet = null
-                    onTriggerBackupRestore(pass)
-                },
+                onTriggerBackupRestore = onTriggerBackupRestore,
+                vaultRestoreFailure = vaultRestoreFailure,
+                isVaultRestoreBusy = isVaultRestoreBusy,
+                onDismissVaultRestoreFailure = onDismissVaultRestoreFailure,
                 onCreateSnapshot = onCreateSnapshot,
                 onRestoreSnapshot = onRestoreSnapshot,
                 legacySnapshotNeedsPassphrase = legacySnapshotNeedsPassphrase,
-                onDismiss = { activeSheet = null }
+                onDismiss = {
+                    onDismissVaultRestoreFailure()
+                    activeSheet = null
+                }
             )
         }
 
@@ -801,14 +819,14 @@ fun SettingsScreen(
                 sheetTestTag = "settings_sheet_help",
                 onDismiss = { activeSheet = null }
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.widthIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "How automatic SMS capture works",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = SavioSlateDark
                     )
                     Text(
-                        text = "Savior reads bank, UPI, and card SMS messages directly on your phone. Nothing leaves your device unless you opt into an external AI key.",
+                        text = "Savior parses bank, UPI, and card SMS on your phone by default. Online exchange-rate lookups use the currency pair and transaction date. If you enable OpenRouter, Savior may send eligible bank SMS in full for classification.",
                         style = MaterialTheme.typography.bodySmall,
                         color = SavioSlateBody
                     )
@@ -819,7 +837,7 @@ fun SettingsScreen(
                         color = SavioSlateDark
                     )
                     Text(
-                        text = "Credit SMS messages from merchants are matched to recent debits and deducted from net monthly spend. You can also settle or adjust any refund from a transaction's detail sheet.",
+                        text = "Savior looks for a matching purchase for each confirmed refund. A linked refund reduces the original purchase. If there’s no clear match, the refund appears separately. Edit manual refunds in Transaction Details. To change a linked refund, review its separate transaction in Ledger.",
                         style = MaterialTheme.typography.bodySmall,
                         color = SavioSlateBody
                     )
@@ -830,7 +848,7 @@ fun SettingsScreen(
                         color = SavioSlateDark
                     )
                     Text(
-                        text = "Backups are encrypted with AES-256-GCM using your passphrase (minimum 8 characters). Keep your passphrase safe—Savior cannot recover lost passphrases.",
+                        text = "Exported Vaults use your passphrase (at least 8 characters). New local snapshots use this device’s key. Older snapshots may need their original passphrase. Keep your passphrase safe—Savior cannot recover lost passphrases.",
                         style = MaterialTheme.typography.bodySmall,
                         color = SavioSlateBody
                     )
@@ -843,60 +861,19 @@ fun SettingsScreen(
 }
 
 private fun launchDozeSettings(context: Context) {
-    var launched = false
-    val oemIntents = listOf(
-        Intent().apply {
-            component = ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
-            putExtra("package_name", context.packageName)
-            putExtra("package_label", context.applicationInfo.loadLabel(context.packageManager))
-        },
-        Intent().apply {
-            component = ComponentName("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity")
-        }
-    )
-    for (oemIntent in oemIntents) {
+    // Some Android builds only expose the general app settings page.
+    for (intent in listOf(
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+        Intent(Settings.ACTION_SETTINGS)
+    )) {
         try {
-            oemIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (context.packageManager.resolveActivity(oemIntent, 0) != null) {
-                context.startActivity(oemIntent)
-                launched = true
-                break
-            }
-        } catch (_: Exception) {
-        }
-    }
-    if (!launched) {
-        try {
-            context.startActivity(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:${context.packageName}")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-            launched = true
-        } catch (_: Exception) {
-        }
-    }
-    if (!launched) {
-        try {
-            context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.fromParts("package", context.packageName, null)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-            launched = true
-        } catch (_: Exception) {
-        }
-    }
-    if (!launched) {
-        try {
-            context.startActivity(
-                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-        } catch (_: Exception) {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        } catch (_: android.content.ActivityNotFoundException) {
+            continue
+        } catch (_: SecurityException) {
+            continue
         }
     }
 }
@@ -909,7 +886,8 @@ private fun SettingsCockpitTile(
     value: String,
     valueColor: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    valueContent: (@Composable () -> Unit)? = null
 ) {
     Surface(
         shape = RoundedCornerShape(13.dp),
@@ -932,7 +910,7 @@ private fun SettingsCockpitTile(
                 color = SavioForestMuted,
                 maxLines = 1
             )
-            Text(
+            if (valueContent != null) valueContent() else Text(
                 text = value,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontSize = 13.sp,
@@ -990,6 +968,24 @@ internal fun SettingsHairline() {
 }
 
 @Composable
+private fun SettingsTargetSummary(label: String, prefix: String, amount: Double, currency: String, emptyText: String) {
+    val style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, fontFeatureSettings = "tnum")
+    if (amount > 0) {
+        AdaptiveAmount(
+            label = label,
+            amount = amount,
+            currency = currency,
+            style = style,
+            ink = SavioSlateMuted,
+            chipBackground = GlassCardBg,
+            displayPrefix = prefix
+        )
+    } else {
+        Text(emptyText, style = style, color = SavioSlateMuted)
+    }
+}
+
+@Composable
 internal fun SettingsNavRow(
     title: String,
     subtitle: String,
@@ -999,7 +995,9 @@ internal fun SettingsNavRow(
     trailingBadge: String? = null,
     trailingBadgePositive: Boolean = false,
     trailingBadgeWarning: Boolean = false,
-    showChevron: Boolean = true
+    showChevron: Boolean = true,
+    subtitleContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = modifier
@@ -1021,14 +1019,15 @@ internal fun SettingsNavRow(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
+            if (subtitleContent != null) subtitleContent() else Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(
+                    textDirection = TextDirection.ContentOrLtr,
                     fontSize = 11.5.sp,
                     fontFeatureSettings = "tnum"
                 ),
                 color = SavioSlateMuted,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1068,10 +1067,13 @@ internal fun SettingsNavRow(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
+            } else if (trailingContent != null) {
+                trailingContent()
             } else if (trailingText.isNotBlank()) {
                 Text(
                     text = trailingText,
                     style = MaterialTheme.typography.labelMedium.copy(
+                        textDirection = TextDirection.ContentOrLtr,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum"
@@ -1103,7 +1105,8 @@ internal fun SettingsSwitchRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .let { base -> if (switchTestTag != null) base.testTag(switchTestTag) else base }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -1125,21 +1128,26 @@ internal fun SettingsSwitchRow(
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
-        val isDark = LocalSavioColors.current === DarkSavioColors
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = if (isDark) SavioDarkSurface else GlassCardBg,
-                checkedTrackColor = if (isDark) SavioPistachio else SavioEmerald,
-                uncheckedThumbColor = if (isDark) SavioDarkInk else GlassCardBg,
-                uncheckedTrackColor = if (isDark) SavioDarkSurface else GlassCardBorder,
-                uncheckedBorderColor = if (isDark) SavioDarkMuted else GlassCardBorder
-            ),
-            modifier = Modifier
-                .semantics { contentDescription = title }
-                .let { base -> if (switchTestTag != null) base.testTag(switchTestTag) else base }
+            onCheckedChange = null,
+            colors = savioSwitchColors()
         )
     }
 }
 
+@Composable
+internal fun savioSwitchColors(
+    checkedTrack: Color = SavioEmerald,
+    darkCheckedTrack: Color = SavioPistachio,
+    checkedThumb: Color? = null
+): SwitchColors {
+    val isDark = LocalSavioColors.current === DarkSavioColors
+    return SwitchDefaults.colors(
+        checkedThumbColor = checkedThumb ?: if (isDark) SavioDarkSurface else GlassCardBg,
+        checkedTrackColor = if (isDark) darkCheckedTrack else checkedTrack,
+        uncheckedThumbColor = if (isDark) SavioDarkInk else SavioSlateMuted,
+        uncheckedTrackColor = if (isDark) SavioDarkSurface else GlassCardBorder,
+        uncheckedBorderColor = if (isDark) SavioDarkMuted else SavioSlateMuted
+    )
+}

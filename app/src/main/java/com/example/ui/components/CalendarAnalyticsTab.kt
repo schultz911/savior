@@ -1,15 +1,20 @@
 package com.example.ui.components
 
+import com.example.engine.SpendLedger.ConversionCoverage
+import com.example.ui.theme.GlassBackgroundMesh
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,24 +24,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import com.example.data.ExpenseType
 import com.example.ui.ExpenseFilter
 import com.example.ui.theme.GlassCardBorderSubtle
 import com.example.ui.theme.GlassSurfaceTranslucent
 import com.example.ui.theme.SavioChartPalette
-import com.example.ui.theme.SavioTransferIndigo
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,7 +62,6 @@ import com.example.data.ExpenseEntity
 import com.example.ui.models.MonthAnalytics
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
-import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
 import com.example.ui.theme.SavioSavingsGreen
@@ -77,11 +75,11 @@ import com.example.ui.theme.SavioSpendRoseBg
 import com.example.ui.models.DailyBurnDownData
 import com.example.ui.models.InstrumentSpendSummary
 import com.example.data.InstrumentRuleEntity
-import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CalendarAnalyticsTab(
     currency: String,
@@ -91,9 +89,7 @@ fun CalendarAnalyticsTab(
     onToggleSelection: (Long) -> Unit = {},
     onEnterSelection: (Long?) -> Unit = {},
     monthlySalary: Double,
-    savingsGoal: Double,
     selectedMonthKey: String,
-    last12Months: List<MonthAnalytics>,
     currentMonthExpenses: List<ExpenseEntity>,
     allExpenses: List<ExpenseEntity> = emptyList(),
     burnDownData: DailyBurnDownData? = null,
@@ -102,32 +98,30 @@ fun CalendarAnalyticsTab(
     selectedAccount: String? = null,
     onSelectAccount: (String?) -> Unit = {},
     onEditInstrument: ((String) -> Unit)? = null,
-    registeredInstrumentNames: Set<String> = emptySet(),
     onSelectMonth: (String) -> Unit,
-    onNavigateToDashboard: () -> Unit = {},
     onSetSalary: (() -> Unit)? = null,
     onAddTransaction: (() -> Unit)? = null,
     onDeleteMonth: ((String) -> Unit)? = null,
     cardActions: TransactionCardActions = TransactionCardActions(),
     isBlacklistedMerchant: ((String) -> Boolean)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    transactionRows: List<ExpenseEntity>? = null,
+    trackingNotice: String? = null,
+    canScanInbox: Boolean = false,
+    dayMillis: Long = System.currentTimeMillis()
 ) {
-    val numberFormatter = remember {
-        NumberFormat.getNumberInstance(Locale.US).apply {
-            minimumFractionDigits = 0
-            maximumFractionDigits = 0
-        }
-    }
-
-    var selectedDrilldownMonthKey by remember { mutableStateOf<String?>(null) }
     var analyticsFilter by remember { mutableStateOf(ExpenseFilter.ALL) }
 
-    val currentCal = remember { Calendar.getInstance() }
-    val currentYear = currentCal.get(Calendar.YEAR)
+    val currentKey = ExpenseEntity.formatMonthKey(dayMillis)
+    val currentYear = currentKey.substringBefore('-').toInt()
 
-    val availableYears = remember(allExpenses, currentYear) {
-        val yearsFromData = allExpenses.mapNotNull { it.monthKey.split("-").firstOrNull()?.toIntOrNull() }
-        (yearsFromData + listOf(currentYear - 1, currentYear, currentYear + 1)).distinct().sorted()
+    val visibleExpenses = remember(allExpenses, isBlacklistedMerchant) {
+        allExpenses.filterNot { isBlacklistedMerchant?.invoke(it.merchantOrRecipient) == true }
+    }
+    val visibleByMonth = remember(visibleExpenses) { visibleExpenses.groupBy { it.monthKey } }
+    val availableYears = remember(visibleByMonth, currentYear) {
+        val yearsFromData = visibleByMonth.keys.mapNotNull { it.substringBefore("-").toIntOrNull() }
+        (yearsFromData.filter { it <= currentYear } + listOf(currentYear - 1, currentYear)).distinct().sorted()
     }
     var selectedYear by remember {
         val initialYear = selectedMonthKey.split("-").firstOrNull()?.toIntOrNull() ?: currentYear
@@ -148,36 +142,35 @@ fun CalendarAnalyticsTab(
         }
     }
 
-    val monthsForYear = remember(selectedYear, allExpenses, currentMonthExpenses, monthlySalary, last12Months, isBlacklistedMerchant, currency) {
-        val sdfShort = SimpleDateFormat("MMM", Locale.US)
-        val sdfFull = SimpleDateFormat("MMM yyyy", Locale.US)
+    val conversionByMonth = remember(allExpenses, selectedMonthExpenses, selectedMonthKey, currency, isBlacklistedMerchant) {
+        (allExpenses.groupBy { it.monthKey } + (selectedMonthKey to selectedMonthExpenses)).mapValues { (_, rows) ->
+            com.example.engine.SpendLedger.conversionCoverage(rows, currency) { isBlacklistedMerchant?.invoke(it) == true }
+        }
+    }
+    val currentCoverage = conversionByMonth[selectedMonthKey] ?: ConversionCoverage.COMPLETE
+
+    val monthsForYear = remember(selectedYear, selectedMonthKey, visibleByMonth, allExpenses.isEmpty(), currentMonthExpenses, monthlySalary, isBlacklistedMerchant, currency) {
+        val sdfShort = SimpleDateFormat("MMM", Locale.getDefault())
+        val sdfFull = SimpleDateFormat("MMM yyyy", Locale.getDefault())
         val cal = Calendar.getInstance()
-        val expensesByMonth = if (allExpenses.isNotEmpty()) allExpenses.groupBy { it.monthKey } else emptyMap()
         (1..12).mapNotNull { monthNum ->
             cal.set(selectedYear, monthNum - 1, 1)
             val monthKey = String.format(Locale.US, "%04d-%02d", selectedYear, monthNum)
             val fullLabel = sdfFull.format(cal.time)
             val shortLabel = sdfShort.format(cal.time)
 
-            val expensesForM = expensesByMonth[monthKey] ?: if (monthKey == selectedMonthKey) {
-                currentMonthExpenses
+            val expensesForM = visibleByMonth[monthKey] ?: if (allExpenses.isEmpty() && monthKey == selectedMonthKey) {
+                currentMonthExpenses.filterNot { isBlacklistedMerchant?.invoke(it.merchantOrRecipient) == true }
             } else emptyList()
 
-            val cached = last12Months.firstOrNull { it.monthKey == monthKey }
-            val hasData = expensesForM.isNotEmpty() || (cached != null && cached.totalSpent > 0.0)
-
-            if (!hasData) {
+            if (expensesForM.isEmpty()) {
                 null
             } else {
-                val totalSpent = if (expensesForM.isNotEmpty()) {
-                    com.example.engine.SpendLedger.summarizeNetSpend(expensesForM.filter { it.hasDisplayAmount(currency) }) {
-                        isBlacklistedMerchant?.invoke(it) == true
-                    }
-                } else {
-                    cached?.totalSpent ?: 0.0
-                }
-                val savedAmount = monthlySalary - totalSpent
-                val isOverspent = totalSpent > monthlySalary
+                val totalSpent = com.example.engine.SpendLedger.summarizeNetSpend(
+                    expensesForM.filter { it.hasDisplayAmount(currency) }
+                )
+                val savedAmount = com.example.util.Formatters.currencyDifference(monthlySalary, totalSpent)
+                val isOverspent = savedAmount < 0.0
                 val rate = if (monthlySalary > 0) (savedAmount / monthlySalary) * 100.0 else 0.0
 
                 MonthAnalytics(
@@ -206,8 +199,11 @@ fun CalendarAnalyticsTab(
                 isBlacklistedMerchant?.invoke(it) == true
             }
     }
+    val futureMonth = selectedMonthKey > currentKey
+    val emptyCurrent = selectedMonthKey == currentKey && currentSelectedAnalytics == null
+    val missingHistory = selectedMonthKey < currentKey && currentSelectedAnalytics == null
     val hasSalary = monthlySalary > 0.0
-    val selectedSavings = monthlySalary - selectedTotalSpend
+    val selectedSavings = com.example.util.Formatters.currencyDifference(monthlySalary, selectedTotalSpend)
 
     // Month-over-Month (MoM) Delta Calculations
     val (prevMonthKey, prevMonthShortLabel) = remember(selectedMonthKey) {
@@ -222,32 +218,25 @@ fun CalendarAnalyticsTab(
                     year -= 1
                 }
                 val prevKey = "%04d-%02d".format(Locale.US, year, month)
-                val monthNames = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-                val shortLabel = monthNames[month - 1]
+                val shortLabel = ExpenseEntity.shortMonthName(month)
                 Pair(prevKey, shortLabel)
             } else Pair(null, "last month")
         } catch (e: Exception) { Pair(null, "last month") }
     }
 
-    val prevMonthExpenses = remember(prevMonthKey, allExpenses) {
-        if (prevMonthKey != null && allExpenses.isNotEmpty()) {
-            allExpenses.filter { it.monthKey == prevMonthKey }
-        } else emptyList()
+    val prevMonthExpenses = if (trackingNotice == null) visibleByMonth[prevMonthKey].orEmpty() else emptyList()
+
+    val previousCoverage = conversionByMonth[prevMonthKey]?.takeIf { trackingNotice == null } ?: ConversionCoverage.COMPLETE
+    val comparisonUnavailable = currentCoverage == ConversionCoverage.UNAVAILABLE || previousCoverage == ConversionCoverage.UNAVAILABLE
+    val comparisonProvisional = currentCoverage == ConversionCoverage.PARTIAL || previousCoverage == ConversionCoverage.PARTIAL
+
+    val prevTotalSpend = remember(prevMonthExpenses, currency) {
+        com.example.engine.SpendLedger.summarizeNetSpend(prevMonthExpenses.filter { it.hasDisplayAmount(currency) })
     }
 
-    val prevTotalSpend = remember(prevMonthExpenses, last12Months, prevMonthKey, isBlacklistedMerchant, currency) {
-        if (prevMonthExpenses.isNotEmpty()) {
-            com.example.engine.SpendLedger.summarizeNetSpend(prevMonthExpenses.filter { it.hasDisplayAmount(currency) }) {
-                isBlacklistedMerchant?.invoke(it) == true
-            }
-        } else {
-            last12Months.firstOrNull { it.monthKey == prevMonthKey }?.totalSpent ?: 0.0
-        }
-    }
-
-    val momDeltaSpend = selectedTotalSpend - prevTotalSpend
-    val momDeltaPercent = if (prevTotalSpend > 0) {
-        ((selectedTotalSpend - prevTotalSpend) / prevTotalSpend) * 100.0
+    val momDeltaSpend = currencyPrecisionChange(selectedTotalSpend, prevTotalSpend)
+    val momDeltaPercent = if (trackingNotice == null && prevTotalSpend > 0) {
+        (momDeltaSpend / prevTotalSpend) * 100.0
     } else null
 
     val crossLinkMap = remember(allExpenses, selectedMonthExpenses) {
@@ -255,23 +244,23 @@ fun CalendarAnalyticsTab(
         com.example.util.InstrumentResolver.buildCrossLinkMap(sourceList)
     }
 
-    val displayedExpenses = remember(selectedMonthExpenses, analyticsFilter, selectedAccount, instrumentRules, crossLinkMap, isBlacklistedMerchant) {
-        selectedMonthExpenses.filter { item ->
+    val walletMatches = remember(transactionRows, selectedMonthExpenses, isBlacklistedMerchant, crossLinkMap, instrumentRules) {
+        (transactionRows ?: selectedMonthExpenses).filter {
+            isBlacklistedMerchant?.invoke(it.merchantOrRecipient) != true
+        }.groupingBy { com.example.util.InstrumentResolver.walletKey(it, crossLinkMap, instrumentRules) }.eachCountTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER))
+    }
+
+    val walletPending = remember(selectedMonthExpenses, currency, isBlacklistedMerchant, crossLinkMap, instrumentRules) {
+        selectedMonthExpenses.filter {
+            !it.hasDisplayAmount(currency) && !it.isExcluded && it.refundPurchaseId == null &&
+                !it.isSelfTransfer && isBlacklistedMerchant?.invoke(it.merchantOrRecipient) != true
+        }.groupingBy { com.example.util.InstrumentResolver.walletKey(it, crossLinkMap, instrumentRules) }.eachCountTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER))
+    }
+
+    val displayedExpenses = remember(transactionRows, selectedMonthExpenses, analyticsFilter, selectedAccount, instrumentRules, crossLinkMap, isBlacklistedMerchant) {
+        (transactionRows ?: selectedMonthExpenses).filter { item ->
             if (isBlacklistedMerchant?.invoke(item.merchantOrRecipient) == true) return@filter false
-            val matchesFilter = when (analyticsFilter) {
-                ExpenseFilter.ALL -> true
-                ExpenseFilter.SPENDS -> item.type == ExpenseType.MERCHANT &&
-                        !item.category.equals("Self", ignoreCase = true) &&
-                        !item.category.equals("Credit Card Bill", ignoreCase = true)
-                ExpenseFilter.TRANSFERS -> item.type == ExpenseType.P2P &&
-                        !item.category.equals("Self", ignoreCase = true) &&
-                        !item.category.equals("Credit Card Bill", ignoreCase = true)
-                ExpenseFilter.CREDIT_CARDS -> item.type == ExpenseType.CREDIT_CARD ||
-                        item.category.equals("Credit Card Bill", ignoreCase = true)
-                ExpenseFilter.SELF -> item.type == ExpenseType.SELF ||
-                        item.category.equals("Self", ignoreCase = true)
-            }
-            if (!matchesFilter) return@filter false
+            if (!analyticsFilter.matches(item)) return@filter false
             if (selectedAccount == null) return@filter true
             com.example.util.InstrumentResolver.matchesInstrument(
                 item,
@@ -286,9 +275,9 @@ fun CalendarAnalyticsTab(
         onDisplayedExpensesChanged(displayedExpenses.mapTo(mutableSetOf()) { it.id })
     }
 
-    val flatDisplayedEntries = remember(displayedExpenses, isBlacklistedMerchant) {
+    val flatDisplayedEntries = remember(displayedExpenses, selectedMonthExpenses, isBlacklistedMerchant, currency, dayMillis) {
         flattenLedgerGroups(
-            groupExpensesByDate(displayedExpenses) { merchant ->
+            groupExpensesByDate(displayedExpenses, currency) { merchant ->
                 isBlacklistedMerchant?.invoke(merchant) ?: false
             }
         )
@@ -302,12 +291,14 @@ fun CalendarAnalyticsTab(
         contentPadding = PaddingValues(bottom = 96.dp)
     ) {
         // 1. Top Card: 12-Month Diverging Cash-Flow Ledger
+        if (futureMonth) item(key = "future_month_notice") {
+            Text("Spending and savings tracking starts in ${ExpenseEntity.formatMonthDisplay(selectedMonthKey)}.",
+                color = SavioSlateDark, modifier = Modifier.padding(18.dp))
+        }
         item(key = "analytics_12m_ledger", contentType = "analytics_card") {
             var yearMenuExpanded by remember { mutableStateOf(false) }
-            val activeMonthCountByYear = remember(allExpenses) {
-                allExpenses
-                    .groupBy { it.monthKey.split("-").firstOrNull()?.toIntOrNull() }
-                    .mapValues { (_, list) -> list.map { it.monthKey }.distinct().size }
+            val activeMonthsByYear = remember(visibleByMonth) {
+                visibleByMonth.keys.groupBy { it.substringBefore("-").toIntOrNull() }
             }
 
             Card(
@@ -327,18 +318,14 @@ fun CalendarAnalyticsTab(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "12-Month Spend",
+                                text = if (hasSalary) "Monthly savings and deficits" else "Monthly net spend",
+                                modifier = Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.titleMedium.copy(
+                                    textDirection = TextDirection.Ltr,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp
                                 ),
                                 color = SavioSlateDark
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (hasSalary) "Monthly saved vs overspent" else "Monthly net spend",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                color = SavioSlateMuted
                             )
                         }
 
@@ -383,7 +370,7 @@ fun CalendarAnalyticsTab(
                             ) {
                                 availableYears.sortedDescending().forEach { yr ->
                                     val isSel = yr == selectedYear
-                                    val monthCount = activeMonthCountByYear[yr] ?: 0
+                                    val monthCount = activeMonthsByYear[yr].orEmpty().size
                                     DropdownMenuItem(
                                         text = {
                                             Row(
@@ -401,7 +388,7 @@ fun CalendarAnalyticsTab(
                                                 )
                                                 Spacer(modifier = Modifier.width(14.dp))
                                                 Text(
-                                                    text = if (monthCount > 0) "$monthCount mo" else "No data",
+                                                    text = if (monthCount > 0) androidx.compose.ui.res.pluralStringResource(com.example.R.plurals.month_count, monthCount, monthCount) else "No data",
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                                     color = SavioSlateMuted
                                                 )
@@ -422,15 +409,11 @@ fun CalendarAnalyticsTab(
                                             selectedYear = yr
                                             val monthPart = selectedMonthKey.split("-").getOrNull(1)?.toIntOrNull() ?: 1
                                             val candidateKey = String.format(Locale.US, "%04d-%02d", yr, monthPart)
-                                            val yearMonthsWithData = allExpenses
-                                                .filter { it.monthKey.startsWith("$yr-") }
-                                                .map { it.monthKey }
-                                                .distinct()
-                                                .sorted()
+                                            val yearMonthsWithData = activeMonthsByYear[yr].orEmpty()
                                             val keyToSelect = if (yearMonthsWithData.contains(candidateKey)) {
                                                 candidateKey
                                             } else {
-                                                yearMonthsWithData.lastOrNull() ?: candidateKey
+                                                yearMonthsWithData.maxOrNull() ?: candidateKey
                                             }
                                             onSelectMonth(keyToSelect)
                                         },
@@ -490,17 +473,19 @@ fun CalendarAnalyticsTab(
                         onBarSelect = { onSelectMonth(it) },
                         onDeleteMonth = onDeleteMonth,
                         currency = currency,
-                        spendOnly = !hasSalary
+                        spendOnly = !hasSalary,
+                        currentYearSelected = selectedYear == currentYear,
+                        hasUpcomingEntries = trackingNotice != null || futureMonth,
+                        canScanInbox = canScanInbox,
+                        conversionByMonth = conversionByMonth
                     )
                 }
             }
         }
 
         // 2. Selected Month Savings & Spend Summary Card
-        item(key = "analytics_month_summary", contentType = "analytics_card") {
-            val salaryPercent = if (monthlySalary > 0) {
-                ((selectedTotalSpend / monthlySalary) * 100).toInt()
-            } else 0
+        if (!futureMonth && !missingHistory) item(key = "analytics_month_summary", contentType = "analytics_card") {
+            val salaryPercent = com.example.util.Formatters.usageLabel(selectedTotalSpend, monthlySalary)
 
             Card(
                 shape = RoundedCornerShape(24.dp),
@@ -516,7 +501,14 @@ fun CalendarAnalyticsTab(
                         !it.hasDisplayAmount(currency) && isBlacklistedMerchant?.invoke(it.merchantOrRecipient) != true
                     }
                     if (pendingCount > 0) {
-                        Text("Subtotal · $pendingCount pending conversion", style = MaterialTheme.typography.bodySmall)
+                        Text(androidx.compose.ui.res.pluralStringResource(com.example.R.plurals.pending_subtotal, pendingCount, pendingCount), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (currentCoverage == ConversionCoverage.PARTIAL || (!comparisonUnavailable && comparisonProvisional)) {
+                        Text("Figures are provisional", style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+                    }
+                    if (emptyCurrent) {
+                        Text(trackingNotice ?: "No spending recorded yet. Comparisons use recorded transactions only.",
+                            style = MaterialTheme.typography.bodySmall, color = SavioSlateMuted)
                     }
                     // Header: Month eyebrow + Month-over-Month delta (no redundant SAVED IN chip)
                     Row(
@@ -530,29 +522,17 @@ fun CalendarAnalyticsTab(
                                 letterSpacing = 1.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = SavioSlateMuted
+                            color = SavioSlateMuted,
+                            modifier = Modifier.weight(1f)
                         )
 
-                        if (momDeltaPercent != null) {
-                            val isLess = momDeltaSpend < 0
-                            val deltaFormatted = "$currency${numberFormatter.format(kotlin.math.abs(momDeltaSpend))}"
-                            val pctText = String.format(Locale.US, "%.1f", kotlin.math.abs(momDeltaPercent))
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isLess) SavioSavingsGreenBg else SavioSpendRoseBg
-                            ) {
-                                Text(
-                                    text = if (isLess) "▼ $pctText% vs $prevMonthShortLabel (-$deltaFormatted)"
-                                           else "▲ $pctText% vs $prevMonthShortLabel (+$deltaFormatted)",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = if (isLess) SavioSavingsGreen else SavioSpendRose,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
+                        if (comparisonUnavailable && prevMonthExpenses.isNotEmpty()) {
+                            Text("Comparison unavailable", style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+                        } else if (momDeltaPercent != null) {
+                            MonthComparison(
+                                momDeltaSpend, momDeltaPercent, prevMonthShortLabel, currency,
+                                modifier = Modifier.weight(1.65f, fill = false)
+                            )
                         }
                     }
 
@@ -565,27 +545,29 @@ fun CalendarAnalyticsTab(
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            if (hasSalary) {
+                            if (trackingNotice != null && hasSalary) {
+                                Text("Savings pending", color = SavioSlateMuted, style = MaterialTheme.typography.bodySmall)
+                            } else if (hasSalary) {
                                 Text(
-                                    text = if (selectedSavings >= 0) "Net Saved" else "Overspent",
+                                    text = if (emptyCurrent) "Salary remaining" else if (currentCoverage == ConversionCoverage.UNAVAILABLE || selectedSavings >= 0) "Net Saved" else "Overspent",
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                     color = SavioSlateMuted
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = if (selectedSavings >= 0) {
-                                        "+$currency${numberFormatter.format(selectedSavings)}"
-                                    } else {
-                                        "-$currency${numberFormatter.format(-selectedSavings)}"
-                                    },
+                                if (currentCoverage == ConversionCoverage.UNAVAILABLE) {
+                                    Text("Unavailable", style = MaterialTheme.typography.bodySmall, color = SavioSlateMuted)
+                                } else AdaptiveAmount(
+                                    label = if (emptyCurrent) "Salary remaining" else if (selectedSavings >= 0) "Net saved" else "Overspent",
+                                    amount = selectedSavings,
+                                    currency = currency,
                                     style = MaterialTheme.typography.headlineMedium.copy(
                                         fontSize = 26.sp,
-                                        textDirection = TextDirection.Ltr,
                                         fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.5).sp,
-                                        fontFeatureSettings = "tnum"
+                                        letterSpacing = (-0.5).sp
                                     ),
-                                    color = if (selectedSavings >= 0) SavioSavingsGreen else SavioSpendRed
+                                    ink = if (selectedSavings >= 0) SavioSavingsGreen else SavioSpendRed,
+                                    chipBackground = GlassBackgroundMesh,
+                                    showPositiveSign = true
                                 )
                             } else if (onSetSalary != null) {
                                 TextButton(onClick = onSetSalary) {
@@ -596,22 +578,29 @@ fun CalendarAnalyticsTab(
 
                         Spacer(modifier = Modifier.width(12.dp))
 
-                        Column(horizontalAlignment = Alignment.End) {
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                            val spendLabel = when (currentCoverage) {
+                                ConversionCoverage.COMPLETE -> "Total spent"
+                                ConversionCoverage.PARTIAL -> "Converted spend"
+                                ConversionCoverage.UNAVAILABLE -> "Spend unavailable"
+                            }
                             Text(
-                                text = "Total Spent",
+                                text = spendLabel,
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                 color = SavioSlateMuted
                             )
                             Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = "$currency${numberFormatter.format(selectedTotalSpend)}",
+                            if (currentCoverage != ConversionCoverage.UNAVAILABLE) AdaptiveAmount(
+                                label = spendLabel,
+                                amount = selectedTotalSpend,
+                                currency = currency,
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-0.3).sp,
-                                    fontFeatureSettings = "tnum"
+                                    letterSpacing = (-0.3).sp
                                 ),
-                                color = SavioSpendRose
+                                ink = SavioSpendRose,
+                                chipBackground = GlassBackgroundMesh
                             )
                         }
                     }
@@ -626,22 +615,29 @@ fun CalendarAnalyticsTab(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                val salaryStyle = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.5.sp, fontFeatureSettings = "tnum"
+                                )
+                                Text("Monthly salary ", style = salaryStyle, color = SavioSlateMuted)
+                                AdaptiveAmount(
+                                    label = "Monthly salary", amount = monthlySalary, currency = currency,
+                                    style = salaryStyle, ink = SavioSlateMuted,
+                                    chipBackground = com.example.ui.theme.SavioEmeraldContainer
+                                )
+                            }
                             Text(
-                                text = "Monthly salary $currency${numberFormatter.format(monthlySalary)}",
+                                text = when {
+                                    currentCoverage == ConversionCoverage.UNAVAILABLE -> "Share spent unavailable"
+                                    else -> "$salaryPercent of salary spent"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.5.sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = SavioSlateMuted
-                            )
-                            Text(
-                                text = "$salaryPercent% of salary spent",
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                    textDirection = TextDirection.Ltr,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = if (selectedTotalSpend > monthlySalary) SavioSpendRed else com.example.ui.theme.SavioAccentText
+                                color = if (selectedSavings < 0.0) SavioSpendRed else com.example.ui.theme.SavioAccentText
                             )
                         }
                     }
@@ -650,8 +646,8 @@ fun CalendarAnalyticsTab(
         }
 
         // 3 & 4. Daily Burn-Down Curve + Category-Wise Spends (2-column Row on >=768dp tablets, stacked on phones)
-        item(key = "analytics_burndown_and_category", contentType = "analytics_card") {
-            val isTabletWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 768
+        if (!futureMonth && !missingHistory) item(key = "analytics_burndown_and_category", contentType = "analytics_card") {
+            val isTabletWidth = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 768.dp.roundToPx() }
             var sortBySpike by remember { mutableStateOf(false) }
             val hasPrevMonthData = prevMonthExpenses.isNotEmpty()
 
@@ -719,11 +715,13 @@ fun CalendarAnalyticsTab(
 
                     CategoryWiseBarGraph(
                         monthKey = selectedMonthKey,
-                        expenses = selectedMonthExpenses.filter { it.hasDisplayAmount(currency) },
+                        expenses = selectedMonthExpenses,
                         currency = currency,
                         prevMonthExpenses = prevMonthExpenses,
                         prevMonthShortLabel = prevMonthShortLabel,
                         sortBySpike = sortBySpike,
+                        currentCoverage = currentCoverage,
+                        previousCoverage = previousCoverage,
                         isBlacklistedMerchant = isBlacklistedMerchant
                     )
                 }
@@ -741,7 +739,9 @@ fun CalendarAnalyticsTab(
                     DailyBurnDownChart(
                         burnDownData = burnDownData,
                         currency = currency,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        revealMonth = selectedMonthKey,
+                        conversionCoverage = currentCoverage
                     )
                     categoryCard(Modifier.weight(1f))
                 }
@@ -755,7 +755,9 @@ fun CalendarAnalyticsTab(
                     if (burnDownData != null) {
                         DailyBurnDownChart(
                             burnDownData = burnDownData,
-                            currency = currency
+                            currency = currency,
+                            revealMonth = selectedMonthKey,
+                            conversionCoverage = currentCoverage
                         )
                     }
                     categoryCard(Modifier.fillMaxWidth())
@@ -764,15 +766,29 @@ fun CalendarAnalyticsTab(
         }
 
         // 5. Multi-Account & Instrument Liquidity Intelligence
-        if (instruments.isNotEmpty()) {
+        if (instruments.isNotEmpty() || walletPending.isNotEmpty() || selectedAccount != null) {
             item(key = "analytics_instruments", contentType = "analytics_card") {
                 InstrumentLiquidityCard(
+                    pendingByInstrument = walletPending,
+                    matchesByInstrument = walletMatches,
+                    gross = remember(selectedMonthExpenses, isBlacklistedMerchant, currency) {
+                        com.example.engine.SpendLedger.grossSpend(
+                            selectedMonthExpenses.filterNot { isBlacklistedMerchant?.invoke(it.merchantOrRecipient) == true },
+                            currency
+                        )
+                    },
+                    matchingCount = displayedExpenses.size,
+                    includedCount = if (selectedAccount != null) {
+                        remember(displayedExpenses, selectedMonthExpenses, currency) {
+                            com.example.engine.SpendLedger.matchingSpendCount(displayedExpenses, selectedMonthExpenses, currency)
+                        }
+                    } else null,
+                    filterMonth = ExpenseEntity.formatMonthDisplay(selectedMonthKey),
                     instruments = instruments,
                     selectedAccount = selectedAccount,
                     onSelectAccount = onSelectAccount,
                     currency = currency,
                     onEditInstrument = onEditInstrument,
-                    registeredInstrumentNames = registeredInstrumentNames,
                     modifier = Modifier.padding(top = 16.dp)
                 )
             }
@@ -805,49 +821,9 @@ fun CalendarAnalyticsTab(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Filters below header: All, Spends, Transfers, Credit Cards, Self
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ExpenseFilter.entries.forEach { filter ->
-                        val isSelected = analyticsFilter == filter
-                        val filterColor = when (filter) {
-                            ExpenseFilter.ALL -> SavioEmerald
-                            ExpenseFilter.SPENDS -> SavioSpendRose
-                            ExpenseFilter.TRANSFERS -> SavioTransferIndigo
-                            ExpenseFilter.CREDIT_CARDS -> com.example.ui.theme.SavioCreditViolet
-                            ExpenseFilter.SELF -> com.example.ui.theme.SavioAccentText
-                        }
-
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { analyticsFilter = filter },
-                            label = {
-                                Text(
-                                    text = filter.label,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                                )
-                            },
-                            shape = com.example.ui.theme.SavioPillShape,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = GlassCardBg,
-                                labelColor = SavioSlateBody,
-                                selectedContainerColor = if (filter == ExpenseFilter.ALL) SavioEmerald else filterColor.copy(alpha = 0.12f),
-                                selectedLabelColor = if (filter == ExpenseFilter.ALL) com.example.ui.theme.SavioOnAccent else filterColor
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = GlassCardBorder,
-                                selectedBorderColor = if (filter == ExpenseFilter.ALL) SavioEmerald else filterColor.copy(alpha = 0.35f)
-                            ),
-                            modifier = Modifier.testTag("analytics_filter_${filter.name}")
-                        )
-                    }
-                }
+                TransactionTypeFilters(
+                    analyticsFilter, { analyticsFilter = it }, tagPrefix = "analytics_", rowSpacing = 6.dp
+                )
             }
         }
 
@@ -871,7 +847,13 @@ fun CalendarAnalyticsTab(
                         val isFiltered = analyticsFilter != ExpenseFilter.ALL || selectedAccount != null
                         val month = ExpenseEntity.formatMonthDisplay(selectedMonthKey)
                         Text(
-                            text = if (isFiltered) "No matching transactions in $month"
+                            text = if (isFiltered) {
+                                val filters = listOfNotNull(
+                                    analyticsFilter.takeUnless { it == ExpenseFilter.ALL }?.label,
+                                    selectedAccount?.let { key -> instruments.firstOrNull { it.selectionKey.equals(key, ignoreCase = true) }?.accountInfo ?: "Selected instrument" }
+                                ).joinToString(" · ")
+                                "No matches for $filters in $month"
+                            }
                             else "No transactions in $month",
                             style = MaterialTheme.typography.bodyMedium,
                             color = SavioSlateMuted,
@@ -886,60 +868,81 @@ fun CalendarAnalyticsTab(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.height(48.dp)
                             ) {
-                                Text("Reset Filters", fontWeight = FontWeight.Bold, color = com.example.ui.theme.SavioAccentText)
+                                Text("Reset filters", fontWeight = FontWeight.Bold, color = com.example.ui.theme.SavioAccentText)
                             }
                         } else if (onAddTransaction != null) {
                             androidx.compose.material3.Button(onClick = onAddTransaction) {
-                                Text("Add Transaction")
+                                Text(if (selectedMonthKey == currentKey) "Add transaction"
+                                    else "Add to ${ExpenseEntity.formatMonthDisplay(currentKey)}")
                             }
                         }
                     }
                 }
             }
         } else {
-            items(
-                items = flatDisplayedEntries,
-                key = { "analytics_${it.stableKey}" },
-                contentType = { if (it is LedgerFlatEntry.Header) "date_header" else "expense_row" }
-            ) { entry ->
-                when (entry) {
-                    is LedgerFlatEntry.Header -> {
-                        LedgerDateHeader(
-                            label = entry.label,
-                            netSpend = entry.netSpend,
-                            currency = currency
-                        )
-                    }
-                    is LedgerFlatEntry.RowItem -> {
-                        val expense = entry.expense
-                        val isUnregisteredInstrument = remember(expense.id, expense.accountInfo, instrumentRules) {
-                            com.example.util.InstrumentResolver.isUnidentified(expense, instrumentRules)
-                        }
-                        val isRowBlacklisted = remember(expense.merchantOrRecipient, isBlacklistedMerchant) {
-                            isBlacklistedMerchant?.invoke(expense.merchantOrRecipient) ?: false
-                        }
-                        SelectableLedgerRow(selectionMode, selectionIds, expense.id) { selecting, selected ->
-                            LedgerGroupedRow(
-                                isFirstInGroup = entry.isFirstInGroup,
-                                isLastInGroup = entry.isLastInGroup,
-                                isSelected = selected
-                            ) {
-                                TransactionItemCard(
-                                    expense = expense,
-                                    currency = currency,
-                                    isBlacklisted = isRowBlacklisted,
-                                    isSelectionMode = selecting,
-                                    isSelected = selected,
-                                    onToggleSelect = { onToggleSelection(expense.id) },
-                                    onEnterSelectionMode = if (selectionMode == null) null else { { onEnterSelection(expense.id) } },
-                                    isInstrumentUnregistered = isUnregisteredInstrument,
-                                    actions = cardActions,
-                                    inGroupedSheet = true
-                                )
-                            }
-                        }
-                    }
-                }
+            ledgerEntries(
+                flatDisplayedEntries, currency, instrumentRules, isBlacklistedMerchant,
+                selectionMode, selectionIds, onToggleSelection, onEnterSelection, cardActions,
+                keyPrefix = "analytics_"
+            )
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun MonthComparison(
+    momDeltaSpend: Double,
+    momDeltaPercent: Double,
+    prevMonthShortLabel: String,
+    currency: String,
+    modifier: Modifier = Modifier
+) {
+    val isLess = momDeltaSpend < 0
+    val isSame = momDeltaSpend == 0.0
+    val pctText = com.example.util.Formatters.changeMagnitude(momDeltaPercent)
+    val ink = when {
+        isSame -> SavioSlateMuted
+        isLess -> SavioSavingsGreen
+        else -> SavioSpendRose
+    }
+    val background = when {
+        isSame -> GlassBackgroundMesh
+        isLess -> SavioSavingsGreenBg
+        else -> SavioSpendRoseBg
+    }
+    val comparisonStyle = MaterialTheme.typography.labelSmall.copy(
+        fontSize = 10.5.sp,
+        textDirection = TextDirection.Ltr,
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum"
+    )
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = background,
+        modifier = modifier
+    ) {
+        FlowRow(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isSame) "Same as $prevMonthShortLabel"
+                    else "${if (isLess) "▼" else "▲"} $pctText% vs $prevMonthShortLabel",
+                style = comparisonStyle,
+                color = ink
+            )
+            if (!isSame) {
+                AdaptiveAmount(
+                    label = "Change from $prevMonthShortLabel",
+                    amount = momDeltaSpend,
+                    currency = currency,
+                    style = comparisonStyle,
+                    ink = ink,
+                    chipBackground = background,
+                    showPositiveSign = true
+                )
             }
         }
     }

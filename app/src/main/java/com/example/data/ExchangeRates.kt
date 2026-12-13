@@ -31,6 +31,7 @@ internal class ExchangeRates(private val context: Context) {
             val target = preferences.currency
             val quote = code(target)
             val attempts = mutableMapOf<String, Double?>()
+            val convertedPending = mutableListOf<ExpenseEntity>()
             var transientFailures = 0
             for (expense in dao.getExpensesNeedingConversion(target)) {
                 if (preferences.currency != target) break
@@ -67,12 +68,15 @@ internal class ExchangeRates(private val context: Context) {
                                 checkNotNull(updated.sourceAmount), checkNotNull(updated.sourceCurrency),
                                 checkNotNull(updated.sourceRefundedAmount)
                             ) > 0 && latest.isConversionPending && updated.hasDisplayAmount(target)) {
-                            com.example.service.ExpenseProcessingHelper.checkCategoryLimitAlert(context, updated)
+                            convertedPending += updated
                         }
                     } catch (_: android.database.sqlite.SQLiteConstraintException) {
                         // Skip colliding pending row rather than aborting remaining conversions
                     }
                 }
+            }
+            if (convertedPending.isNotEmpty() && preferences.currency == target) {
+                com.example.service.ExpenseProcessingHelper.checkCategoryLimitAlerts(context, convertedPending)
             }
         }
     }
