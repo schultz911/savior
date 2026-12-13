@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -362,8 +363,19 @@ class NotificationRoutingTest {
 
     private fun awaitText(text: String) = await("visible text '$text'") { hasText(text) }
 
-    private fun hasText(text: String): Boolean = walkWindow(automation.rootInActiveWindow) { node ->
-        node.isVisibleToUser && (node.text?.contains(text) == true || node.contentDescription?.contains(text) == true)
+    private fun hasText(text: String): Boolean {
+        // API 24 can lose the accessibility root while a dialog or keyboard closes.
+        val root = automation.rootInActiveWindow
+        if (root == null) {
+            val matches = compose.onAllNodes(
+                androidx.compose.ui.test.hasText(text, substring = true) or
+                    androidx.compose.ui.test.hasContentDescription(text, substring = true)
+            )
+            return matches.fetchSemanticsNodes().indices.any { matches[it].isDisplayed() }
+        }
+        return walkWindow(root) { node ->
+            node.isVisibleToUser && (node.text?.contains(text) == true || node.contentDescription?.contains(text) == true)
+        }
     }
 
     private fun scrollLedger() = walkWindow(automation.rootInActiveWindow) { node ->

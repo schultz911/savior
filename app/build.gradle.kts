@@ -5,6 +5,10 @@ plugins {
   alias(libs.plugins.roborazzi)
 }
 
+// Resolve AGP's default ProGuard file under the same directory as extractProguardFiles.
+val optimizedSmoke = providers.gradleProperty("optimizedSmoke").orNull == "true"
+if (optimizedSmoke) layout.buildDirectory.set(layout.projectDirectory.dir("build/optimizedSmoke"))
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -69,11 +73,10 @@ android {
     }
   }
   // Run the optimized test only with a disposable debug signature.
-  if (providers.gradleProperty("optimizedSmoke").orNull == "true") {
+  if (optimizedSmoke) {
     require(System.getenv("KEYSTORE_PATH").isNullOrBlank()) { "Use a test key for the smoke test." }
     testBuildType = "release"
     sourceSets.getByName("release").kotlin.directories.add("src/optimizedSmoke/java")
-    layout.buildDirectory.set(layout.projectDirectory.dir("build/optimizedSmoke"))
     buildTypes.getByName("release").apply {
       signingConfig = signingConfigs.getByName("debug")
       applicationIdSuffix = ".smoke"
