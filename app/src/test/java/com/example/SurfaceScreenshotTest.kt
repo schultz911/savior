@@ -10,6 +10,7 @@ import com.example.data.ExpenseEntity
 import com.example.engine.SpendLedger.ConversionCoverage
 import com.example.ui.components.*
 import com.example.ui.theme.MyApplicationTheme
+import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.util.Calendar
 import org.junit.Rule
@@ -39,7 +40,13 @@ class SurfaceScreenshotTest {
         compose.setContent { MyApplicationTheme(darkTheme = dark) { content() } }
         compose.waitForIdle()
         val node = if (tag == null) compose.onRoot() else compose.onNodeWithTag(tag)
-        node.captureRoboImage("src/test/screenshots/${name}_${if (dark) "dark" else "light"}.png")
+        // Match the greeting snapshot's tolerance for native rendering across CI and macOS.
+        node.captureRoboImage(
+            filePath = "src/test/screenshots/${name}_${if (dark) "dark" else "light"}.png",
+            roborazziOptions = RoborazziOptions(
+                compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.02f)
+            )
+        )
     }
 
     private fun ledger(dark: Boolean) = capture("ledger", dark) {

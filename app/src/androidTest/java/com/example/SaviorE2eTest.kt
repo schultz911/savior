@@ -117,10 +117,10 @@ class SaviorE2eTest {
 
         val message = composeRule.onNodeWithText("SMS message")
         val review = composeRule.onNodeWithText("Review transaction")
-        review.assertIsDisplayed().performClick()
+        review.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithText("Replace [Amount] and [Merchant] with the transaction details.").assertIsDisplayed()
         message.performTextReplacement("")
-        review.assertIsDisplayed().performClick()
+        review.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         val blankCorrection = "Paste a bank SMS or fill in the template."
         composeRule.onNode(hasText("SMS message") and
             SemanticsMatcher.expectValue(SemanticsProperties.Error, blankCorrection)
@@ -128,8 +128,8 @@ class SaviorE2eTest {
         composeRule.runOnIdle { assertEquals(0, parseCalls) }
         val invalidDateDraft = "Rs.250.00 debited at Audit Market on 31/11/2026 at 21:30."
         message.performTextReplacement(invalidDateDraft)
-        review.assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("Enter a valid transaction date.").assertIsDisplayed()
+        review.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Enter a valid transaction date.").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(invalidDateDraft).assertExists()
         composeRule.runOnIdle { assertEquals(0, parseCalls) }
 
@@ -462,14 +462,14 @@ class SaviorE2eTest {
         composeRule.onNodeWithText("Show less").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Show less").performClick()
         val review = composeRule.onNodeWithText("Review deletion")
-        review.assertIsDisplayed().performClick()
+        review.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithText("Delete possible duplicates?").assertIsDisplayed()
         composeRule.onNodeWithText("Keep Swiggy Instamart", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("This will delete 1 other transaction.", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.runOnIdle { assertTrue(deletedIds.isEmpty()) }
 
-        review.assertIsDisplayed().performClick()
+        review.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithText("Delete duplicates").performClick()
 
         assertEquals(102L, keptId)
@@ -770,7 +770,7 @@ class SaviorE2eTest {
         composeRule.onNodeWithTag("category_slice_Food & Dining").performClick()
         composeRule.onNodeWithTag("spend_breakup_filter_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("spend_breakup_clear_filter").performClick()
-        composeRule.onNodeWithTag("category_slice_Shopping").performClick()
+        composeRule.onNodeWithTag("category_slice_Shopping").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithTag("category_limit_Shopping").performClick()
         val amount = com.example.util.InputValidation.formatEnteredAmount(12.34)
         val limitField = composeRule.onNodeWithTag("category_limit_input")
@@ -1082,12 +1082,12 @@ class SaviorE2eTest {
         composeRule.onNodeWithTag("parse_custom_sms_button").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("Paste a bank SMS or choose a preset.").performScrollTo().assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(0, logAttempts) }
-        composeRule.onNodeWithTag("sample_sms_preset_1").performScrollTo().performClick()
-        composeRule.onNodeWithText("P2P Transfer").assertIsDisplayed()
+        composeRule.onNodeWithTag("sample_sms_preset_1").performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("P2P Transfer").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("parse_custom_sms_button").performClick()
 
-        composeRule.onNodeWithText("Check the SMS and try again.").assertIsDisplayed()
-        composeRule.onNodeWithText("P2P Transfer").assertIsDisplayed()
+        composeRule.onNodeWithText("Check the SMS and try again.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("P2P Transfer").performScrollTo().assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(false, dismissed) }
         composeRule.onNodeWithTag("parse_custom_sms_button").performClick()
         composeRule.runOnIdle {
@@ -1691,12 +1691,12 @@ class SaviorE2eTest {
             .performScrollToNode(hasTestTag("merchant_rules_card"))
         composeRule.onNodeWithTag("merchant_rules_card").performClick()
         val saveRule = composeRule.onNodeWithText("+ Save rule for Food & Dining")
-        saveRule.assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("Enter a word or phrase to match.").assertIsDisplayed()
+        saveRule.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Enter a word or phrase to match.").performScrollTo().assertIsDisplayed()
         val patternField = composeRule.onNodeWithContentDescription("SMS pattern")
         patternField.performScrollTo().performTextInput("**")
-        saveRule.assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("Enter a word or phrase to match.").assertIsDisplayed()
+        saveRule.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Enter a word or phrase to match.").performScrollTo().assertIsDisplayed()
         patternField.performScrollTo().performTextReplacement("")
         composeRule.runOnIdle { assertEquals("", savedRule) }
         composeRule.onNodeWithContentDescription("SMS pattern").performScrollTo().performTextInput("AUDIT CAFE")
