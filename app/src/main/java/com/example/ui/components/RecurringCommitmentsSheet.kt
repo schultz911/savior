@@ -9,7 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
@@ -104,10 +104,10 @@ fun RecurringCommitmentsSheet(
     val isCurrentMonth = selectedMonthKey == currentMonthKey
     val monthName = ExpenseEntity.formatMonthDisplay(selectedMonthKey)
     val isEarlierMonth = selectedMonthKey < currentMonthKey
-    val stopTrackingLabel = if (isEarlierMonth) "Remove tracking through $monthName" else "Stop tracking"
+    val stopTrackingLabel = if (isEarlierMonth) "Remove tracking" else "Stop tracking"
     billToStop?.let { bill ->
         SavioDeleteConfirmation(
-            title = if (isEarlierMonth) "$stopTrackingLabel?" else "Stop tracking this bill?",
+            title = if (isEarlierMonth) "Remove tracking through $monthName?" else "Stop tracking this bill?",
             message = if (isEarlierMonth) {
                 "Remove tracking for ${bill.displayName} through $monthName? Its transactions stay in your Ledger. " +
                     "To stop ongoing tracking, open ${ExpenseEntity.formatMonthDisplay(currentMonthKey)} in Ledger."
@@ -349,12 +349,11 @@ fun RecurringCommitmentsSheet(
                     val dueDateStr = com.example.util.Formatters.formatDate(dueCal.timeInMillis, "MMMd")
                     val diff = dueCal.get(Calendar.DAY_OF_MONTH) - now.get(Calendar.DAY_OF_MONTH)
                     val dueBadgeText = when {
+                        isEarlierMonth || (isCurrentMonth && diff < 0) -> "Unconfirmed · $dueDateStr"
                         !isCurrentMonth -> "Due $dueDateStr"
-                        diff == 0 -> "Due Today ($dueDateStr)"
-                        diff == 1 -> "Due Tomorrow ($dueDateStr)"
-                        diff in 2..5 -> androidx.compose.ui.res.pluralStringResource(R.plurals.due_in_days, diff, diff, dueDateStr)
-                        diff > 5 -> "Expected $dueDateStr"
-                        else -> "Due $dueDateStr (Awaiting confirmation)"
+                        diff == 0 -> "Due today"
+                        diff == 1 -> "Due tomorrow"
+                        else -> "Due $dueDateStr"
                     }
                     val dueBadgeColor = when {
                         !isCurrentMonth || diff <= 0 -> SavioSpendRose
@@ -393,7 +392,7 @@ fun RecurringCommitmentsSheet(
                 }
 
                 items(paidBills, key = { it.id.ifEmpty { "${it.merchant}_${it.expenseId}_${it.expectedAmount}" } }) { bill ->
-                    val paidDateStr = if (bill.lastPaidTimestamp > 0) "Paid on ${com.example.util.Formatters.formatDate(bill.lastPaidTimestamp, "MMMd")}" else "Paid in $monthName"
+                    val paidDateStr = if (bill.lastPaidTimestamp > 0) "Paid ${com.example.util.Formatters.formatDate(bill.lastPaidTimestamp, "MMMd")}" else "Paid"
 
                     RecurringBillItemCard(
                         bill = bill,
@@ -657,69 +656,76 @@ private fun RecurringBillItemCard(
             )
         }
     }
+    val hasActions = (!isPaid && onReconcileClick != null) || onRemoveRecurringBill != null
+    // The 48 dp button target already leaves space below its label.
+    val contentPadding = if (hasActions) {
+        PaddingValues(start = 12.dp, top = 14.dp, end = 12.dp, bottom = 2.dp)
+    } else {
+        PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = GlassCardBg,
         border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(14.dp)) {
-            val compact = maxWidth < 420.dp
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(Modifier.fillMaxWidth().padding(contentPadding)) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isPaid) SavioSavingsGreenBg else badgeBg,
+                    modifier = Modifier.size(36.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isPaid) SavioSavingsGreenBg else badgeBg,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isPaid) Icons.Default.Check else CategoryIcons.forCategory(bill.category),
-                                contentDescription = null,
-                                tint = if (isPaid) SavioSavingsGreen else badgeColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = bill.displayName,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = SavioSlateDark
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isPaid) Icons.Default.Check else CategoryIcons.forCategory(bill.category),
+                            contentDescription = null,
+                            tint = if (isPaid) SavioSavingsGreen else badgeColor,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Text(
-                            text = bill.category,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SavioSlateMuted
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(0.75f, fill = false)) {
-                        AdaptiveAmount(
-                            label = "${bill.displayName} amount",
-                            amount = bill.expectedAmount,
-                            currency = currency,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                            ink = if (isPaid) SavioSavingsGreen else SavioSlateDark,
-                            chipBackground = GlassCardBg
-                        )
-                        if (!compact) statusBadge()
                     }
                 }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = bill.displayName,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = SavioSlateDark
+                    )
+                    Text(
+                        text = bill.category,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SavioSlateMuted
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(0.75f)) {
+                    AdaptiveAmount(
+                        label = "${bill.displayName} amount",
+                        amount = bill.expectedAmount,
+                        currency = currency,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                        ink = if (isPaid) SavioSavingsGreen else SavioSlateDark,
+                        chipBackground = GlassCardBg
+                    )
+                    statusBadge()
+                }
+            }
+            if (hasActions) {
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     itemVerticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (compact) statusBadge()
+                    val actionPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     if (!isPaid && onReconcileClick != null) {
-                        TextButton(onClick = onReconcileClick) {
+                        TextButton(onClick = onReconcileClick, contentPadding = actionPadding) {
                             Text("Reconcile", color = SavioAccentText)
                         }
                     }
                     if (onRemoveRecurringBill != null) {
-                        TextButton(onClick = { onRemoveRecurringBill(bill) }) {
+                        TextButton(onClick = { onRemoveRecurringBill(bill) }, contentPadding = actionPadding) {
                             Text(stopTrackingLabel, color = SavioSpendRose)
                         }
                     }

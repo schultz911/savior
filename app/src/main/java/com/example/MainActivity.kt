@@ -1166,10 +1166,11 @@ fun SpendTrackerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(top = innerPadding.calculateTopPadding() + 8.dp)
+                        .padding(horizontal = 16.dp)
                 ) {
                     CalendarAnalyticsTab(
+                        bottomContentPadding = innerPadding.calculateBottomPadding() + 16.dp,
                         dayMillis = today - 1L,
                         trackingNotice = trackingNotice,
                         canScanInbox = hasSmsPermissions,
@@ -1258,7 +1259,6 @@ fun SpendTrackerScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 14.dp)
                                 .background(com.example.ui.theme.SavioForestBg)
                         ) {
                             Column(
@@ -1327,7 +1327,7 @@ fun SpendTrackerScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(22.dp)
+                                    .height(12.dp)
                                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                                     .background(GlassBackground)
                             )

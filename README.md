@@ -31,7 +31,7 @@ Categorization runs in three tiers: optional OpenRouter classification with your
 <!-- AUTO-GENERATED: working-tree -->
 ### Current checkout
 
-This checkout declares version 3.1.7 (code 49) and uses [Room schema 15](app/schemas/com.example.data.AppDatabase/15.json). Check the tag and signer before installing a published APK.
+This checkout declares version 3.2.0 (code 50) and uses [Room schema 15](app/schemas/com.example.data.AppDatabase/15.json). Check the tag and signer before installing a published APK.
 
 - Ledger and Analytics show future transactions but wait until their recorded time to count them. Converted spend is provisional when some values are pending. Spending is unavailable when all eligible values are pending.
 - The Live bar shows monthly spending. Safe daily spend reserves unpaid bills. Reconcile can link a payment from another account to one bill. Category alerts distinguish nearing, reaching and exceeding a limit. A conflicting category action opens rule review before replacement.
@@ -98,7 +98,7 @@ All notifications use an icon-free Ledger Ticker layout: no right-side large ico
 - Light (Banknote Forest Split) and Dark (Deep Forest-Charcoal) themes selectable under Settings > Appearance (`System`, `Light`, `Dark`), with WCAG 2.2 AA contrast and reduced-motion fallbacks.
 - Adaptive layouts across phones and tablets: floating bottom bar on phones, `NavigationRail` and width-capped content on `>=600dp` screens, and side-by-side burndown and category charts on `>=768dp` tablets.
 - Nine Settings action sheets covering security, AI classifier, income and category limits, recurring rules, exports, and an in-app Help & FAQ guide.
-- Drag a bottom sheet down about one-third of the screen to close it. Drag a shorter sheet nearly its full height. **Assign Category** and **Edit Merchant Name** use the same compact category pills.
+- Drag a bottom sheet down about one-fifth of the screen to close it. Drag a shorter sheet nearly its full height. **Assign Category** and **Edit Merchant Name** use the same compact category pills.
 
 ### Privacy, security, and exports
 
@@ -226,7 +226,7 @@ savior/
 │   │   ├── androidTestRelease/            # Optimized launch and Vault test
 │   │   └── optimizedSmoke/                # Test-only Vault probe and R8 rules
 │   ├── gradle.lockfile                    # Locked release runtime dependencies
-│   └── build.gradle.kts                   # App module build config (v3.1.7 / versionCode 49)
+│   └── build.gradle.kts                   # App module build config (v3.2.0 / versionCode 50)
 ├── docs/
 │   ├── CODEMAPS/                          # Token-lean architecture, UI, data, dependency maps
 │   ├── adr/                               # Architecture Decision Records (0001-0003)

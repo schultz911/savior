@@ -328,11 +328,12 @@ internal fun ManualAddExpenseDialog(
                                     blankMerchantError = false
                                 },
                                 fieldTestTag = "manual_merchant_input",
+                                bottomPadding = 6.dp,
                                 errorMessage = merchantError
                             )
                             Text(
                                 "${cleanMerchant.length}/80",
-                                modifier = Modifier.align(Alignment.End).padding(end = 16.dp),
+                                modifier = Modifier.align(Alignment.End).padding(end = 14.dp, bottom = 6.dp),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 color = SavioSlateMuted
                             )

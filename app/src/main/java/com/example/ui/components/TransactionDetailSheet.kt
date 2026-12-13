@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.error
@@ -387,7 +388,8 @@ internal fun TransactionDetailBottomSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -449,7 +451,8 @@ internal fun TransactionDetailBottomSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -470,12 +473,13 @@ internal fun TransactionDetailBottomSheet(
                                     color = GlassBackground,
                                     border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(7.dp))
                                         .clickable {
                                             editedMerchantName = expense.merchantOrRecipient
                                             showEditMerchantDialog = true
                                         }
-                                        .testTag("detail_rename_merchant").minimumInteractiveComponentSize()
+                                        .testTag("detail_rename_merchant")
                                 ) {
                                     Text(
                                         text = "Rename",
@@ -493,13 +497,14 @@ internal fun TransactionDetailBottomSheet(
                                         color = GlassBackground,
                                         border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
                                         modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .clip(RoundedCornerShape(7.dp))
                                             .clickable {
                                                 val targetName = originalParsedMerchant!!
                                                 editedMerchantName = targetName
                                                 onEditMerchant(expense.id, targetName)
                                             }
-                                            .testTag("detail_undo_merchant").minimumInteractiveComponentSize()
+                                            .testTag("detail_undo_merchant")
                                     ) {
                                         Text(
                                             text = "Undo",
@@ -854,7 +859,7 @@ private fun TransactionSource(expense: ExpenseEntity) {
         border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorderSubtle),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -906,8 +911,6 @@ private fun TransactionSource(expense: ExpenseEntity) {
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(7.dp))
 
             Text(
                 text = expense.rawBody,

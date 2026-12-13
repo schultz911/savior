@@ -1,7 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -20,6 +18,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -106,23 +108,16 @@ fun InstrumentLiquidityCard(
             .testTag("instrument_liquidity_card")
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
-            // Header (icon-free, crisp hierarchy + "+ Add" button)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Payment Instruments",
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        ),
-                        color = SavioSlateDark
+                    AnalyticsHeading(
+                        title = "Payment Instruments",
+                        hint = if (onEditInstrument != null) "Hold to edit rules" else null
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = when {
                             instruments.isNotEmpty() -> "Tap to filter"
@@ -238,11 +233,6 @@ fun InstrumentLiquidityCard(
             if (instruments.isEmpty()) return@Column
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Horizontal Tactile Wallet Deck
-            val choicesScroll = rememberScrollState()
-            if (choicesScroll.canScrollForward) {
-                Text("Swipe to see more", style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
-            }
             val badgeHeight = with(LocalDensity.current) {
                 MaterialTheme.typography.labelSmall.lineHeight.toDp() + 4.dp
             }
@@ -250,13 +240,7 @@ fun InstrumentLiquidityCard(
             val amountHeight = with(LocalDensity.current) {
                 maxOf(48.dp, MaterialTheme.typography.titleLarge.lineHeight.toDp())
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(choicesScroll)
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            InstrumentStrip {
                 instruments.forEach { item ->
                     val isSelected = item.selectionKey.equals(selectedAccount, ignoreCase = true)
                     val isDarkCard = item.instrumentType == InstrumentType.CARD
@@ -381,15 +365,6 @@ fun InstrumentLiquidityCard(
                                 Text("${item.transactionCount} converted · $pending pending",
                                     style = MaterialTheme.typography.labelSmall, color = secondaryInk)
                             }
-                            if (editInstrument != null) {
-                                Text(
-                                    "Hold to edit rules",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = secondaryInk,
-                                    modifier = Modifier.padding(bottom = 6.dp)
-                                )
-                            }
-
                             // Keep the transaction counts on the same baseline even without edit controls.
                             Spacer(Modifier.weight(1f))
                             Row(
@@ -445,6 +420,31 @@ fun InstrumentLiquidityCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InstrumentStrip(content: @Composable RowScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(scroll).height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            content = content
+        )
+        // Draw hints in the card's side padding without covering the swipe targets.
+        if (scroll.canScrollBackward || scroll.canScrollForward) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null,
+                tint = if (scroll.canScrollBackward) SavioSlateMuted else GlassCardBorder,
+                modifier = Modifier.align(Alignment.CenterStart).offset(x = (-18).dp).size(18.dp)
+            )
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                tint = if (scroll.canScrollForward) SavioSlateMuted else GlassCardBorder,
+                modifier = Modifier.align(Alignment.CenterEnd).offset(x = 18.dp).size(18.dp)
+            )
         }
     }
 }

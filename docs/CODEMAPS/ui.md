@@ -18,9 +18,9 @@ The manifest keeps `MainActivity` alive across orientation and size changes. `Ma
 - **Dashboard** uses `ExpenditureHeroCard.kt`, `MonthSelector.kt`, `SearchFilterBar.kt` and `PermissionsBanner.kt`. In `TransactionItemCard.kt`, `TransactionHeader` measures the amount and refund note before placing them. The Excluded badge takes precedence over Blacklisted.
 - **Analytics**: `CalendarAnalyticsTab.kt` (month-over-month ledger), `AnalyticsBarGraphs.kt` (category comparisons, compact figures and annual bars for monthly net spend or savings and deficits), `SpendBreakupPieChartCard.kt`, `DailyBurnDownChart.kt`, `InstrumentLiquidityCard.kt`.
 - **Settings**: `SettingsScreen.kt` (Status Cockpit + Grouped Ledger Index). `SettingsActionSheets.kt` hosts targets, limits, rules, blacklist, AI, alerts and backups. `MainActivity.kt` handles currency changes and export. `RestoreCoordinator.kt` owns the restore picker.
-- **Sheets** share `TransactionCardActions`, `TransactionDetailSheet.kt` and `RefundSettlementDialog.kt`. `SelectorPills.kt` shares `CategoryPills` and the 4 dp selector gap across filters and editors. `SavioPicker.kt` enables search above five instruments. `SavioDeleteConfirmation.kt` handles single, bulk and month deletion.
+- **Sheets** share `TransactionCardActions`, `TransactionDetailSheet.kt` and `RefundSettlementDialog.kt`. `SelectorPills.kt` shares `CategoryPills` and the 8 dp selector gap across filters and editors. `SavioPicker.kt` enables search above five instruments. `SavioDeleteConfirmation.kt` handles single, bulk and month deletion.
 - **Bills**: `RecurringCommitmentsSheet.kt` lists tracked payments and estimates for the selected month. Reconcile previews a payment before linking it.
-- **Gestures**: `SavioModalBottomSheet.kt` uses distance-based dismissal at one-third of screen height, capped at 90% of sheet height. `PermissionsBanner.kt` requests Reset & Rescan confirmation as soon as the hold completes.
+- **Gestures**: `SavioModalBottomSheet.kt` uses distance-based dismissal at one-fifth of screen height, capped at 90% of sheet height. `PermissionsBanner.kt` requests Reset & Rescan confirmation as soon as the hold completes.
 
 ## Theme Tokens (`app/src/main/java/com/example/ui/theme/`)
 

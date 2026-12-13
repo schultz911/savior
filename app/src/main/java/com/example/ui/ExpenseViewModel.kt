@@ -41,7 +41,7 @@ import com.example.ui.models.InstrumentSpendSummary
 
 enum class ExpenseFilter(val label: String) {
     ALL("All"),
-    SPENDS("Merchant transactions"),
+    SPENDS("Merchants"),
     TRANSFERS("Transfers"),
     CREDIT_CARDS("Card bills"),
     SELF("Self");

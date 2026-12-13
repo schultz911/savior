@@ -183,6 +183,9 @@ fun TwelveMonthStackedBarGraph(
             }
 
             val plotHeightDp = 156.dp
+            val monthLabelHeight = with(LocalDensity.current) {
+                maxOf(24.dp, MaterialTheme.typography.labelSmall.lineHeight.toDp() + 9.dp)
+            }
             val zeroOffsetDp = plotHeightDp * zeroRatio
             val posZoneDp = zeroOffsetDp
             val negZoneDp = plotHeightDp - zeroOffsetDp
@@ -257,7 +260,7 @@ fun TwelveMonthStackedBarGraph(
                         BoxWithConstraints(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(plotHeightDp + 24.dp)
+                                .height(plotHeightDp + monthLabelHeight)
                         ) {
                             // Subtle top & bottom boundary guides
                             HorizontalDivider(
@@ -417,13 +420,6 @@ fun TwelveMonthStackedBarGraph(
                     if (needsScroll) {
                         Text(
                             "Swipe to see more months",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SavioSlateMuted
-                        )
-                    }
-                    if (onDeleteMonth != null) {
-                        Text(
-                            "Hold a month to delete",
                             style = MaterialTheme.typography.labelSmall,
                             color = SavioSlateMuted
                         )

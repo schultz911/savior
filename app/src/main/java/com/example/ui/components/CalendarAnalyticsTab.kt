@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ExpenseEntity
@@ -108,7 +109,8 @@ fun CalendarAnalyticsTab(
     transactionRows: List<ExpenseEntity>? = null,
     trackingNotice: String? = null,
     canScanInbox: Boolean = false,
-    dayMillis: Long = System.currentTimeMillis()
+    dayMillis: Long = System.currentTimeMillis(),
+    bottomContentPadding: Dp = 96.dp
 ) {
     var analyticsFilter by remember { mutableStateOf(ExpenseFilter.ALL) }
 
@@ -288,7 +290,7 @@ fun CalendarAnalyticsTab(
             .fillMaxWidth()
             .testTag("analytics_tab"),
         verticalArrangement = Arrangement.Top,
-        contentPadding = PaddingValues(bottom = 96.dp)
+        contentPadding = PaddingValues(bottom = bottomContentPadding)
     ) {
         // 1. Top Card: 12-Month Diverging Cash-Flow Ledger
         if (futureMonth) item(key = "future_month_notice") {
@@ -316,21 +318,12 @@ fun CalendarAnalyticsTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (hasSalary) "Monthly savings and deficits" else "Monthly net spend",
-                                modifier = Modifier.semantics { heading() },
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    textDirection = TextDirection.Ltr,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp
-                                ),
-                                color = SavioSlateDark
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
+                        AnalyticsHeading(
+                            title = if (hasSalary) "Monthly savings and deficits" else "Monthly net spend",
+                            hint = if (onDeleteMonth != null) "Hold a month to delete" else null,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(6.dp))
                         Box {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),

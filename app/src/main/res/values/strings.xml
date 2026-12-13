@@ -160,10 +160,6 @@
         <item quantity="one">%d bill pending conversion</item>
         <item quantity="other">%d bills pending conversion</item>
     </plurals>
-    <plurals name="due_in_days">
-        <item quantity="one">Due in %1$d day (%2$s)</item>
-        <item quantity="other">Due in %1$d days (%2$s)</item>
-    </plurals>
     <plurals name="pace_days_left">
         <item quantity="one">Safe daily spend %1$s · %2$d day left</item>
         <item quantity="other">Safe daily spend %1$s · %2$d days left</item>

@@ -54,7 +54,7 @@ internal fun SavioModalBottomSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val screenHeight = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
-    val dismissDistance = rememberUpdatedState(screenHeight / 3f)
+    val dismissDistance = rememberUpdatedState(screenHeight / 5f)
     val sheetHeight = remember { mutableIntStateOf(0) }
     val positionalThreshold = remember {
         {

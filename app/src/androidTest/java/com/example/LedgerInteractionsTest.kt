@@ -170,11 +170,11 @@ class LedgerInteractionsTest {
         val sheet = composeRule.onNodeWithTag("swipe_sheet")
         sheet.assertIsDisplayed()
         sheet.performTouchInput {
-            swipe(Offset(centerX, height * 0.05f), Offset(centerX, height * 0.27f), durationMillis = 70)
+            swipe(Offset(centerX, height * 0.05f), Offset(centerX, height * 0.23f), durationMillis = 70)
         }
         sheet.assertIsDisplayed()
         sheet.performTouchInput {
-            swipe(Offset(centerX, height * 0.05f), Offset(centerX, height * 0.57f), durationMillis = 600)
+            swipe(Offset(centerX, height * 0.05f), Offset(centerX, height * 0.41f), durationMillis = 600)
         }
         sheet.assertDoesNotExist()
     }
@@ -194,7 +194,7 @@ class LedgerInteractionsTest {
         val first = composeRule.onNodeWithTag("choose_cat_Family").assertIsSelected().fetchSemanticsNode().boundsInRoot
         val next = composeRule.onNodeWithTag("choose_cat_Groceries").fetchSemanticsNode().boundsInRoot
         val wrapped = composeRule.onNodeWithTag("choose_cat_Entertainment").fetchSemanticsNode().boundsInRoot
-        val gap = with(composeRule.density) { 4.dp.toPx() }
+        val gap = with(composeRule.density) { 8.dp.toPx() }
         assertEquals(gap, next.left - first.right, 1f)
         assertEquals(gap, wrapped.top - first.bottom, 1f)
         composeRule.onNodeWithTag("choose_cat_Groceries").performClick().assertIsSelected()

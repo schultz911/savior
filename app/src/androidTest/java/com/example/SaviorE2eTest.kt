@@ -580,6 +580,7 @@ class SaviorE2eTest {
                         expectedAmount = 800.25, isPaidThisMonth = true, expenseId = 2L)),
                     currency = "₹",
                     selectedMonthKey = "2026-02",
+                    dayMillis = java.util.Calendar.getInstance().apply { set(2026, java.util.Calendar.MARCH, 1) }.timeInMillis,
                     currentMonthExpenses = listOf(unmatchedTx),
                     onReconcileBill = { b, tx, saveRule, _ ->
                         reconciledMerchant = b.merchant
@@ -597,7 +598,7 @@ class SaviorE2eTest {
         composeRule.onNodeWithText("February 2026").assertIsDisplayed()
         val februaryEnd = java.util.Calendar.getInstance().apply { set(2026, 1, 28) }
         val dueDate = com.example.util.Formatters.formatDate(februaryEnd.timeInMillis, "MMMd")
-        composeRule.onNodeWithText("Due $dueDate").assertExists()
+        composeRule.onNodeWithText("Unconfirmed · $dueDate").assertExists()
         composeRule.onNodeWithText("Reconcile").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithTag("reconcile_bill_sheet").fetchSemanticsNodes().isNotEmpty()
@@ -639,11 +640,16 @@ class SaviorE2eTest {
                     bills = if (tracked.value) listOf(bill) else emptyList(),
                     currency = "₹",
                     onRemoveRecurringBill = { tracked.value = false },
+                    onReconcileBill = { _, _, _, _ -> },
                     onDismiss = {}
                 )
             }
         }
-        composeRule.onNodeWithText("Stop tracking").performScrollTo().performClick()
+        val stop = composeRule.onNodeWithText("Stop tracking").performScrollTo()
+        val reconcile = composeRule.onNodeWithText("Reconcile")
+        assertEquals(stop.fetchSemanticsNode().boundsInRoot.center.y,
+            reconcile.fetchSemanticsNode().boundsInRoot.center.y, 1f)
+        stop.performClick()
         composeRule.onNodeWithText("Stop tracking this bill?").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.runOnIdle { assertTrue(tracked.value) }
@@ -785,7 +791,7 @@ class SaviorE2eTest {
         val shopping = composeRule.onNodeWithTag("category_slice_Shopping").fetchSemanticsNode()
         val dining = composeRule.onNodeWithTag("category_slice_Food & Dining")
         val pitch = dining.fetchSemanticsNode().positionInRoot.y - shopping.positionInRoot.y
-        with(composeRule.density) { assertTrue(pitch.toDp() in 48.dp..58.dp) }
+        with(composeRule.density) { assertTrue(pitch.toDp() in 60.dp..68.dp) }
         dining.performClick()
         composeRule.onNodeWithTag("spend_breakup_filter_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("spend_breakup_clear_filter").performClick()
@@ -829,10 +835,25 @@ class SaviorE2eTest {
 
         composeRule.onNodeWithText("1/2 surplus months").assertIsDisplayed()
         composeRule.onNodeWithText("YTD net +₹13,600.00").assertIsDisplayed()
-        composeRule.onNodeWithText("Hold a month to delete").assertIsDisplayed()
+        composeRule.onNodeWithText("Hold a month to delete").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("October 2026, overspent ₹6,400.00").performClick()
 
         assertEquals("2026-10", pickedMonth)
+    }
+
+    @Test
+    fun monthDeletionHintOpensFromAnalyticsHeading() {
+        composeRule.setContent {
+            MyApplicationTheme {
+                CalendarAnalyticsTab(
+                    currency = "₹", monthlySalary = 50000.0, selectedMonthKey = "2026-11",
+                    currentMonthExpenses = emptyList(), onSelectMonth = {}, onDeleteMonth = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Hold a month to delete").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("About Monthly savings and deficits").performClick()
+        composeRule.onNodeWithText("Hold a month to delete").assertIsDisplayed()
     }
 
     @Test
@@ -1075,9 +1096,12 @@ class SaviorE2eTest {
         bills.performClick()
         assertEquals("Credit Card Bills", selectedAccount)
         composeRule.onNodeWithText("Tap to filter", useUnmergedTree = true).assertExists()
-        assertEquals(2, composeRule.onAllNodes(hasText("Hold to edit rules"), useUnmergedTree = true).fetchSemanticsNodes().size)
+        composeRule.onNodeWithText("Swipe to see more").assertDoesNotExist()
+        composeRule.onNodeWithText("Hold to edit rules").assertDoesNotExist()
         cash.performClick()
         composeRule.runOnIdle { assertEquals("Cash", selectedAccount) }
+        composeRule.onNodeWithContentDescription("About Payment Instruments").performClick()
+        composeRule.onNodeWithText("Hold to edit rules").assertIsDisplayed()
     }
 
     @Test

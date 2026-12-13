@@ -9,6 +9,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,21 +43,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.SavioScreenTab
-import com.example.ui.theme.GlassBackground
 import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
 import com.example.ui.theme.SavioEmeraldContainer
@@ -70,7 +69,6 @@ fun SavioFloatingBottomBar(
     modifier: Modifier = Modifier,
     addLabel: String = "Add transaction"
 ) {
-    val context = LocalContext.current
     val density = LocalDensity.current
     val isReducedMotion = com.example.ui.theme.rememberIsReducedMotion()
 
@@ -104,13 +102,6 @@ fun SavioFloatingBottomBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.45f to GlassBackground.copy(alpha = 0.94f),
-                    1f to GlassBackground
-                )
-            )
             .testTag("savio_floating_bottom_bar")
     ) {
         Row(
@@ -141,6 +132,14 @@ fun SavioFloatingBottomBar(
                 ) {
                     val slotGap = 4.dp
                     val slotWidth = (maxWidth - slotGap) / 2f
+                    val labelStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    val measurer = rememberTextMeasurer()
+                    val labelWidth = maxOf(
+                        measurer.measure("Ledger", labelStyle).size.width,
+                        measurer.measure("Analytics", labelStyle).size.width
+                    )
+                    // Leave room for the icon, gap and side padding on both tabs.
+                    val showLabels = with(density) { labelWidth.toDp() + 36.dp <= slotWidth }
                     val travelPx = with(density) { (slotWidth + slotGap).toPx() }
                     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
 
@@ -166,7 +165,8 @@ fun SavioFloatingBottomBar(
                         FloatingNavTabItem(
                             icon = Icons.Default.Dashboard,
                             label = "Ledger",
-                            contentDescription = "Ledger",
+                            showLabel = showLabels,
+                            labelStyle = labelStyle,
                             isSelected = currentTab == SavioScreenTab.DASHBOARD,
                             onClick = { onSelectTab(SavioScreenTab.DASHBOARD) },
                             modifier = Modifier
@@ -177,7 +177,8 @@ fun SavioFloatingBottomBar(
                         FloatingNavTabItem(
                             icon = Icons.Default.Insights,
                             label = "Analytics",
-                            contentDescription = "Analytics",
+                            showLabel = showLabels,
+                            labelStyle = labelStyle,
                             isSelected = currentTab == SavioScreenTab.ANALYTICS,
                             onClick = { onSelectTab(SavioScreenTab.ANALYTICS) },
                             modifier = Modifier
@@ -189,19 +190,21 @@ fun SavioFloatingBottomBar(
             }
             // Detached Deep Banknote Forest Satellite Add FAB
             AddActionMenu(onAddTransaction, onParseSms, addLabel) { openMenu ->
+                val interaction = remember { MutableInteractionSource() }
+                val hovered by interaction.collectIsHoveredAsState()
+                val pressed by interaction.collectIsPressedAsState()
                 Surface(
+                    onClick = openMenu,
+                    interactionSource = interaction,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
-                    shadowElevation = 8.dp,
+                    shadowElevation = when {
+                        pressed -> 3.dp
+                        hovered -> 9.dp
+                        else -> 6.dp
+                    },
                     tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            role = Role.Button,
-                            onClick = openMenu
-                        )
-                        .testTag("open_manual_add_fab")
+                    modifier = Modifier.size(56.dp).testTag("open_manual_add_fab")
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -255,7 +258,8 @@ internal fun AddActionMenu(
 private fun FloatingNavTabItem(
     icon: ImageVector,
     label: String,
-    contentDescription: String,
+    showLabel: Boolean,
+    labelStyle: androidx.compose.ui.text.TextStyle,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -274,22 +278,19 @@ private fun FloatingNavTabItem(
                 role = Role.Tab,
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = contentDescription,
+            contentDescription = label,
             tint = contentColor,
             modifier = Modifier.size(18.dp)
         )
-        Text(
+        if (showLabel) Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            ),
+            style = labelStyle,
             color = contentColor,
             maxLines = 1
         )

@@ -310,12 +310,13 @@ internal fun ActionSheetInlineFieldRow(
     onValueChange: (String) -> Unit,
     fieldTestTag: String? = null,
     isMonospace: Boolean = false,
+    bottomPadding: androidx.compose.ui.unit.Dp = 12.dp,
     errorMessage: String? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottomPadding),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {

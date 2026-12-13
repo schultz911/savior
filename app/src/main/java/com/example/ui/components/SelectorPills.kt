@@ -24,7 +24,7 @@ import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioOnAccent
 import com.example.ui.theme.SavioSlateDark
 
-internal val SelectorGap = 4.dp
+internal val SelectorGap = 8.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

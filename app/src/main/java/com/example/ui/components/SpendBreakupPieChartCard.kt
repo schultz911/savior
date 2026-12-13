@@ -622,7 +622,7 @@ fun SpendBreakupPieChartCard(
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isSelected) SavioEmeraldContainer else Color.Transparent)
                             .clickable { selectCategory(slice.category) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
                             .testTag("category_slice_${slice.category}")
                     ) {
                         Row(
@@ -708,7 +708,7 @@ fun SpendBreakupPieChartCard(
                         }
 
                         // Indented progress bar + budget limit status / inline "Set limit" action
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         val barProgress = if (hasLimit) {
                             limitRatio.coerceIn(0f, 1f)
                         } else {

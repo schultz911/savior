@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import com.example.data.ExpenseEntity
+import com.example.engine.PredictedRecurringBill
 import com.example.engine.SpendLedger.ConversionCoverage
 import com.example.ui.components.*
 import com.example.ui.models.InstrumentSpendSummary
@@ -69,8 +70,9 @@ class SurfaceScreenshotTest {
     }
 
     private fun details(dark: Boolean) = capture("details", dark, "transaction_details_bottom_drawer") {
-        TransactionDetailBottomSheet(pending, "₹", true, "2 Sep 2025", false,
-            com.example.ui.theme.SavioAccentText, {}, {}, {}, onDelete = {})
+        TransactionDetailBottomSheet(pending.copy(sender = "BANK", rawBody = "USD 1252.70 spent at Central Market."),
+            "₹", true, "2 Sep 2025", false,
+            com.example.ui.theme.SavioAccentText, {}, {}, {}, onDelete = {}, onEditMerchant = { _, _ -> })
     }
 
     private fun refund(dark: Boolean) = capture("refund", dark, "refund_settlement_bottom_sheet") {
@@ -94,8 +96,27 @@ class SurfaceScreenshotTest {
         InstrumentLiquidityCard(
             listOf(
                 InstrumentSpendSummary("Travel rewards ••4823", InstrumentType.CARD, 650.0, 1, 100.0),
-                InstrumentSpendSummary("Credit Card Bills", InstrumentType.CARD, 7500.0, 2, 0.0)
+                InstrumentSpendSummary("Credit Card Bills", InstrumentType.CARD, 7500.0, 2, 0.0),
+                InstrumentSpendSummary("Cash", InstrumentType.OTHER, 0.0, 1, 0.0)
             ), null, {}, "₹", onEditInstrument = {}
+        )
+    }
+
+    @Test fun manualEntry() = capture("add", false, "manual_add_expense_bottom_sheet") {
+        ManualAddExpenseDialog("₹", { _, _, _, _, _ -> }, {})
+    }
+
+    @Test fun radar() = capture("radar", false, "recurring_commitments_sheet") {
+        val bill = PredictedRecurringBill(
+            merchant = "Broadband", expectedAmount = 899.0, currency = "₹",
+            category = "Bills & Utilities", typicalDayOfMonth = 1,
+            isPaidThisMonth = false, lastPaidTimestamp = 0L, expenseId = 1L
+        )
+        RecurringCommitmentsSheet(
+            bills = listOf(bill, bill.copy(merchant = "Music", typicalDayOfMonth = 3, expenseId = 2L),
+                bill.copy(merchant = "Gym", isPaidThisMonth = true, lastPaidTimestamp = purchaseTime, expenseId = 3L)),
+            currency = "₹", onDismiss = {}, selectedMonthKey = "2025-09", dayMillis = purchaseTime,
+            onRemoveRecurringBill = {}, onReconcileBill = { _, _, _, _ -> }
         )
     }
 

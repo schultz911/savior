@@ -211,8 +211,8 @@ Map: app/src/main/java/com/example/ui/theme/Theme.kt
 
 ## Sheet and hold gestures
 
-- Use `SavioModalBottomSheet` for bottom sheets. Keep system insets inside the painted sheet so its background reaches the bottom edge. Dismiss after a downward drag of roughly one-third of the screen, capped at 90% of the sheet height for shorter sheets. Swipe speed alone never dismisses a sheet.
-- Use `CategoryPills` for category selection in **Assign Category**, **Edit Merchant Name**, manual entries and merchant rules. Use `SelectorGap` for 4 dp between visible selector chips in both directions.
+- Use `SavioModalBottomSheet` for bottom sheets. Keep system insets inside the painted sheet so its background reaches the bottom edge. Dismiss after a downward drag of roughly one-fifth of the screen, capped at 90% of the sheet height for shorter sheets. Swipe speed alone never dismisses a sheet.
+- Use `CategoryPills` for category selection in **Assign Category**, **Edit Merchant Name**, manual entries and merchant rules. Use `SelectorGap` for 8 dp between visible selector chips in both directions.
 - Open the **Reset & Rescan** confirmation when the **Scan Inbox** hold completes. The rebuild starts after confirmation.
 Map: AUDIT.md
 Full: .impeccable/design-full.md (read a section when you need its detail)
