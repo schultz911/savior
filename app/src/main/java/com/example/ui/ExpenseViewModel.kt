@@ -339,62 +339,16 @@ class ExpenseViewModel(
         onlyRecurring: Boolean,
         normalizedBlacklist: Set<String> = emptySet(),
         displayCurrency: String = expenses.firstOrNull()?.currency.orEmpty()
-    ): List<ExpenseEntity> {
-        if (expenses.isEmpty()) return emptyList()
-        val hasQuery = query.isNotBlank()
-        val queryHasDigit = hasQuery && query.any { it.isDigit() }
-        val grouping = java.text.DecimalFormatSymbols.getInstance().groupingSeparator.toString()
-        val amountQuery = if (queryHasDigit) query.trim().replace(grouping, "").replace(" ", "") else ""
-        if (filter == ExpenseFilter.ALL &&
-            !hasQuery &&
-            categoryFilter == null &&
-            amountRange == AmountRange.ALL &&
-            !onlyRecurring &&
-            normalizedBlacklist.isEmpty()
-        ) {
-            return expenses
-        }
-        val now = System.currentTimeMillis()
-        val categoryRows = categoryFilter?.let { selected ->
-            SpendLedger.attributedCategories(
-                expenses.filter { it.timestamp <= now }, normalizedBlacklist,
-                expenses.filter { it.timestamp <= now && it.hasDisplayAmount(displayCurrency) }
-            )[selected.trim()].orEmpty().toHashSet()
-        }
-        return expenses.filter { item ->
-            if (SpendLedger.isBlacklisted(item.merchantOrRecipient, normalizedBlacklist)) return@filter false
-            if (!filter.matches(item)) return@filter false
-            if (onlyRecurring && !item.isRecurring) return@filter false
-            if (categoryFilter != null && !item.category.trim().equals(categoryFilter.trim(), ignoreCase = true) &&
-                categoryRows?.contains(item) != true
-            ) return@filter false
-            if (amountRange != AmountRange.ALL) {
-                if (!item.hasDisplayAmount(displayCurrency)) return@filter false
-                val amount = com.example.util.Formatters.currencyValue(item.amount).toDouble()
-                val range = when {
-                    amount < 500.0 -> AmountRange.UNDER_500
-                    amount > 2000.0 -> AmountRange.OVER_2000
-                    else -> AmountRange.MID_500_2000
-                }
-                if (amountRange != range) return@filter false
-            }
-            if (!hasQuery) return@filter true
-            item.merchantOrRecipient.contains(query, ignoreCase = true) ||
-                item.accountInfo.contains(query, ignoreCase = true) ||
-                item.category.contains(query, ignoreCase = true) ||
-                item.rawBody.contains(query, ignoreCase = true) ||
-                (queryHasDigit && run {
-                    val converted = item.hasDisplayAmount(displayCurrency)
-                    val amount = if (converted) item.amount else item.sourceAmount ?: item.amount
-                    val unit = if (converted) displayCurrency else item.sourceCurrency ?: item.currency
-                    val number = com.example.util.Formatters.formatNumber(amount).replace(grouping, "")
-                    val code = com.example.data.ExchangeRates.code(unit)
-                    number.contains(amountQuery) || "$unit$number".contains(amountQuery, true) ||
-                        "$code$number".contains(amountQuery, true)
-                }) ||
-                item.monthKey.contains(query, ignoreCase = true)
-        }
-    }
+    ): List<ExpenseEntity> = filterExpensesList(
+        expenses = expenses,
+        filter = filter,
+        query = query,
+        categoryFilter = categoryFilter,
+        amountRange = amountRange,
+        onlyRecurring = onlyRecurring,
+        normalizedBlacklist = normalizedBlacklist,
+        displayCurrency = displayCurrency
+    )
 
     val filteredExpenses: StateFlow<List<ExpenseEntity>> = _isGlobalSearch
         .flatMapLatest { isGlobal ->
@@ -1458,3 +1412,69 @@ class ExpenseViewModel(
 
 internal fun activeCurrencyLimits(limits: Map<String, Double>) =
     com.example.data.effectiveCategoryLimits(limits).filterKeys(ExpenseEntity.Companion::isSpendCategory).toSortedMap()
+
+internal fun filterExpensesList(
+    expenses: List<ExpenseEntity>,
+    filter: ExpenseFilter,
+    query: String,
+    categoryFilter: String?,
+    amountRange: AmountRange,
+    onlyRecurring: Boolean,
+    normalizedBlacklist: Set<String> = emptySet(),
+    displayCurrency: String = expenses.firstOrNull()?.currency.orEmpty()
+): List<ExpenseEntity> {
+    if (expenses.isEmpty()) return emptyList()
+    val hasQuery = query.isNotBlank()
+    val queryHasDigit = hasQuery && query.any { it.isDigit() }
+    val grouping = java.text.DecimalFormatSymbols.getInstance().groupingSeparator.toString()
+    val amountQuery = if (queryHasDigit) query.trim().replace(grouping, "").replace(" ", "") else ""
+    if (filter == ExpenseFilter.ALL &&
+        !hasQuery &&
+        categoryFilter == null &&
+        amountRange == AmountRange.ALL &&
+        !onlyRecurring &&
+        normalizedBlacklist.isEmpty()
+    ) {
+        return expenses
+    }
+    val now = System.currentTimeMillis()
+    val categoryRows = categoryFilter?.let { selected ->
+        SpendLedger.attributedCategories(
+            expenses.filter { it.timestamp <= now }, normalizedBlacklist,
+            expenses.filter { it.timestamp <= now && it.hasDisplayAmount(displayCurrency) }
+        )[selected.trim()].orEmpty().toHashSet()
+    }
+    return expenses.filter { item ->
+        if (SpendLedger.isBlacklisted(item.merchantOrRecipient, normalizedBlacklist)) return@filter false
+        if (!filter.matches(item)) return@filter false
+        if (onlyRecurring && !item.isRecurring) return@filter false
+        if (categoryFilter != null && !item.category.trim().equals(categoryFilter.trim(), ignoreCase = true) &&
+            categoryRows?.contains(item) != true
+        ) return@filter false
+        if (amountRange != AmountRange.ALL) {
+            if (!item.hasDisplayAmount(displayCurrency)) return@filter false
+            val amount = com.example.util.Formatters.currencyValue(item.amount).toDouble()
+            val range = when {
+                amount < 500.0 -> AmountRange.UNDER_500
+                amount > 2000.0 -> AmountRange.OVER_2000
+                else -> AmountRange.MID_500_2000
+            }
+            if (amountRange != range) return@filter false
+        }
+        if (!hasQuery) return@filter true
+        item.merchantOrRecipient.contains(query, ignoreCase = true) ||
+            item.accountInfo.contains(query, ignoreCase = true) ||
+            item.category.contains(query, ignoreCase = true) ||
+            item.rawBody.contains(query, ignoreCase = true) ||
+            (queryHasDigit && run {
+                val converted = item.hasDisplayAmount(displayCurrency)
+                val amount = if (converted) item.amount else item.sourceAmount ?: item.amount
+                val unit = if (converted) displayCurrency else item.sourceCurrency ?: item.currency
+                val number = com.example.util.Formatters.formatNumber(amount).replace(grouping, "")
+                val code = com.example.data.ExchangeRates.code(unit)
+                number.contains(amountQuery) || "$unit$number".contains(amountQuery, true) ||
+                    "$code$number".contains(amountQuery, true)
+            }) ||
+            item.monthKey.contains(query, ignoreCase = true)
+    }
+}

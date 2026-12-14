@@ -7,18 +7,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.ui.theme.GlassCardBorderSubtle
 import com.example.ui.theme.SavioAccentText
 import com.example.ui.theme.SavioCardShape
 import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioOnAccent
+import com.example.ui.theme.SavioPillShape
 import com.example.ui.theme.SavioSheetShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -341,42 +343,60 @@ fun RecurringCommitmentsSheet(
                     }
                 }
             } else {
-                items(upcomingBills, key = { it.id.ifEmpty { "${it.merchant}_${it.expenseId}_${it.expectedAmount}" } }) { bill ->
-                    val dueCal = (selectedMonth.clone() as Calendar).apply {
-                        val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
-                        set(Calendar.DAY_OF_MONTH, bill.typicalDayOfMonth.coerceIn(1, maxDay))
-                    }
-                    val dueDateStr = com.example.util.Formatters.formatDate(dueCal.timeInMillis, "MMMd")
-                    val diff = dueCal.get(Calendar.DAY_OF_MONTH) - now.get(Calendar.DAY_OF_MONTH)
-                    val dueBadgeText = when {
-                        isEarlierMonth || (isCurrentMonth && diff < 0) -> "Unconfirmed · $dueDateStr"
-                        !isCurrentMonth -> "Due $dueDateStr"
-                        diff == 0 -> "Due today"
-                        diff == 1 -> "Due tomorrow"
-                        else -> "Due $dueDateStr"
-                    }
-                    val dueBadgeColor = when {
-                        !isCurrentMonth || diff <= 0 -> SavioSpendRose
-                        diff in 1..3 -> com.example.ui.theme.SavioGoldNotes
-                        else -> SavioTransferIndigo
-                    }
-                    val dueBadgeBg = when {
-                        !isCurrentMonth || diff <= 0 -> SavioSpendRoseBg
-                        diff in 1..3 -> com.example.ui.theme.SavioGoldNotesBg
-                        else -> SavioTransferIndigoBg
-                    }
+                item(key = "unpaid_bills_group") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = GlassCardBg,
+                        border = BorderStroke(1.dp, GlassCardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            upcomingBills.forEachIndexed { index, bill ->
+                                val dueCal = (selectedMonth.clone() as Calendar).apply {
+                                    val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
+                                    set(Calendar.DAY_OF_MONTH, bill.typicalDayOfMonth.coerceIn(1, maxDay))
+                                }
+                                val dueDateStr = com.example.util.Formatters.formatDate(dueCal.timeInMillis, "MMMd")
+                                val diff = dueCal.get(Calendar.DAY_OF_MONTH) - now.get(Calendar.DAY_OF_MONTH)
+                                val dueBadgeText = when {
+                                    isEarlierMonth || (isCurrentMonth && diff < 0) -> "Unconfirmed · $dueDateStr"
+                                    !isCurrentMonth -> "Due $dueDateStr"
+                                    diff == 0 -> "Due today"
+                                    diff == 1 -> "Due tomorrow"
+                                    else -> "Due $dueDateStr"
+                                }
+                                val dueBadgeColor = when {
+                                    !isCurrentMonth || diff <= 0 -> SavioSpendRose
+                                    diff in 1..3 -> com.example.ui.theme.SavioGoldNotes
+                                    else -> SavioTransferIndigo
+                                }
+                                val dueBadgeBg = when {
+                                    !isCurrentMonth || diff <= 0 -> SavioSpendRoseBg
+                                    diff in 1..3 -> com.example.ui.theme.SavioGoldNotesBg
+                                    else -> SavioTransferIndigoBg
+                                }
 
-                    RecurringBillItemCard(
-                        bill = bill,
-                        currency = currency,
-                        statusText = dueBadgeText,
-                        badgeColor = dueBadgeColor,
-                        badgeBg = dueBadgeBg,
-                        isPaid = false,
-                        stopTrackingLabel = stopTrackingLabel,
-                        onRemoveRecurringBill = onRemoveRecurringBill?.let { { billToStop = it } },
-                        onReconcileClick = if (onReconcileBill != null) { { reconcilingBill = bill } } else null
-                    )
+                                RecurringBillRow(
+                                    bill = bill,
+                                    currency = currency,
+                                    statusText = dueBadgeText,
+                                    badgeColor = dueBadgeColor,
+                                    badgeBg = dueBadgeBg,
+                                    isPaid = false,
+                                    stopTrackingLabel = stopTrackingLabel,
+                                    onRemoveRecurringBill = onRemoveRecurringBill?.let { { billToStop = it } },
+                                    onReconcileClick = if (onReconcileBill != null) { { reconcilingBill = bill } } else null
+                                )
+                                if (index < upcomingBills.lastIndex) {
+                                    HorizontalDivider(
+                                        color = GlassCardBorderSubtle,
+                                        thickness = 1.dp,
+                                        modifier = Modifier.padding(horizontal = 14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -391,19 +411,37 @@ fun RecurringCommitmentsSheet(
                     )
                 }
 
-                items(paidBills, key = { it.id.ifEmpty { "${it.merchant}_${it.expenseId}_${it.expectedAmount}" } }) { bill ->
-                    val paidDateStr = if (bill.lastPaidTimestamp > 0) "Paid ${com.example.util.Formatters.formatDate(bill.lastPaidTimestamp, "MMMd")}" else "Paid"
+                item(key = "settled_bills_group") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = GlassCardBg,
+                        border = BorderStroke(1.dp, GlassCardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            paidBills.forEachIndexed { index, bill ->
+                                val paidDateStr = if (bill.lastPaidTimestamp > 0) "Paid ${com.example.util.Formatters.formatDate(bill.lastPaidTimestamp, "MMMd")}" else "Paid"
 
-                    RecurringBillItemCard(
-                        bill = bill,
-                        currency = currency,
-                        statusText = paidDateStr,
-                        badgeColor = SavioSavingsGreen,
-                        badgeBg = SavioSavingsGreenBg,
-                        isPaid = true,
-                        stopTrackingLabel = stopTrackingLabel,
-                        onRemoveRecurringBill = onRemoveRecurringBill?.let { { billToStop = it } }
-                    )
+                                RecurringBillRow(
+                                    bill = bill,
+                                    currency = currency,
+                                    statusText = paidDateStr,
+                                    badgeColor = SavioSavingsGreen,
+                                    badgeBg = SavioSavingsGreenBg,
+                                    isPaid = true,
+                                    stopTrackingLabel = stopTrackingLabel,
+                                    onRemoveRecurringBill = onRemoveRecurringBill?.let { { billToStop = it } }
+                                )
+                                if (index < paidBills.lastIndex) {
+                                    HorizontalDivider(
+                                        color = GlassCardBorderSubtle,
+                                        thickness = 1.dp,
+                                        modifier = Modifier.padding(horizontal = 14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -634,8 +672,7 @@ fun RecurringCommitmentsSheet(
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
-private fun RecurringBillItemCard(
+private fun RecurringBillRow(
     bill: PredictedRecurringBill,
     currency: String,
     statusText: String,
@@ -646,87 +683,130 @@ private fun RecurringBillItemCard(
     onRemoveRecurringBill: ((PredictedRecurringBill) -> Unit)? = null,
     onReconcileClick: (() -> Unit)? = null
 ) {
-    val statusBadge: @Composable () -> Unit = {
-        Surface(shape = RoundedCornerShape(6.dp), color = badgeBg) {
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                color = badgeColor,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-            )
-        }
-    }
     val hasActions = (!isPaid && onReconcileClick != null) || onRemoveRecurringBill != null
-    // The 48 dp button target already leaves space below its label.
-    val contentPadding = if (hasActions) {
-        PaddingValues(start = 12.dp, top = 14.dp, end = 12.dp, bottom = 2.dp)
-    } else {
-        PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-    }
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = GlassCardBg,
-        border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(Modifier.fillMaxWidth().padding(contentPadding)) {
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = if (isPaid) SavioSavingsGreenBg else badgeBg,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (isPaid) Icons.Default.Check else CategoryIcons.forCategory(bill.category),
+                    contentDescription = null,
+                    tint = if (isPaid) SavioSavingsGreen else badgeColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
             Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isPaid) SavioSavingsGreenBg else badgeBg,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isPaid) Icons.Default.Check else CategoryIcons.forCategory(bill.category),
-                            contentDescription = null,
-                            tint = if (isPaid) SavioSavingsGreen else badgeColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = bill.displayName,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = SavioSlateDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                AdaptiveAmount(
+                    label = "${bill.displayName} amount",
+                    amount = bill.expectedAmount,
+                    currency = currency,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    ink = if (isPaid) SavioSavingsGreen else SavioSlateDark,
+                    chipBackground = GlassCardBg
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = badgeColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (bill.category.isNotBlank()) {
                     Text(
-                        text = bill.displayName,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = SavioSlateDark
-                    )
-                    Text(
-                        text = bill.category,
+                        text = " · ${bill.category}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = SavioSlateMuted
+                        color = SavioSlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                }
-                Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(0.75f)) {
-                    AdaptiveAmount(
-                        label = "${bill.displayName} amount",
-                        amount = bill.expectedAmount,
-                        currency = currency,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                        ink = if (isPaid) SavioSavingsGreen else SavioSlateDark,
-                        chipBackground = GlassCardBg
-                    )
-                    statusBadge()
                 }
             }
+
             if (hasActions) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val actionPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     if (!isPaid && onReconcileClick != null) {
-                        TextButton(onClick = onReconcileClick, contentPadding = actionPadding) {
-                            Text("Reconcile", color = SavioAccentText)
+                        Surface(
+                            shape = SavioPillShape,
+                            color = SavioEmeraldContainer,
+                            border = BorderStroke(1.dp, SavioEmeraldBorder),
+                            modifier = Modifier
+                                .clip(SavioPillShape)
+                                .clickable(role = Role.Button, onClick = onReconcileClick)
+                        ) {
+                            Text(
+                                text = "Reconcile",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = SavioAccentText,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                            )
                         }
+                    } else if (isPaid) {
+                        Text(
+                            text = "Tracked monthly",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SavioSlateMuted
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
                     }
+
                     if (onRemoveRecurringBill != null) {
-                        TextButton(onClick = { onRemoveRecurringBill(bill) }, contentPadding = actionPadding) {
-                            Text(stopTrackingLabel, color = SavioSpendRose)
+                        Box(
+                            modifier = Modifier
+                                .clip(SavioPillShape)
+                                .clickable(role = Role.Button, onClick = { onRemoveRecurringBill(bill) })
+                                .padding(horizontal = 6.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = stopTrackingLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = SavioSlateMuted
+                            )
                         }
                     }
                 }

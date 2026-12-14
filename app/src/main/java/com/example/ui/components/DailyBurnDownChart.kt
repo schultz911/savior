@@ -21,11 +21,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -148,15 +155,62 @@ fun DailyBurnDownChart(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Spend Velocity",
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        ),
-                        color = SavioSlateDark
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Spend Velocity",
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            ),
+                            color = SavioSlateDark
+                        )
+                        if (conversionCoverage != ConversionCoverage.UNAVAILABLE) {
+                            var showLegend by remember { mutableStateOf(false) }
+                            val guideInk = SavioSlateMuted
+                            Box {
+                                IconButton(
+                                    onClick = { showLegend = true },
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("spend_velocity_legend_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = "About Spend Velocity",
+                                        modifier = Modifier.size(18.dp),
+                                        tint = SavioSlateMuted
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showLegend,
+                                    onDismissRequest = { showLegend = false },
+                                    shape = RoundedCornerShape(12.dp),
+                                    containerColor = GlassCardBg,
+                                    border = BorderStroke(1.dp, GlassCardBorder),
+                                    shadowElevation = 4.dp
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .widthIn(min = 168.dp, max = 240.dp)
+                                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        VelocityLegendItem("Actual", accentColor)
+                                        if (hasProjection && projectedEnd > 0.0) {
+                                            VelocityLegendItem("Projected", accentColor, dashProjection)
+                                        }
+                                        if (budget > 0.0) {
+                                            VelocityLegendItem("Budget ceiling", guideInk, dashBudget)
+                                            VelocityLegendItem("Ideal pace", guideInk, dashPace)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     val detailStyle = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 12.sp, fontFeatureSettings = "tnum"
@@ -447,22 +501,6 @@ fun DailyBurnDownChart(
 
                     // X-Axis Day Markers
                     SpendDayAxis(daysInMonth, currentDay, accentColor)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            val guideInk = SavioSlateMuted
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                VelocityLegendItem("Actual", accentColor)
-                if (hasProjection && projectedEnd > 0.0) VelocityLegendItem("Projected", accentColor, dashProjection)
-                if (budget > 0.0) {
-                    VelocityLegendItem("Budget ceiling", guideInk, dashBudget)
-                    VelocityLegendItem("Ideal pace", guideInk, dashPace)
                 }
             }
 

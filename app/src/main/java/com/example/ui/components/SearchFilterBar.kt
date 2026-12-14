@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,10 +44,12 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +79,7 @@ import com.example.ui.theme.GlassCardBg
 import com.example.ui.theme.GlassCardBorder
 import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldContainer
+import com.example.ui.theme.SavioInputShape
 import com.example.ui.theme.SavioSlateBody
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSlateMuted
@@ -100,7 +104,10 @@ fun SearchFilterBar(
     onClearAllFilters: () -> Unit,
     currency: String,
     modifier: Modifier = Modifier,
-    bottomObstruction: Dp = 0.dp
+    bottomObstruction: Dp = 0.dp,
+    showGlobalScope: Boolean = true,
+    placeholderText: String? = null,
+    tagPrefix: String = ""
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -108,12 +115,12 @@ fun SearchFilterBar(
             selectedCategory != null ||
             selectedAmountRange != AmountRange.ALL ||
             onlyRecurring ||
-            isGlobalSearch
+            (showGlobalScope && isGlobalSearch)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("search_filter_bar")
+            .testTag("${tagPrefix}search_filter_bar")
     ) {
         val searchPosition = remember { BringIntoViewRequester() }
         var focused by remember { mutableStateOf(false) }
@@ -125,9 +132,11 @@ fun SearchFilterBar(
                 searchPosition.bringIntoView()
             }
         }
-        // Search Input Bar
+        // Slim 44dp Search Input Bar
+        val effectivePlaceholder = placeholderText
+            ?: if (showGlobalScope && isGlobalSearch) "Search all transactions…" else "Search merchant, amount, category…"
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = SavioInputShape,
             color = GlassCardBg,
             border = androidx.compose.foundation.BorderStroke(1.dp, GlassCardBorder),
             modifier = Modifier.fillMaxWidth().bringIntoViewRequester(searchPosition)
@@ -135,24 +144,29 @@ fun SearchFilterBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .heightIn(min = 44.dp)
+                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = null,
                     tint = if (searchQuery.isNotBlank()) com.example.ui.theme.SavioAccentText else SavioSlateMuted,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = if (isGlobalSearch) "Search all transactions…" else "Search merchant, amount, category…",
-                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
-                            color = SavioSlateMuted
+                            text = effectivePlaceholder,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.5.sp,
+                                textDirection = TextDirection.Ltr
+                            ),
+                            color = SavioSlateMuted,
+                            maxLines = 1
                         )
                     }
                     BasicTextField(
@@ -162,7 +176,7 @@ fun SearchFilterBar(
                         textStyle = TextStyle(
                             fontFamily = com.example.ui.theme.SavioBodyFont,
                             color = SavioSlateDark,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium
                         ),
                         cursorBrush = SolidColor(com.example.ui.theme.SavioAccentText),
@@ -171,56 +185,56 @@ fun SearchFilterBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .semantics {
-                                contentDescription = if (isGlobalSearch) "Search all transactions"
-                                else "Search merchant, amount, category"
+                                contentDescription = effectivePlaceholder.removeSuffix("…")
                             }
                             .onFocusChanged { focused = it.isFocused }
-                            .testTag("search_query_input")
+                            .testTag("${tagPrefix}search_query_input")
                     )
                 }
 
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onSearchQueryChange("") },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Clear search",
-                            tint = SavioSlateMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-
-                // Filter expand/collapse button with indicator dot
-                Box {
-                    IconButton(
-                        onClick = { onToggleSearchExpanded(!isSearchExpanded) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isSearchExpanded || hasActiveFilters) SavioEmeraldContainer else Color.Transparent
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onSearchQueryChange("") },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = SavioSlateMuted,
+                                modifier = Modifier.size(16.dp)
                             )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = "Filters",
-                            tint = if (isSearchExpanded || hasActiveFilters) com.example.ui.theme.SavioAccentText else SavioSlateDark,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        }
                     }
 
-                    if (hasActiveFilters && !isSearchExpanded) {
-                        Box(
+                    // Filter expand/collapse button with indicator dot
+                    Box {
+                        IconButton(
+                            onClick = { onToggleSearchExpanded(!isSearchExpanded) },
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
-                                .background(com.example.ui.theme.SavioAccentText)
-                                .align(Alignment.TopEnd)
-                        )
+                                .background(
+                                    if (isSearchExpanded || hasActiveFilters) SavioEmeraldContainer else Color.Transparent
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "Filters",
+                                tint = if (isSearchExpanded || hasActiveFilters) com.example.ui.theme.SavioAccentText else SavioSlateDark,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        if (hasActiveFilters && !isSearchExpanded) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(com.example.ui.theme.SavioAccentText)
+                                    .align(Alignment.TopEnd)
+                            )
+                        }
                     }
                 }
             }
@@ -312,12 +326,14 @@ fun SearchFilterBar(
                     horizontalArrangement = Arrangement.spacedBy(SelectorGap),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
-                        label = "All-time",
-                        isSelected = isGlobalSearch,
-                        onClick = { onToggleGlobalSearch(!isGlobalSearch) },
-                        icon = Icons.Default.Public
-                    )
+                    if (showGlobalScope) {
+                        FilterChip(
+                            label = "All-time",
+                            isSelected = isGlobalSearch,
+                            onClick = { onToggleGlobalSearch(!isGlobalSearch) },
+                            icon = Icons.Default.Public
+                        )
+                    }
                     FilterChip(
                         label = "Recurring only",
                         isSelected = onlyRecurring,

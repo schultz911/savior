@@ -10,9 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -59,7 +61,6 @@ import com.example.ui.theme.GlassCardBorderSubtle
 import com.example.ui.theme.GlassSurfaceTranslucent
 import com.example.ui.theme.SavioAccentText
 import com.example.ui.theme.SavioBlacklistMuted
-import com.example.ui.theme.SavioEmerald
 import com.example.ui.theme.SavioEmeraldBorder
 import com.example.ui.theme.SavioEmeraldContainer
 import com.example.ui.theme.SavioSheetShape
@@ -391,15 +392,20 @@ fun MerchantDetailSheet(
                     )
                     Spacer(Modifier.height(8.dp))
                 }
+                val actionButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (showRecurring) OutlinedButton(
                         onClick = {
                             onToggleRecurring?.invoke(merchantName, !isAnyRecurring)
                         },
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = actionButtonPadding,
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = if (isAnyRecurring) SavioTransferIndigoBg else GlassCardBg,
                             contentColor = if (isAnyRecurring) SavioTransferIndigo else SavioSlateBody
@@ -410,11 +416,12 @@ fun MerchantDetailSheet(
                         ),
                         modifier = Modifier
                             .weight(1f)
+                            .fillMaxHeight()
                             .heightIn(min = 48.dp)
                             .testTag("merchant_recurring_button")
                     ) {
                         Text(
-                            text = if (isAnyRecurring) "Remove recurring marks" else "Mark eligible payments recurring",
+                            text = if (isAnyRecurring) "Remove recurring" else "Mark recurring",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -426,9 +433,10 @@ fun MerchantDetailSheet(
                     OutlinedButton(
                         onClick = { onToggleBlacklist(merchantName) },
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = actionButtonPadding,
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = if (isBlacklisted) SavioEmeraldContainer else SavioSpendRoseBg,
-                            contentColor = if (isBlacklisted) SavioEmerald else SavioSpendRose
+                            contentColor = if (isBlacklisted) SavioAccentText else SavioSpendRose
                         ),
                         border = BorderStroke(
                             1.dp,
@@ -436,7 +444,8 @@ fun MerchantDetailSheet(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .fillMaxHeight()
+                            .heightIn(min = 48.dp)
                             .testTag("merchant_blacklist_button")
                     ) {
                         Text(
@@ -445,6 +454,7 @@ fun MerchantDetailSheet(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
+                            textAlign = TextAlign.Center,
                             maxLines = 1
                         )
                     }

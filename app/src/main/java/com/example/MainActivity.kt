@@ -82,6 +82,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.Modifier
@@ -111,6 +112,7 @@ import com.example.ui.components.SettingsScreen
 import com.example.ui.components.SpendBreakupPieChartCard
 import com.example.ui.components.TestSmsBottomSheet
 import com.example.ui.components.ledgerEntries
+import com.example.ui.components.TransactionSelectChip
 import com.example.ui.components.TransactionTypeFilters
 import com.example.ui.components.TransactionCardActions
 import com.example.ui.components.flattenLedgerGroups
@@ -1237,6 +1239,15 @@ fun SpendTrackerScreen(
                 }
 
                 val groupingActuals = if (isGlobalSearch) viewModel.actualExpenses.collectAsStateWithLifecycle().value else monthActuals
+                val hasSpendBreakupContent = remember(monthActuals, normalizedBlacklist, currency) {
+                    val converted = monthActuals.filter { it.hasDisplayAmount(currency) }
+                    val hasCategories = com.example.engine.SpendLedger
+                        .categoryBreakdown(converted, normalizedBlacklist)
+                        .values.any { it.first > 0.0 }
+                    val hasRefunds = com.example.engine.SpendLedger
+                        .grossSpend(monthActuals, currency, normalizedBlacklist).refunds > 0.0
+                    hasCategories || hasRefunds
+                }
                 val flatDashboardEntries = remember(filteredExpenses, normalizedBlacklist, currency, groupingActuals, today) {
                     flattenLedgerGroups(
                         groupExpensesByDate(filteredExpenses, currency) { merchant ->
@@ -1322,49 +1333,42 @@ fun SpendTrackerScreen(
                                     }
                                 )
                             }
-
-                            // 28dp Warm Ivory Ledger Sheet Curve rising cleanly out of Forest
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(12.dp)
-                                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                                    .background(GlassBackground)
-                            )
                         }
                     }
 
-                    // AI Category Spend Breakup Pie Chart & Limits Card
-                    item(key = "spend_breakup_pie", contentType = "pie_chart") {
-                        Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-                            SpendBreakupPieChartCard(
-                                matchingCount = filteredExpenses.size,
-                                includedCount = if (selectedCategoryFilter != null) {
-                                    val actuals = if (isGlobalSearch) viewModel.actualExpenses.collectAsStateWithLifecycle().value else monthActuals
-                                    remember(filteredExpenses, actuals, currency) {
-                                        com.example.engine.SpendLedger.matchingSpendCount(filteredExpenses, actuals, currency)
+                    // AI Category Spend Breakup Pie Chart & Limits Card (rises in the 28dp sheet cap with symmetric 16dp inset)
+                    if (hasSpendBreakupContent) {
+                        item(key = "spend_breakup_pie", contentType = "pie_chart") {
+                            LedgerRisingSheetCap {
+                                SpendBreakupPieChartCard(
+                                    matchingCount = filteredExpenses.size,
+                                    includedCount = if (selectedCategoryFilter != null) {
+                                        val actuals = if (isGlobalSearch) viewModel.actualExpenses.collectAsStateWithLifecycle().value else monthActuals
+                                        remember(filteredExpenses, actuals, currency) {
+                                            com.example.engine.SpendLedger.matchingSpendCount(filteredExpenses, actuals, currency)
+                                        }
+                                    } else null,
+                                    filterMonth = ExpenseEntity.formatMonthDisplay(selectedMonthKey),
+                                    expenses = monthActuals,
+                                    currency = currency,
+                                    categoryLimits = categoryLimits,
+                                    blacklistedMerchants = blacklistedMerchants,
+                                    monthlyTotal = monthlyTotal,
+                                    selectedCategory = selectedCategoryFilter,
+                                    onCategoryClick = { categoryName ->
+                                        viewModel.setCategoryFilter(categoryName.ifBlank { null })
+                                    },
+                                    onSetCategoryLimit = { category, limit ->
+                                        viewModel.setCategoryLimit(category, limit, alertsAllowed())
                                     }
-                                } else null,
-                                filterMonth = ExpenseEntity.formatMonthDisplay(selectedMonthKey),
-                                expenses = monthActuals,
-                                currency = currency,
-                                categoryLimits = categoryLimits,
-                                blacklistedMerchants = blacklistedMerchants,
-                                monthlyTotal = monthlyTotal,
-                                selectedCategory = selectedCategoryFilter,
-                                onCategoryClick = { categoryName ->
-                                    viewModel.setCategoryFilter(categoryName.ifBlank { null })
-                                },
-                                onSetCategoryLimit = { category, limit ->
-                                    viewModel.setCategoryLimit(category, limit, alertsAllowed())
-                                }
-                            )
+                                )
+                            }
                         }
                     }
 
                     // Permissions & Inbox Sync Banner
                     item(key = "permissions_banner", contentType = "banner") {
-                        Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                        val bannerContent: @Composable () -> Unit = {
                             PermissionsBanner(
                                 hasSmsPermissions = hasSmsPermissions,
                                 hasNotificationPermission = hasNotificationPermission,
@@ -1377,9 +1381,52 @@ fun SpendTrackerScreen(
                                 }
                             )
                         }
+                        if (hasSpendBreakupContent) {
+                            Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                                bannerContent()
+                            }
+                        } else {
+                            LedgerRisingSheetCap { bannerContent() }
+                        }
                     }
 
-                    // In-Memory Search & Multi-Parametric Filter Bar
+                    // Transactions Section Header (matches Analytics Transactions section)
+                    item(key = "tx_list_header", contentType = "list_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isGlobalSearch) "All-time results (${filteredExpenses.size})" else "Transactions (${filteredExpenses.size})",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = SavioSlateDark
+                                )
+                                if (!isGlobalSearch) {
+                                    Text(
+                                        text = when {
+                                            !hasSmsPermissions -> "SMS access needed"
+                                            isSyncing -> "Syncing…"
+                                            hasCompletedInboxScan -> "SMS synced"
+                                            else -> "Not synced yet"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = SavioSlateMuted
+                                    )
+                                }
+                            }
+
+                            if (filteredExpenses.isNotEmpty() && !isSelectionMode) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                TransactionSelectChip(onClick = { isSelectionMode = true })
+                            }
+                        }
+                    }
+
+                    // Slim Search & Multi-Parametric Filter Bar inside Transactions section
                     item(key = "search_filter_bar", contentType = "search_bar") {
                         val scopeRows = if (isGlobalSearch) viewModel.allExpenses.collectAsStateWithLifecycle().value else currentMonthLedgerExpenses
                         SearchFilterBar(
@@ -1403,7 +1450,7 @@ fun SpendTrackerScreen(
                             onToggleGlobalSearch = { viewModel.toggleGlobalSearch(it) },
                             onClearAllFilters = { viewModel.clearAllFilters() },
                             currency = currency,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                             bottomObstruction = innerPadding.calculateBottomPadding()
                         )
                     }
@@ -1411,55 +1458,8 @@ fun SpendTrackerScreen(
                     item(key = "type_filter_chips", contentType = "filter_chips") {
                         TransactionTypeFilters(
                             selectedFilter, viewModel::setFilter,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
                         )
-                    }
-
-                    // Transaction List Header
-                    item(key = "tx_list_header", contentType = "list_header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = if (isGlobalSearch) "All-time results (${filteredExpenses.size})" else "Transactions (${filteredExpenses.size})",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = SavioSlateDark
-                                )
-                            }
-
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (filteredExpenses.isNotEmpty() && !isSelectionMode) {
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = GlassCardBg,
-                                        border = BorderStroke(1.dp, GlassCardBorder),
-                                        modifier = Modifier.clickable { isSelectionMode = true }
-                                    ) {
-                                        Text(
-                                            text = "Select",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = SavioSlateDark,
-                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                                        )
-                                    }
-                                }
-                                if (!isGlobalSearch) Text(
-                                    text = when {
-                                        !hasSmsPermissions -> "SMS access needed"
-                                        isSyncing -> "Syncing…"
-                                        hasCompletedInboxScan -> "SMS synced"
-                                        else -> "Not synced yet"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = SavioSlateMuted
-                                )
-                            }
-                        }
                     }
 
                     // Empty State
@@ -1896,6 +1896,36 @@ private fun CurrencyChangeSheet(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LedgerRisingSheetCap(
+    content: @Composable () -> Unit
+) {
+    val forestBg = com.example.ui.theme.SavioForestBg
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                drawRect(
+                    color = forestBg,
+                    size = Size(
+                        width = size.width,
+                        height = minOf(size.height, 32.dp.toPx())
+                    )
+                )
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(com.example.ui.theme.SavioSheetShape)
+                .background(GlassBackground)
+                .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 14.dp)
+        ) {
+            content()
         }
     }
 }

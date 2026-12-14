@@ -142,6 +142,9 @@ data class ExpenseEntity(
         fun shortMonthName(month: Int, locale: Locale = Locale.getDefault()): String =
             java.text.DateFormatSymbols.getInstance(locale).shortMonths[month - 1]
 
+        fun fullMonthName(month: Int, locale: Locale = Locale.getDefault()): String =
+            java.text.DateFormatSymbols.getInstance(locale).months[month - 1]
+
         fun formatMonthDisplay(monthKey: String): String {
             return monthDisplayCache.computeIfAbsent("${Locale.getDefault()}:$monthKey") {
                 val key = monthKey

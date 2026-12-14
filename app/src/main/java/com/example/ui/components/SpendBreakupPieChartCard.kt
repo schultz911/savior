@@ -49,8 +49,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -604,13 +602,14 @@ fun SpendBreakupPieChartCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Segmented-Ribbon Category Details Rows (with proportional/limit bar & inline limit editor)
+            // Uniform Horizontal Bar Matrix Rows (fixed-width tracks & aligned right cap column)
+            val maxSliceAmount = remember(slices) { slices.maxOfOrNull { it.amount }?.coerceAtLeast(0.01) ?: 1.0 }
             Column(modifier = Modifier.fillMaxWidth()) {
                 slices.forEachIndexed { index, slice ->
                     val isSelected = localSelectedCategory == slice.category
+                    val rowContentAlpha = if (hasExplicitSelection && !isSelected) 0.52f else 1f
                     val limit = slice.limit
                     val hasLimit = limit > 0.0
-                    val limitRatio = if (hasLimit) (slice.amount / limit).toFloat() else 0f
                     val difference = currencyPrecisionChange(slice.amount, limit)
                     val isNearLimit = hasLimit && difference < 0 && com.example.util.Formatters.percentUsed(slice.amount, limit) >= 80
                     val isOverLimit = hasLimit && difference > 0
@@ -634,21 +633,23 @@ fun SpendBreakupPieChartCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                // Crisp 9dp rounded-square swatch
+                                // Crisp 8dp color dot synced with the donut slice
                                 Box(
                                     modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(slice.color)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(slice.color.copy(alpha = rowContentAlpha))
                                 )
-                                Spacer(modifier = Modifier.width(9.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = slice.category,
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontSize = 13.5.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
                                     ),
-                                    color = SavioSlateDark,
+                                    color = SavioSlateDark.copy(alpha = rowContentAlpha),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (isUncategorized) {
@@ -684,10 +685,11 @@ fun SpendBreakupPieChartCard(
                                             amount = slice.amount,
                                             currency = currency,
                                             style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.Bold,
                                                 fontFeatureSettings = "tnum"
                                             ),
-                                            ink = SavioSlateDark,
+                                            ink = SavioSlateDark.copy(alpha = rowContentAlpha),
                                             chipBackground = SavioEmeraldContainer
                                         )
                                     }
@@ -700,102 +702,83 @@ fun SpendBreakupPieChartCard(
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = SavioSlateMuted,
+                                    color = SavioSlateMuted.copy(alpha = rowContentAlpha),
                                     textAlign = TextAlign.End,
-                                    modifier = Modifier.widthIn(min = 32.dp)
+                                    maxLines = 1,
+                                    modifier = Modifier.width(34.dp)
                                 )
                             }
                         }
 
-                        // Indented progress bar + budget limit status / inline "Set limit" action
-                        Spacer(modifier = Modifier.height(6.dp))
-                        val barProgress = if (hasLimit) {
-                            limitRatio.coerceIn(0f, 1f)
-                        } else {
-                            (slice.percentage / 100.0).toFloat().coerceIn(0f, 1f)
-                        }
-                        val barColor = when {
-                            isOverLimit -> SavioSpendRose
-                            isNearLimit -> SavioGoldNotes
-                            hasLimit -> SavioSavingsGreen
-                            else -> slice.color.copy(alpha = 0.65f)
-                        }
-                        val limitPrefix = when {
-                            isOverLimit -> "Over limit · "
-                            difference == 0.0 -> "Limit reached · "
-                            isNearLimit -> "${com.example.util.Formatters.nearLimitLabel(slice.amount, limit)} of "
-                            else -> "Limit "
-                        }
+                        // Uniform full-width proportional bar + fixed-width right cap status column
+                        Spacer(modifier = Modifier.height(7.dp))
+                        val barProgress = (slice.amount / maxSliceAmount).toFloat().coerceIn(0f, 1f)
                         val limitLabelColor = when {
                             isOverLimit -> SavioSpendRose
+                            difference == 0.0 && hasLimit -> SavioSpendRose
                             isNearLimit -> SavioGoldNotes
                             hasLimit -> SavioSavingsGreen
                             else -> SavioSlateMuted
                         }
+                        val compactLimitLabel = when {
+                            isOverLimit -> "Over cap"
+                            hasLimit && difference == 0.0 -> "At cap"
+                            isNearLimit -> "${com.example.util.Formatters.nearLimitLabel(slice.amount, limit)} cap"
+                            hasLimit -> "${com.example.util.Formatters.percentUsed(slice.amount, limit)}% cap"
+                            onSetCategoryLimit != null -> "+ Limit"
+                            else -> "${slice.txCount} tx"
+                        }
+                        val limitA11yDescription = when {
+                            isOverLimit -> "Over ${slice.category} limit of $currency${numberFormatter.format(limit)}. Tap to edit limit."
+                            hasLimit && difference == 0.0 -> "${slice.category} limit of $currency${numberFormatter.format(limit)} reached. Tap to edit limit."
+                            hasLimit -> "${com.example.util.Formatters.nearLimitLabel(slice.amount, limit)} of $currency${numberFormatter.format(limit)} ${slice.category} limit. Tap to edit limit."
+                            onSetCategoryLimit != null -> "Set monthly limit for ${slice.category}"
+                            else -> "${slice.txCount} transactions in ${slice.category}"
+                        }
 
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val limitWidth = maxWidth * 0.68f
-                            Row(
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { barProgress },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 18.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                LinearProgressIndicator(
-                                    progress = { barProgress },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(4.dp)
-                                        .clip(CircleShape),
-                                    color = barColor,
-                                    trackColor = GlassBackgroundMesh,
-                                    gapSize = 0.dp,
-                                    drawStopIndicator = {}
-                                )
+                                    .weight(1f)
+                                    .height(6.dp)
+                                    .clip(CircleShape),
+                                color = slice.color.copy(alpha = rowContentAlpha),
+                                trackColor = GlassBackgroundMesh,
+                                gapSize = 0.dp,
+                                drawStopIndicator = {}
+                            )
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
 
-                                val editLimit = if (onSetCategoryLimit != null) {
-                                    Modifier.clickable { editingLimitSlice = slice }
-                                } else Modifier
-                                val limitModifier = Modifier.clip(RoundedCornerShape(6.dp))
+                            val editLimit = if (onSetCategoryLimit != null) {
+                                Modifier.clickable { editingLimitSlice = slice }
+                            } else Modifier
+                            Box(
+                                modifier = Modifier
+                                    .width(74.dp)
+                                    .clip(RoundedCornerShape(6.dp))
                                     .then(editLimit)
-                                    .padding(horizontal = 3.dp, vertical = 1.dp)
-                                    .testTag("category_limit_${slice.category}")
-                                val limitStyle = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
-                                    fontFeatureSettings = "tnum",
-                                    fontWeight = if (hasLimit) FontWeight.Bold else FontWeight.SemiBold
+                                    .padding(vertical = 1.dp)
+                                    .semantics { contentDescription = limitA11yDescription }
+                                    .testTag("category_limit_${slice.category}"),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                Text(
+                                    text = compactLimitLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontFeatureSettings = "tnum",
+                                        fontWeight = if (hasLimit) FontWeight.Bold else FontWeight.SemiBold
+                                    ),
+                                    color = limitLabelColor.copy(alpha = rowContentAlpha),
+                                    textAlign = TextAlign.End,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                if (hasLimit) {
-                                    Row(modifier = Modifier.widthIn(max = limitWidth).then(limitModifier),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        if (onSetCategoryLimit != null) {
-                                            androidx.compose.material3.Icon(Icons.Default.Edit, "Edit limit", Modifier.size(14.dp), tint = limitLabelColor)
-                                            Spacer(Modifier.width(4.dp))
-                                        }
-                                        AdaptiveAmount(
-                                            label = "${slice.category} limit",
-                                            amount = limit,
-                                            currency = currency,
-                                            style = limitStyle,
-                                            ink = limitLabelColor,
-                                            chipBackground = GlassCardBg,
-                                            displayPrefix = limitPrefix,
-                                            onEditExactAmount = if (onSetCategoryLimit != null) {
-                                                { editingLimitSlice = slice }
-                                            } else null
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = if (onSetCategoryLimit != null) "Set limit" else "${slice.txCount} tx",
-                                        style = limitStyle,
-                                        color = limitLabelColor,
-                                        modifier = limitModifier
-                                    )
-                                }
                             }
                         }
                     }

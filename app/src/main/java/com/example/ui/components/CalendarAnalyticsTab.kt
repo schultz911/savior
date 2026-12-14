@@ -28,7 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import com.example.ai.OpenRouterCategorizer
+import com.example.ui.AmountRange
 import com.example.ui.ExpenseFilter
+import com.example.ui.filterExpensesList
 import com.example.ui.theme.GlassCardBorderSubtle
 import com.example.ui.theme.GlassSurfaceTranslucent
 import com.example.ui.theme.SavioChartPalette
@@ -113,6 +116,11 @@ fun CalendarAnalyticsTab(
     bottomContentPadding: Dp = 96.dp
 ) {
     var analyticsFilter by remember { mutableStateOf(ExpenseFilter.ALL) }
+    var analyticsQuery by remember(selectedMonthKey) { mutableStateOf("") }
+    var isAnalyticsSearchExpanded by remember(selectedMonthKey) { mutableStateOf(false) }
+    var analyticsCategoryFilter by remember(selectedMonthKey) { mutableStateOf<String?>(null) }
+    var analyticsAmountRange by remember(selectedMonthKey) { mutableStateOf(AmountRange.ALL) }
+    var analyticsOnlyRecurring by remember(selectedMonthKey) { mutableStateOf(false) }
 
     val currentKey = ExpenseEntity.formatMonthKey(dayMillis)
     val currentYear = currentKey.substringBefore('-').toInt()
@@ -208,7 +216,7 @@ fun CalendarAnalyticsTab(
     val selectedSavings = com.example.util.Formatters.currencyDifference(monthlySalary, selectedTotalSpend)
 
     // Month-over-Month (MoM) Delta Calculations
-    val (prevMonthKey, prevMonthShortLabel) = remember(selectedMonthKey) {
+    val (prevMonthKey, prevMonthShortLabel, prevMonthFullLabel) = remember(selectedMonthKey) {
         try {
             val parts = selectedMonthKey.split("-")
             if (parts.size == 2) {
@@ -221,9 +229,10 @@ fun CalendarAnalyticsTab(
                 }
                 val prevKey = "%04d-%02d".format(Locale.US, year, month)
                 val shortLabel = ExpenseEntity.shortMonthName(month)
-                Pair(prevKey, shortLabel)
-            } else Pair(null, "last month")
-        } catch (e: Exception) { Pair(null, "last month") }
+                val fullLabel = ExpenseEntity.fullMonthName(month)
+                Triple(prevKey, shortLabel, fullLabel)
+            } else Triple(null, "last month", "last month")
+        } catch (e: Exception) { Triple(null, "last month", "last month") }
     }
 
     val prevMonthExpenses = if (trackingNotice == null) visibleByMonth[prevMonthKey].orEmpty() else emptyList()
@@ -259,10 +268,22 @@ fun CalendarAnalyticsTab(
         }.groupingBy { com.example.util.InstrumentResolver.walletKey(it, crossLinkMap, instrumentRules) }.eachCountTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER))
     }
 
-    val displayedExpenses = remember(transactionRows, selectedMonthExpenses, analyticsFilter, selectedAccount, instrumentRules, crossLinkMap, isBlacklistedMerchant) {
-        (transactionRows ?: selectedMonthExpenses).filter { item ->
+    val displayedExpenses = remember(
+        transactionRows,
+        selectedMonthExpenses,
+        analyticsFilter,
+        analyticsQuery,
+        analyticsCategoryFilter,
+        analyticsAmountRange,
+        analyticsOnlyRecurring,
+        selectedAccount,
+        instrumentRules,
+        crossLinkMap,
+        isBlacklistedMerchant,
+        currency
+    ) {
+        val base = (transactionRows ?: selectedMonthExpenses).filter { item ->
             if (isBlacklistedMerchant?.invoke(item.merchantOrRecipient) == true) return@filter false
-            if (!analyticsFilter.matches(item)) return@filter false
             if (selectedAccount == null) return@filter true
             com.example.util.InstrumentResolver.matchesInstrument(
                 item,
@@ -271,6 +292,15 @@ fun CalendarAnalyticsTab(
                 instrumentRules
             )
         }
+        filterExpensesList(
+            expenses = base,
+            filter = analyticsFilter,
+            query = analyticsQuery,
+            categoryFilter = analyticsCategoryFilter,
+            amountRange = analyticsAmountRange,
+            onlyRecurring = analyticsOnlyRecurring,
+            displayCurrency = currency
+        )
     }
 
     androidx.compose.runtime.LaunchedEffect(displayedExpenses) {
@@ -670,8 +700,8 @@ fun CalendarAnalyticsTab(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = if (hasPrevMonthData && prevMonthShortLabel.isNotBlank()) {
-                                    "${ExpenseEntity.formatMonthDisplay(selectedMonthKey)} vs $prevMonthShortLabel"
+                                text = if (hasPrevMonthData && prevMonthFullLabel.isNotBlank()) {
+                                    "${ExpenseEntity.formatMonthDisplay(selectedMonthKey)} vs $prevMonthFullLabel"
                                 } else {
                                     ExpenseEntity.formatMonthDisplay(selectedMonthKey)
                                 },
@@ -787,12 +817,24 @@ fun CalendarAnalyticsTab(
             }
         }
 
-        // 4. Transactions List Header with Filter Chips (Replaces Open Live Dashboard link)
+        // 4. Unified Transactions Section (Heading + Select chip + Slim Search + Single-row Filter Chips)
         item(key = "analytics_tx_header", contentType = "list_header") {
+            val monthDisplay = ExpenseEntity.formatMonthDisplay(selectedMonthKey)
+            val analyticsAvailableCategories = remember(transactionRows, selectedMonthExpenses, isBlacklistedMerchant) {
+                val rows = transactionRows ?: selectedMonthExpenses
+                val custom = rows.asSequence()
+                    .filterNot { isBlacklistedMerchant?.invoke(it.merchantOrRecipient) == true }
+                    .map { it.category.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .sorted()
+                    .toList()
+                (OpenRouterCategorizer.KNOWN_CATEGORIES + custom).distinctBy { it.lowercase() }
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 6.dp)
+                    .padding(top = 16.dp, bottom = 10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -800,19 +842,46 @@ fun CalendarAnalyticsTab(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Transactions in ${ExpenseEntity.formatMonthDisplay(selectedMonthKey)} (${displayedExpenses.size})",
+                        text = "Transactions in $monthDisplay (${displayedExpenses.size})",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = SavioSlateDark,
                         modifier = Modifier.weight(1f)
                     )
                     if (displayedExpenses.isNotEmpty() && selectionMode?.value == false) {
-                        androidx.compose.material3.TextButton(onClick = { onEnterSelection(null) }) {
-                            Text("Select", color = com.example.ui.theme.SavioAccentText)
-                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TransactionSelectChip(onClick = { onEnterSelection(null) })
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+
+                SearchFilterBar(
+                    searchQuery = analyticsQuery,
+                    onSearchQueryChange = { analyticsQuery = it },
+                    isSearchExpanded = isAnalyticsSearchExpanded,
+                    onToggleSearchExpanded = { isAnalyticsSearchExpanded = it },
+                    selectedCategory = analyticsCategoryFilter,
+                    onSelectCategory = { analyticsCategoryFilter = it },
+                    availableCategories = analyticsAvailableCategories,
+                    selectedAmountRange = analyticsAmountRange,
+                    onSelectAmountRange = { analyticsAmountRange = it },
+                    onlyRecurring = analyticsOnlyRecurring,
+                    onToggleOnlyRecurring = { analyticsOnlyRecurring = it },
+                    onClearAllFilters = {
+                        analyticsQuery = ""
+                        analyticsCategoryFilter = null
+                        analyticsAmountRange = AmountRange.ALL
+                        analyticsOnlyRecurring = false
+                        isAnalyticsSearchExpanded = false
+                    },
+                    currency = currency,
+                    bottomObstruction = bottomContentPadding,
+                    showGlobalScope = false,
+                    placeholderText = "Search $monthDisplay transactions…",
+                    tagPrefix = "analytics_"
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 TransactionTypeFilters(
                     analyticsFilter, { analyticsFilter = it }, tagPrefix = "analytics_"
@@ -837,12 +906,21 @@ fun CalendarAnalyticsTab(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        val isFiltered = analyticsFilter != ExpenseFilter.ALL || selectedAccount != null
+                        val isFiltered = analyticsFilter != ExpenseFilter.ALL ||
+                            selectedAccount != null ||
+                            analyticsQuery.isNotBlank() ||
+                            analyticsCategoryFilter != null ||
+                            analyticsAmountRange != AmountRange.ALL ||
+                            analyticsOnlyRecurring
                         val month = ExpenseEntity.formatMonthDisplay(selectedMonthKey)
                         Text(
                             text = if (isFiltered) {
                                 val filters = listOfNotNull(
+                                    analyticsQuery.trim().takeIf { it.isNotEmpty() }?.let { "“$it”" },
                                     analyticsFilter.takeUnless { it == ExpenseFilter.ALL }?.label,
+                                    analyticsCategoryFilter,
+                                    analyticsAmountRange.takeUnless { it == AmountRange.ALL }?.label,
+                                    "Recurring".takeIf { analyticsOnlyRecurring },
                                     selectedAccount?.let { key -> instruments.firstOrNull { it.selectionKey.equals(key, ignoreCase = true) }?.accountInfo ?: "Selected instrument" }
                                 ).joinToString(" · ")
                                 "No matches for $filters in $month"
@@ -856,6 +934,11 @@ fun CalendarAnalyticsTab(
                             androidx.compose.material3.OutlinedButton(
                                 onClick = {
                                     analyticsFilter = ExpenseFilter.ALL
+                                    analyticsQuery = ""
+                                    analyticsCategoryFilter = null
+                                    analyticsAmountRange = AmountRange.ALL
+                                    analyticsOnlyRecurring = false
+                                    isAnalyticsSearchExpanded = false
                                     onSelectAccount(null)
                                 },
                                 shape = RoundedCornerShape(12.dp),

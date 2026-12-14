@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -375,10 +379,12 @@ internal fun InstrumentEditorSheet(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Add Marker Input Row
+                // Add Marker Input Row (aligned with Material 3's 8dp floating label headroom)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(
@@ -388,14 +394,6 @@ internal fun InstrumentEditorSheet(
                             markerError = null
                         },
                         isError = markerError != null,
-                        supportingText = if (markerError != null) {
-                            {
-                                Text(
-                                    markerError.orEmpty(),
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                                )
-                            }
-                        } else null,
                         label = { Text("SMS marker") },
                         placeholder = {
                             Text(
@@ -424,14 +422,16 @@ internal fun InstrumentEditorSheet(
                     )
                     OutlinedButton(
                         onClick = { addCurrentMarker() },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = SavioInputShape,
                         border = BorderStroke(1.dp, GlassCardBorder),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = GlassSurfaceTranslucent,
                             contentColor = SavioSlateDark
                         ),
                         modifier = Modifier
-                            .height(52.dp)
+                            .padding(top = 8.dp)
+                            .fillMaxHeight()
+                            .heightIn(min = OutlinedTextFieldDefaults.MinHeight)
                             .testTag("instrument_add_marker_button")
                     ) {
                         Text(
@@ -440,6 +440,16 @@ internal fun InstrumentEditorSheet(
                             fontSize = 12.5.sp
                         )
                     }
+                }
+                if (markerError != null) {
+                    Text(
+                        text = markerError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SavioSpendRose,
+                        modifier = Modifier
+                            .padding(top = 4.dp, start = 4.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                    )
                 }
             }
             if (scroll.canScrollForward) {

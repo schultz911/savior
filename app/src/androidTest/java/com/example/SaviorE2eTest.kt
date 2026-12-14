@@ -1006,7 +1006,7 @@ class SaviorE2eTest {
         composeRule.onNodeWithText("₹13,420.00").assertIsDisplayed()
         composeRule.onNodeWithText("₹959.00").assertIsDisplayed()
         composeRule.onNodeWithText("₹29,729.00").assertIsDisplayed()
-        composeRule.onNodeWithText("Ideal pace").assertIsDisplayed()
+        composeRule.onNodeWithText("Ideal pace").assertDoesNotExist()
         val first = composeRule.onNodeWithText("Day 1").fetchSemanticsNode().boundsInRoot.center.x
         val current = composeRule.onNodeWithText("Day 10").fetchSemanticsNode().boundsInRoot.center.x
         val last = composeRule.onNodeWithText("Day 31").fetchSemanticsNode().boundsInRoot.center.x
@@ -1030,6 +1030,9 @@ class SaviorE2eTest {
         composeRule.onNodeWithText("Projected").assertDoesNotExist()
         composeRule.onNodeWithText("₹13,420.00").assertIsDisplayed()
         composeRule.onNodeWithText("₹959.00").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("About Spend Velocity").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Ideal pace").assertIsDisplayed()
+        composeRule.onNodeWithText("Budget ceiling").assertIsDisplayed()
     }
 
     @Test
@@ -1379,6 +1382,12 @@ class SaviorE2eTest {
         composeRule.onNodeWithText("USD 19.99 · Conversion pending").assertIsDisplayed()
         composeRule.onNode(hasScrollToIndexAction())
             .performScrollToNode(hasTestTag("merchant_recurring_button"))
+        composeRule.onNodeWithText("Mark recurring").assertIsDisplayed()
+        val recurringBounds = composeRule.onNodeWithTag("merchant_recurring_button").fetchSemanticsNode().boundsInRoot
+        val blacklistBounds = composeRule.onNodeWithTag("merchant_blacklist_button").fetchSemanticsNode().boundsInRoot
+        assertEquals(recurringBounds.top, blacklistBounds.top, 1f)
+        assertEquals(recurringBounds.bottom, blacklistBounds.bottom, 1f)
+        assertEquals(recurringBounds.height, blacklistBounds.height, 1f)
         composeRule.onNodeWithTag("merchant_recurring_button").performClick()
         composeRule.onNodeWithTag("merchant_blacklist_button").performClick()
 
@@ -1445,6 +1454,9 @@ class SaviorE2eTest {
         marker.performTextReplacement(limit + "4823")
         composeRule.onNodeWithTag("instrument_add_marker_button").performScrollTo().performClick()
         composeRule.onNodeWithText("Use 48 characters or fewer.").performScrollTo().assertIsDisplayed()
+        val inputBounds = marker.fetchSemanticsNode().boundsInRoot
+        val addBtnBounds = composeRule.onNodeWithTag("instrument_add_marker_button").fetchSemanticsNode().boundsInRoot
+        assertEquals(inputBounds.bottom, addBtnBounds.bottom, 1f)
         marker.performTextReplacement(limit)
         composeRule.onNodeWithTag("instrument_add_marker_button").performScrollTo().performClick()
         composeRule.onNodeWithText(limit).performScrollTo().assertIsDisplayed()

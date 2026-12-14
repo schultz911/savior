@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -41,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -892,9 +896,11 @@ internal fun BlacklistActionSheet(
         sheetTestTag = "settings_sheet_blacklist"
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
             OutlinedTextField(
                 value = input,
@@ -919,11 +925,18 @@ internal fun BlacklistActionSheet(
                         input = ""
                     }
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = SavioInputShape,
                 border = BorderStroke(1.dp, GlassCardBorder),
-                modifier = Modifier.height(52.dp)
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = GlassSurfaceTranslucent,
+                    contentColor = SavioSlateDark
+                ),
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .fillMaxHeight()
+                    .heightIn(min = OutlinedTextFieldDefaults.MinHeight)
             ) {
-                Text("+ Add", fontWeight = FontWeight.Bold, color = SavioSlateDark)
+                Text("+ Add", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
             }
         }
 
