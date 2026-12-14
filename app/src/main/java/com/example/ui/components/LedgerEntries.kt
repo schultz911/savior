@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,15 +12,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -27,7 +25,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,8 +54,7 @@ import com.example.ui.theme.SavioSpendRoseBorder
 import com.example.ui.theme.SavioTransferIndigo
 
 private val FilterChipGap = 6.dp
-private val FilterOverflowFadeLeading = 24.dp
-private val FilterOverflowFadeTrailing = 32.dp
+private val FilterEdgeFade = 8.dp
 
 @Composable
 internal fun TransactionSelectChip(
@@ -89,21 +86,7 @@ internal fun TransactionSelectChip(
 }
 
 @Composable
-internal fun TransactionTypeFilters(
-    selectedFilter: ExpenseFilter,
-    onSelect: (ExpenseFilter) -> Unit,
-    modifier: Modifier = Modifier,
-    tagPrefix: String = ""
-) {
-    val scrollState = rememberScrollState()
-    val selectedRequester = remember { BringIntoViewRequester() }
-
-    LaunchedEffect(selectedFilter, scrollState.viewportSize) {
-        if (scrollState.viewportSize > 0) {
-            selectedRequester.bringIntoView()
-        }
-    }
-
+internal fun Modifier.filterChipScroll(scrollState: ScrollState): Modifier {
     val leadingFade by animateFloatAsState(
         targetValue = if (scrollState.viewportSize > 0 && scrollState.canScrollBackward) 1f else 0f,
         animationSpec = tween(durationMillis = 160),
@@ -114,53 +97,36 @@ internal fun TransactionTypeFilters(
         animationSpec = tween(durationMillis = 160),
         label = "filter_trailing_fade"
     )
-    val hasEdgeFade = leadingFade > 0.001f || trailingFade > 0.001f
+    return graphicsLayer {
+        compositingStrategy = if (leadingFade > 0f || trailingFade > 0f) {
+            CompositingStrategy.Offscreen
+        } else {
+            CompositingStrategy.Auto
+        }
+    }.drawWithCache {
+        val width = FilterEdgeFade.toPx().coerceAtMost(size.width / 2f)
+        val left = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), endX = width)
+        val right = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = size.width - width)
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        onDrawWithContent {
+            drawContent()
+            // Erase only the outer edge of the chips, leaving the surface underneath intact.
+            if (leadingFade > 0f) drawRect(if (rtl) right else left, alpha = leadingFade, blendMode = BlendMode.DstOut)
+            if (trailingFade > 0f) drawRect(if (rtl) left else right, alpha = trailingFade, blendMode = BlendMode.DstOut)
+        }
+    }.horizontalScroll(scrollState)
+}
 
+@Composable
+internal fun TransactionTypeFilters(
+    selectedFilter: ExpenseFilter,
+    onSelect: (ExpenseFilter) -> Unit,
+    modifier: Modifier = Modifier,
+    tagPrefix: String = ""
+) {
+    val scrollState = rememberScrollState()
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                compositingStrategy = if (hasEdgeFade) {
-                    CompositingStrategy.Offscreen
-                } else {
-                    CompositingStrategy.Auto
-                }
-            }
-            .drawWithContent {
-                drawContent()
-                if (!hasEdgeFade || size.width <= 0f || size.height <= 0f) return@drawWithContent
-
-                val leftFrac = ((FilterOverflowFadeLeading.toPx() * leadingFade) / size.width).coerceIn(0f, 0.25f)
-                val rightFrac = ((FilterOverflowFadeTrailing.toPx() * trailingFade) / size.width).coerceIn(0f, 0.30f)
-                val isRtl = layoutDirection == LayoutDirection.Rtl
-                val startX = if (isRtl) size.width else 0f
-                val endX = if (isRtl) 0f else size.width
-
-                val stops = buildList {
-                    if (leftFrac > 0.001f) {
-                        add(0f to Color.Transparent)
-                        add(leftFrac to Color.Black)
-                    } else {
-                        add(0f to Color.Black)
-                    }
-                    if (rightFrac > 0.001f) {
-                        add((1f - rightFrac) to Color.Black)
-                        add(1f to Color.Transparent)
-                    } else {
-                        add(1f to Color.Black)
-                    }
-                }.toTypedArray()
-
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colorStops = stops,
-                        startX = startX,
-                        endX = endX
-                    ),
-                    blendMode = BlendMode.DstIn
-                )
-            }
-            .horizontalScroll(scrollState),
+        modifier = modifier.fillMaxWidth().filterChipScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(FilterChipGap),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -201,7 +167,7 @@ internal fun TransactionTypeFilters(
                         onClick = { onSelect(filter) }
                     )
                     .testTag("${tagPrefix}filter_${filter.name}")
-                    .then(if (isSelected) Modifier.bringIntoViewRequester(selectedRequester) else Modifier)
+                    .revealSelectedChip(isSelected, scrollState)
             ) {
                 Text(
                     text = filter.label,

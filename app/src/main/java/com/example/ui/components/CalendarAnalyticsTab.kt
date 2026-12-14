@@ -23,14 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.FlingBehavior
-import androidx.compose.foundation.gestures.ScrollScope
-import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -324,7 +318,6 @@ fun CalendarAnalyticsTab(
     }
 
     val analyticsListState = rememberLazyListState()
-    val analyticsScope = rememberCoroutineScope()
     val hasInstrumentsSection = instruments.isNotEmpty() || walletPending.isNotEmpty() || selectedAccount != null
     val txHeaderIndex = remember(futureMonth, missingHistory, hasInstrumentsSection) {
         var idx = 0
@@ -337,27 +330,12 @@ fun CalendarAnalyticsTab(
         if (hasInstrumentsSection) idx++ // analytics_instruments
         idx
     }
-    val defaultFling = ScrollableDefaults.flingBehavior()
-    val fastDownwardFlingThresholdPx = with(LocalDensity.current) { 420.dp.toPx() }
-    val analyticsFlingBehavior = remember(analyticsListState, defaultFling, txHeaderIndex, fastDownwardFlingThresholdPx) {
-        AnalyticsDetentFlingBehavior(
-            listState = analyticsListState,
-            defaultFling = defaultFling,
-            txHeaderIndexProvider = { txHeaderIndex },
-            fastDownwardThresholdPxPerSec = fastDownwardFlingThresholdPx,
-            onScrollToTop = {
-                analyticsScope.launch {
-                    analyticsListState.animateScrollToItem(0, 0)
-                }
-            }
-        )
-    }
 
     LazyColumn(
         state = analyticsListState,
-        flingBehavior = analyticsFlingBehavior,
         modifier = modifier
             .fillMaxWidth()
+            .transactionSectionFlicks(analyticsListState, txHeaderIndex)
             .testTag("analytics_tab"),
         verticalArrangement = Arrangement.Top,
         contentPadding = PaddingValues(bottom = bottomContentPadding)
@@ -829,7 +807,7 @@ fun CalendarAnalyticsTab(
         }
 
         // 5. Multi-Account & Instrument Liquidity Intelligence
-        if (instruments.isNotEmpty() || walletPending.isNotEmpty() || selectedAccount != null) {
+        if (hasInstrumentsSection) {
             item(key = "analytics_instruments", contentType = "analytics_card") {
                 InstrumentLiquidityCard(
                     pendingByInstrument = walletPending,
@@ -1067,89 +1045,5 @@ private fun MonthComparison(
                 )
             }
         }
-    }
-}
-
-private class AnalyticsDetentFlingBehavior(
-    private val listState: LazyListState,
-    private val defaultFling: FlingBehavior,
-    private val txHeaderIndexProvider: () -> Int,
-    private val fastDownwardThresholdPxPerSec: Float,
-    private val onScrollToTop: () -> Unit
-) : FlingBehavior {
-    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
-        val txHeaderIndex = txHeaderIndexProvider()
-        val startIndex = listState.firstVisibleItemIndex
-        val startOffset = listState.firstVisibleItemScrollOffset
-
-        // 1. Upward fling from above Transactions header:
-        //    clamp so the fling stops with analytics_tx_header cleanly in view at the top.
-        if (initialVelocity > 0f && startIndex < txHeaderIndex) {
-            var hitTxBoundary = false
-            val clampedScope = object : ScrollScope {
-                override fun scrollBy(pixels: Float): Float {
-                    if (pixels <= 0f) return 0f
-                    val txInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == txHeaderIndex }
-                    if (txInfo != null) {
-                        val remaining = txInfo.offset.toFloat()
-                        if (remaining <= 0f) {
-                            hitTxBoundary = true
-                            return 0f
-                        }
-                        if (pixels >= remaining) {
-                            hitTxBoundary = true
-                            return this@performFling.scrollBy(remaining)
-                        }
-                    } else if (listState.firstVisibleItemIndex >= txHeaderIndex) {
-                        hitTxBoundary = true
-                        return 0f
-                    }
-                    return this@performFling.scrollBy(pixels)
-                }
-            }
-            val leftover = with(defaultFling) { clampedScope.performFling(initialVelocity) }
-            return if (hitTxBoundary) 0f else leftover
-        }
-
-        // 2. Downward fling from inside Transactions (past analytics_tx_header):
-        //    clamp so the first downward fling stops cleanly with analytics_tx_header at the top.
-        val isPastTxHeader = startIndex > txHeaderIndex || (startIndex == txHeaderIndex && startOffset > 0)
-        if (initialVelocity < 0f && isPastTxHeader) {
-            var hitTxBoundary = false
-            val clampedScope = object : ScrollScope {
-                override fun scrollBy(pixels: Float): Float {
-                    if (pixels >= 0f) return 0f
-                    val txInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == txHeaderIndex }
-                    if (txInfo != null) {
-                        val remaining = txInfo.offset.toFloat()
-                        if (remaining >= 0f) {
-                            hitTxBoundary = true
-                            return 0f
-                        }
-                        if (pixels <= remaining) {
-                            hitTxBoundary = true
-                            return this@performFling.scrollBy(remaining)
-                        }
-                    } else if (listState.firstVisibleItemIndex < txHeaderIndex) {
-                        hitTxBoundary = true
-                        return 0f
-                    }
-                    return this@performFling.scrollBy(pixels)
-                }
-            }
-            val leftover = with(defaultFling) { clampedScope.performFling(initialVelocity) }
-            return if (hitTxBoundary) 0f else leftover
-        }
-
-        // 3. Fast downward fling once already at or above Transactions header -> glide smoothly to top.
-        //    Slow drags / low-velocity lifts still settle naturally on intermediate analytics cards.
-        if (initialVelocity < -fastDownwardThresholdPxPerSec && !isPastTxHeader) {
-            if (startIndex > 0 || startOffset > 0) {
-                onScrollToTop()
-            }
-            return 0f
-        }
-
-        return with(defaultFling) { performFling(initialVelocity) }
     }
 }

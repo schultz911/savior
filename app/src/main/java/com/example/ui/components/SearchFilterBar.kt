@@ -414,12 +414,7 @@ fun SearchFilterBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalBlurDissolve(
-                            scrollState = choicesScroll,
-                            leadingWidth = 36.dp,
-                            trailingWidth = 48.dp
-                        )
-                        .horizontalScroll(choicesScroll),
+                        .filterChipScroll(choicesScroll),
                     horizontalArrangement = Arrangement.spacedBy(SelectorGap),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
