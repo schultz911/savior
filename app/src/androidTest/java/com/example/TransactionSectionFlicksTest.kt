@@ -48,10 +48,11 @@ import org.junit.runner.RunWith
 class TransactionSectionFlicksTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun SemanticsNodeInteraction.flick(up: Boolean) = performTouchInput {
-        val delta = Offset(0f, 90.dp.toPx())
-        if (up) swipe(center + delta, center - delta, 64)
-        else swipe(center - delta, center + delta, 64)
+    // The same 240 dp drag yields 5,000 dp/s in 48 ms or 4,000 dp/s in 60 ms.
+    private fun SemanticsNodeInteraction.flick(up: Boolean, durationMillis: Long = 48) = performTouchInput {
+        val delta = Offset(0f, 120.dp.toPx())
+        if (up) swipe(center + delta, center - delta, durationMillis)
+        else swipe(center - delta, center + delta, durationMillis)
     }
 
     private fun SemanticsNodeInteraction.position() =
@@ -87,6 +88,10 @@ class TransactionSectionFlicksTest {
                 list.flick(up = true)
                 assertTrue(list.position() > atHeading)
                 list.performScrollToIndex(50)
+                val deepInRows = list.position()
+                list.flick(up = false, durationMillis = 60)
+                val afterSwipe = list.position()
+                assertTrue("$tab should coast within the rows", afterSwipe > atHeading && afterSwipe < deepInRows)
                 list.flick(up = false)
                 heading.assertIsDisplayed()
                 assertEquals(atHeading, list.position(), 0.001f)
@@ -110,6 +115,25 @@ class TransactionSectionFlicksTest {
             }
         }
         return state
+    }
+
+    @Test
+    fun belowThresholdSwipesCoastInBothDirectionsBetweenSections() {
+        val state = LazyListState()
+        compose.setContent {
+            LazyColumn(
+                state = state,
+                modifier = Modifier.height(400.dp).testTag("list").transactionSectionFlicks(state, 6)
+            ) {
+                items(7) { Box(Modifier.fillMaxWidth().height(1000.dp)) }
+            }
+        }
+        val list = compose.onNodeWithTag("list")
+        list.flick(up = true, durationMillis = 60)
+        compose.runOnIdle { assertTrue(state.canScrollBackward && state.firstVisibleItemIndex < 6) }
+        list.performScrollToIndex(6)
+        list.flick(up = false, durationMillis = 60)
+        compose.runOnIdle { assertTrue(state.canScrollBackward && state.firstVisibleItemIndex < 6) }
     }
 
     @Test
@@ -182,5 +206,41 @@ class TransactionSectionFlicksTest {
         }
         list.flick(up = false)
         compose.runOnIdle { assertFalse(state.canScrollBackward) }
+    }
+
+    @Test
+    fun returnToSummaryDoesNotPauseBetweenUnevenCards() {
+        val state = LazyListState(3)
+        compose.setContent {
+            LazyColumn(
+                state = state,
+                modifier = Modifier.height(400.dp).testTag("list").transactionSectionFlicks(state, 3)
+            ) {
+                item { Box(Modifier.fillMaxWidth().height(460.dp)) }
+                item { Box(Modifier.fillMaxWidth().height(400.dp)) }
+                item { Box(Modifier.fillMaxWidth().height(200.dp)) }
+                items(5) { Box(Modifier.fillMaxWidth().height(80.dp)) }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("list").flick(up = false)
+            val frames = mutableListOf<Pair<Int, Int>>()
+            repeat(90) {
+                compose.mainClock.advanceTimeByFrame()
+                frames += compose.runOnUiThread { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
+            }
+            assertEquals(0 to 0, frames.last())
+            // Ignore touch release and final settling. Four identical positions mid-list
+            // indicate that the animation stopped before the summary came into view.
+            val pause = frames.drop(2).windowed(4).firstOrNull { window ->
+                val (index, _) = window.first()
+                index > 0 && window.all { it == window.first() }
+            }
+            assertTrue("Stopped mid-swipe at $pause", pause == null)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }

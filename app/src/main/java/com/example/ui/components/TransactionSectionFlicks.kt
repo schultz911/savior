@@ -1,7 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.lazy.LazyLayoutScrollScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -20,7 +24,7 @@ internal fun Modifier.transactionSectionFlicks(
     state: LazyListState,
     headerIndex: Int
 ): Modifier {
-    val threshold = with(LocalDensity.current) { 1500.dp.toPx() }
+    val threshold = with(LocalDensity.current) { 4500.dp.toPx() }
     val reducedMotion = rememberIsReducedMotion()
     val connection = remember(state, headerIndex, threshold, reducedMotion) {
         TransactionSectionFlicks(state, headerIndex, threshold, reducedMotion)
@@ -66,7 +70,7 @@ private class TransactionSectionFlicks(
             if (target == headerIndex && state.firstVisibleItemIndex > target + 2 * visibleCount) {
                 state.scrollToItem(target + visibleCount)
             }
-            state.animateScrollToItem(target)
+            if (target == 0) state.glideToSummary() else state.animateScrollToItem(target)
             // Fractional drag distance can leave the previous item showing by one pixel.
             if (state.canScrollForward &&
                 (state.firstVisibleItemIndex != target || state.firstVisibleItemScrollOffset != 0)
@@ -75,5 +79,22 @@ private class TransactionSectionFlicks(
             }
         }
         return Velocity(0f, available.y)
+    }
+}
+
+// The short rows near Transactions underestimate the height of the summary cards.
+// Keep one easing curve and update the remaining distance as each card is measured.
+private suspend fun LazyListState.glideToSummary() {
+    if (!canScrollBackward) return
+    scroll {
+        val list = LazyLayoutScrollScope(this@glideToSummary, this)
+        var previous = 0f
+        animate(0f, 1f, animationSpec = tween(360, easing = LinearOutSlowInEasing)) { progress, _ ->
+            if (progress > previous) {
+                val fraction = (progress - previous) / (1f - previous)
+                scrollBy(list.calculateDistanceTo(0) * fraction)
+                previous = progress
+            }
+        }
     }
 }
