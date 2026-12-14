@@ -46,7 +46,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -1182,6 +1188,10 @@ fun SpendTrackerScreen(
                         onDisplayedExpensesChanged = { analyticsVisibleIds = it },
                         onToggleSelection = toggleSelection,
                         onEnterSelection = enterSelection,
+                        onExitSelection = {
+                            isSelectionMode = false
+                            selectionIds.clear()
+                        },
                         monthlySalary = monthlySalary,
                         selectedMonthKey = selectedMonthKey,
                         currentMonthExpenses = monthActuals,
@@ -1256,7 +1266,64 @@ fun SpendTrackerScreen(
                     )
                 }
 
+                val ledgerListState = rememberLazyListState()
+                val sheetTopIndex = 1
+                val transactionsHeaderIndex = if (hasSpendBreakupContent) 3 else 2
+                val defaultFling = ScrollableDefaults.flingBehavior()
+                val ledgerFlingBehavior = remember(ledgerListState, defaultFling, hasSpendBreakupContent) {
+                    LedgerDetentFlingBehavior(
+                        listState = ledgerListState,
+                        defaultFling = defaultFling,
+                        sheetTopIndexProvider = { sheetTopIndex },
+                        transactionsHeaderIndexProvider = { transactionsHeaderIndex }
+                    )
+                }
+                val homePeekThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+                LaunchedEffect(ledgerListState, sheetTopIndex, homePeekThresholdPx) {
+                    var lastIndex = ledgerListState.firstVisibleItemIndex
+                    var lastOffset = ledgerListState.firstVisibleItemScrollOffset
+                    var scrollingDownward = false
+                    var wasScrolling = false
+
+                    snapshotFlow {
+                        Triple(
+                            ledgerListState.isScrollInProgress,
+                            ledgerListState.firstVisibleItemIndex,
+                            ledgerListState.firstVisibleItemScrollOffset
+                        )
+                    }.collect { (inProgress, idx, off) ->
+                        if (inProgress) {
+                            if (idx < lastIndex || (idx == lastIndex && off < lastOffset)) {
+                                scrollingDownward = true
+                            } else if (idx > lastIndex || (idx == lastIndex && off > lastOffset)) {
+                                scrollingDownward = false
+                            }
+                            lastIndex = idx
+                            lastOffset = off
+                            wasScrolling = true
+                        } else if (wasScrolling) {
+                            wasScrolling = false
+                            if (scrollingDownward && idx == 0 && off > 0) {
+                                val heroInfo = ledgerListState.layoutInfo.visibleItemsInfo
+                                    .firstOrNull { it.index == 0 }
+                                if (heroInfo != null) {
+                                    val peekPx = (heroInfo.offset + heroInfo.size).coerceAtLeast(0)
+                                    if (peekPx >= homePeekThresholdPx) {
+                                        ledgerListState.animateScrollToItem(0, 0)
+                                    } else if (peekPx > 0) {
+                                        ledgerListState.animateScrollToItem(sheetTopIndex, 0)
+                                    }
+                                }
+                            }
+                            lastIndex = ledgerListState.firstVisibleItemIndex
+                            lastOffset = ledgerListState.firstVisibleItemScrollOffset
+                        }
+                    }
+                }
+
                 LazyColumn(
+                    state = ledgerListState,
+                    flingBehavior = ledgerFlingBehavior,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = innerPadding.calculateTopPadding())
@@ -1399,12 +1466,17 @@ fun SpendTrackerScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isGlobalSearch) "All-time results (${filteredExpenses.size})" else "Transactions (${filteredExpenses.size})",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = SavioSlateDark
-                                )
+                            Text(
+                                text = if (isGlobalSearch) "All-time results (${filteredExpenses.size})" else "Transactions (${filteredExpenses.size})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = SavioSlateDark,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 if (!isGlobalSearch) {
                                     Text(
                                         text = when {
@@ -1414,14 +1486,20 @@ fun SpendTrackerScreen(
                                             else -> "Not synced yet"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = SavioSlateMuted
+                                        color = SavioSlateMuted,
+                                        maxLines = 1
                                     )
                                 }
-                            }
-
-                            if (filteredExpenses.isNotEmpty() && !isSelectionMode) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                TransactionSelectChip(onClick = { isSelectionMode = true })
+                                if (filteredExpenses.isNotEmpty() || isSelectionMode) {
+                                    TransactionSelectChip(
+                                        isSelectionMode = isSelectionMode,
+                                        onEnterSelection = { isSelectionMode = true },
+                                        onCancelSelection = {
+                                            isSelectionMode = false
+                                            selectionIds.clear()
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -1927,5 +2005,97 @@ private fun LedgerRisingSheetCap(
         ) {
             content()
         }
+    }
+}
+
+private class LedgerDetentFlingBehavior(
+    private val listState: LazyListState,
+    private val defaultFling: FlingBehavior,
+    private val sheetTopIndexProvider: () -> Int,
+    private val transactionsHeaderIndexProvider: () -> Int
+) : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+        val sheetTopIndex = sheetTopIndexProvider()
+        val txHeaderIndex = transactionsHeaderIndexProvider()
+        val startIndex = listState.firstVisibleItemIndex
+
+        // Upward free scroll (scrolling down from above Transactions header):
+        // clamp so the fling stops with Transactions header cleanly in view at the top.
+        if (initialVelocity > 0f && startIndex < txHeaderIndex) {
+            var hitTxBoundary = false
+            val clampedScope = object : ScrollScope {
+                override fun scrollBy(pixels: Float): Float {
+                    if (pixels <= 0f) return 0f
+                    val txInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == txHeaderIndex }
+                    if (txInfo != null) {
+                        val remaining = txInfo.offset.toFloat()
+                        if (remaining <= 0f) {
+                            hitTxBoundary = true
+                            return 0f
+                        }
+                        if (pixels >= remaining) {
+                            hitTxBoundary = true
+                            return this@performFling.scrollBy(remaining)
+                        }
+                    } else if (listState.firstVisibleItemIndex >= txHeaderIndex) {
+                        hitTxBoundary = true
+                        return 0f
+                    }
+                    return this@performFling.scrollBy(pixels)
+                }
+            }
+            val leftover = with(defaultFling) { clampedScope.performFling(initialVelocity) }
+            return if (hitTxBoundary) 0f else leftover
+        }
+
+        // Downward free scroll (scrolling up from Transactions / Spend Breakup):
+        // clamp at Spend Breakup / sheet top (index 1) so the Forest summary does not auto-appear.
+        if (initialVelocity < 0f && startIndex >= sheetTopIndex) {
+            var hitSheetTopBoundary = false
+            val clampedScope = object : ScrollScope {
+                override fun scrollBy(pixels: Float): Float {
+                    if (pixels >= 0f) return 0f
+                    val sheetInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == sheetTopIndex }
+                    if (sheetInfo != null) {
+                        val remaining = sheetInfo.offset.toFloat()
+                        if (remaining >= 0f) {
+                            hitSheetTopBoundary = true
+                            return 0f
+                        }
+                        if (pixels <= remaining) {
+                            hitSheetTopBoundary = true
+                            return this@performFling.scrollBy(remaining)
+                        }
+                    } else if (listState.firstVisibleItemIndex < sheetTopIndex) {
+                        hitSheetTopBoundary = true
+                        return 0f
+                    }
+                    return this@performFling.scrollBy(pixels)
+                }
+            }
+            val leftover = with(defaultFling) { clampedScope.performFling(initialVelocity) }
+            return if (hitSheetTopBoundary) 0f else leftover
+        }
+
+        // Downward fling while the Forest summary is already peeking at top -> return cleanly to Home.
+        if (initialVelocity < 0f && startIndex == 0) {
+            val remainingToTop = listState.firstVisibleItemScrollOffset.toFloat()
+            if (remainingToTop > 0f) {
+                var prev = 0f
+                androidx.compose.animation.core.animate(
+                    initialValue = 0f,
+                    targetValue = -remainingToTop,
+                    initialVelocity = initialVelocity.coerceAtMost(0f),
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 260)
+                ) { value, _ ->
+                    val delta = value - prev
+                    prev = value
+                    this@performFling.scrollBy(delta)
+                }
+            }
+            return 0f
+        }
+
+        return with(defaultFling) { performFling(initialVelocity) }
     }
 }

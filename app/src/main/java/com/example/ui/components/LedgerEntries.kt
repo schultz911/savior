@@ -51,6 +51,8 @@ import com.example.ui.theme.SavioPillShape
 import com.example.ui.theme.SavioSlateBody
 import com.example.ui.theme.SavioSlateDark
 import com.example.ui.theme.SavioSpendRose
+import com.example.ui.theme.SavioSpendRoseBg
+import com.example.ui.theme.SavioSpendRoseBorder
 import com.example.ui.theme.SavioTransferIndigo
 
 private val FilterChipGap = 6.dp
@@ -59,21 +61,28 @@ private val FilterOverflowFadeTrailing = 32.dp
 
 @Composable
 internal fun TransactionSelectChip(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    isSelectionMode: Boolean,
+    onEnterSelection: () -> Unit,
+    onCancelSelection: () -> Unit,
+    modifier: Modifier = Modifier,
+    tagPrefix: String = ""
 ) {
     Surface(
         shape = SavioPillShape,
-        color = GlassCardBg,
-        border = BorderStroke(1.dp, GlassCardBorder),
+        color = if (isSelectionMode) SavioSpendRoseBg else GlassCardBg,
+        border = BorderStroke(1.dp, if (isSelectionMode) SavioSpendRoseBorder else GlassCardBorder),
         modifier = modifier
             .clip(SavioPillShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                role = Role.Button,
+                onClick = if (isSelectionMode) onCancelSelection else onEnterSelection
+            )
+            .testTag("${tagPrefix}tx_select_chip")
     ) {
         Text(
-            text = "Select",
+            text = if (isSelectionMode) "Cancel" else "Select",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = SavioSlateDark,
+            color = if (isSelectionMode) SavioSpendRose else SavioSlateDark,
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
         )
     }

@@ -86,6 +86,15 @@ import com.example.ui.theme.SavioSlateMuted
 import com.example.ui.theme.SavioAccentText
 import kotlinx.coroutines.flow.first
 
+private val EXCLUDED_FILTER_CATEGORIES = setOf(
+    "transfers",
+    "transfer",
+    "credit card bill",
+    "card bills",
+    "self",
+    "self transfer"
+)
+
 @Composable
 fun SearchFilterBar(
     searchQuery: String,
@@ -387,7 +396,7 @@ fun SearchFilterBar(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Row 3: Categories
+                // Row 3: Categories (excludes global-filter types: Transfers, Credit Card Bill, Self)
                 Text(
                     text = "CATEGORY",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -399,12 +408,17 @@ fun SearchFilterBar(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 val choicesScroll = rememberScrollState()
-                if (choicesScroll.canScrollForward) {
-                    Text("Swipe to see more", style = MaterialTheme.typography.labelSmall, color = SavioSlateMuted)
+                val filteredCategories = remember(availableCategories) {
+                    availableCategories.filterNot { it.trim().lowercase() in EXCLUDED_FILTER_CATEGORIES }
                 }
-Row(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalBlurDissolve(
+                            scrollState = choicesScroll,
+                            leadingWidth = 36.dp,
+                            trailingWidth = 48.dp
+                        )
                         .horizontalScroll(choicesScroll),
                     horizontalArrangement = Arrangement.spacedBy(SelectorGap),
                     verticalAlignment = Alignment.CenterVertically
@@ -415,7 +429,7 @@ Row(
                         onClick = { onSelectCategory(null) }
                     )
 
-                    for (cat in availableCategories) {
+                    for (cat in filteredCategories) {
                         FilterChip(
                             label = cat,
                             isSelected = selectedCategory.equals(cat, ignoreCase = true),

@@ -31,7 +31,7 @@ Categorization runs in three tiers: optional OpenRouter classification with your
 <!-- AUTO-GENERATED: working-tree -->
 ### Current checkout
 
-This checkout declares version 3.2.1 (code 51) and uses [Room schema 15](app/schemas/com.example.data.AppDatabase/15.json). Check the tag and signer before installing a published APK.
+This checkout declares version 3.2.2 (code 52) and uses [Room schema 15](app/schemas/com.example.data.AppDatabase/15.json). Check the tag and signer before installing a published APK.
 
 - Ledger and Analytics show future transactions but wait until their recorded time to count them. Converted spend is provisional when some values are pending. Spending is unavailable when all eligible values are pending.
 - The Live bar shows monthly spending. Safe daily spend reserves unpaid bills. Reconcile can link a payment from another account to one bill. Category alerts distinguish nearing, reaching and exceeding a limit. A conflicting category action opens rule review before replacement.
@@ -226,7 +226,7 @@ savior/
 │   │   ├── androidTestRelease/            # Optimized launch and Vault test
 │   │   └── optimizedSmoke/                # Test-only Vault probe and R8 rules
 │   ├── gradle.lockfile                    # Locked release runtime dependencies
-│   └── build.gradle.kts                   # App module build config (v3.2.1 / versionCode 51)
+│   └── build.gradle.kts                   # App module build config (v3.2.2 / versionCode 52)
 ├── docs/
 │   ├── CODEMAPS/                          # Token-lean architecture, UI, data, dependency maps
 │   ├── adr/                               # Architecture Decision Records (0001-0003)
